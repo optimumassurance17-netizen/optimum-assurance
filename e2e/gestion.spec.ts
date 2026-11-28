@@ -1425,6 +1425,83 @@ test.describe("Gestion CRM — factures en retard", () => {
   })
 })
 
+test.describe("Gestion CRM — paiements à venir", () => {
+  test("La liste du jour montre les paiements prévus sans ouvrir les graphiques", async ({ page }) => {
+    await mockGestionAuth(page)
+    await page.route("**/api/gestion/dashboard", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          users: [],
+          documents: [],
+          payments: [],
+          devisLeads: [],
+          devisDrafts: [],
+          pendingSignatures: [],
+          insuranceContracts: [],
+          dashboardActions: [],
+          dashboardActionsSummary: { total: 0, high: 0, medium: 0, overdue72h: 0, dismissedToday: 0 },
+          paiementsAVenir: {
+            horizonDays: 90,
+            rows: [
+              {
+                id: "sepa:sub_mois",
+                source: "sepa",
+                userId: "user_soon",
+                clientLabel: "Atelier Bientôt",
+                label: "Prélèvement mensuel",
+                amount: 100,
+                dueDate: "2026-12-15T08:00:00.000Z",
+                detail: null,
+                href: "/gestion/clients/user_soon#echeances-client",
+              },
+              {
+                id: "rc:rc_1",
+                source: "rc_fabriquant",
+                userId: "user_rc",
+                clientLabel: "Batteries Sud",
+                label: "RC Fabriquant · RCF-9",
+                amount: 800,
+                dueDate: "2026-12-01T08:00:00.000Z",
+                detail: "Échéance trimestrielle",
+                href: "/gestion/clients/user_rc",
+              },
+            ],
+          },
+        }),
+      })
+    })
+
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto("/gestion")
+    await expect(page.getByRole("heading", { name: /Devis PDF personnalisé/ })).toHaveCount(0)
+    await page.getByRole("navigation", { name: "Accès rapide sections gestion" }).getByRole("link", { name: "Paiements à venir" }).click()
+
+    const section = page.locator("#paiements-a-venir")
+    await expect(section.getByRole("heading", { name: "Paiements à venir" })).toBeVisible()
+    await expect(section.getByText("2 paiements prévus dans les 90 prochains jours · 900 €.")).toBeVisible()
+    const rows = section.locator("tbody tr")
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(0)).toContainText("Batteries Sud")
+    await expect(rows.nth(0)).toContainText("RC Fabriquant · RCF-9")
+    await expect(rows.nth(0)).toContainText("800")
+    await expect(rows.nth(0)).toContainText("Échéance trimestrielle")
+    await expect(rows.nth(0).getByRole("link", { name: "Fiche" })).toHaveAttribute("href", "/gestion/clients/user_rc")
+    await expect(rows.nth(1)).toContainText("Atelier Bientôt")
+    await expect(rows.nth(1)).toContainText("Prélèvement mensuel")
+    await expect(rows.nth(1)).toContainText("100")
+    await expect(rows.nth(1).getByRole("link", { name: "Fiche" })).toHaveAttribute(
+      "href",
+      "/gestion/clients/user_soon#echeances-client"
+    )
+
+    await page.getByPlaceholder(/Rechercher/).fill("Atelier Bientôt")
+    await expect(section.locator("tr", { hasText: "Atelier Bientôt" })).toBeVisible()
+    await expect(section.locator("tr", { hasText: "Batteries Sud" })).toHaveCount(0)
+  })
+})
+
 test.describe("Gestion CRM — nouvelles demandes", () => {
   test("Les demandes de devis à traiter sont regroupées, la plus récente en premier", async ({ page }) => {
     await mockGestionAuth(page)
