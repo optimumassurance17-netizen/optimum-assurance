@@ -2,10 +2,10 @@
  * Tarification indicative - Assurance dommage ouvrage
  * Prix approximatifs selon le coût de construction.
  * Prix définitif à la fin de l'étude sous 24h.
- * Chaque palier fourni est réduit de 30 %.
+ * Toute la tarification fournie est réduite de 30 % : paliers, taux au-delà de 500 000 €, TRC et RCMO.
  * Remise web : 5 % sur la part DO, appliquée après cette baisse.
- * Option TRC : +0,4 % du montant du chantier.
- * Option RCMO : +0,2 % du montant du chantier.
+ * Option TRC fournie : +0,4 % du montant du chantier, soit 0,28 % après baisse.
+ * Option RCMO fournie : +0,2 % du montant du chantier, soit 0,14 % après baisse.
  */
 
 /** Franchise dommage ouvrage : aucune (garantie obligatoire — pas de retenue sur sinistre) */
@@ -28,19 +28,35 @@ const PALIERS_FOURNIS = [
   { min: 250_000, max: 500_000, prix: 4200 },
 ] as const
 
-const BAISSE_PALIERS_DO = 0.3
+const BAISSE_TARIF_DO = 0.3
 const TAUX_FOURNI_AU_DELA_500K = 0.017
+const TAUX_TRC_FOURNI = 0.004
+const TAUX_RCMO_FOURNI = 0.002
+
+function appliquerBaisse(valeur: number): number {
+  return valeur * (1 - BAISSE_TARIF_DO)
+}
+
+function libelleTaux(taux: number): string {
+  return `${(taux * 100).toLocaleString("fr-FR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} %`
+}
 
 const TRANCHES: { min: number; max: number; prix: number }[] = PALIERS_FOURNIS.map((palier) => ({
   min: palier.min,
   max: palier.max,
-  prix: Math.round(palier.prix * (1 - BAISSE_PALIERS_DO)),
+  prix: Math.round(appliquerBaisse(palier.prix)),
 }))
 
-const TAUX_AU_DELA_500K = TAUX_FOURNI_AU_DELA_500K * (1 - BAISSE_PALIERS_DO) // 1,19 %
+const TAUX_AU_DELA_500K = appliquerBaisse(TAUX_FOURNI_AU_DELA_500K) // 1,19 %
 const REMISE_WEB_DO = 0.05 // 5% sur la part DO
-const TAUX_TRC = 0.004 // 0.4% du montant du chantier
-const TAUX_RCMO = 0.002 // 0.2% du montant du chantier
+const TAUX_TRC = appliquerBaisse(TAUX_TRC_FOURNI) // 0,28 % du montant du chantier
+const TAUX_RCMO = appliquerBaisse(TAUX_RCMO_FOURNI) // 0,14 % du montant du chantier
+
+export const LIBELLE_TAUX_TRC = libelleTaux(TAUX_TRC)
+export const LIBELLE_TAUX_RCMO = libelleTaux(TAUX_RCMO)
 
 export function calculerTarifDommageOuvrage(
   coutConstruction: number,
@@ -67,11 +83,7 @@ export function calculerTarifDommageOuvrage(
   // Au-delà de 500 000 € : 1,19 % (1,7 % fourni, moins 30 %)
   if (prime === undefined && cout >= 500_000) {
     prime = Math.round(cout * TAUX_AU_DELA_500K)
-    const tauxAffiche = (TAUX_AU_DELA_500K * 100).toLocaleString("fr-FR", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })
-    tranche = `> 500 k€ (${tauxAffiche} %)`
+    tranche = `> 500 k€ (${libelleTaux(TAUX_AU_DELA_500K)})`
   }
 
   if (prime === undefined || tranche === undefined) return null

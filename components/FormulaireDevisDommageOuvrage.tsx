@@ -13,7 +13,11 @@ import {
   type GarantieSouhaitee,
   type TypeContrat,
 } from "@/lib/dommage-ouvrage-types"
-import { calculerTarifDommageOuvrage } from "@/lib/tarification-dommage-ouvrage"
+import {
+  calculerTarifDommageOuvrage,
+  LIBELLE_TAUX_RCMO,
+  LIBELLE_TAUX_TRC,
+} from "@/lib/tarification-dommage-ouvrage"
 import { estClosEtCouvert, lotsParDefaut, normaliserLotsCouverts } from "@/lib/do-options-lots"
 import { DoLotsCouvertsPicker } from "@/components/DoLotsCouvertsPicker"
 import { buildDoSouscriptionInsurancePayload } from "@/lib/build-do-souscription-payload"
@@ -388,10 +392,10 @@ export function FormulaireDevisDommageOuvrage() {
               <> (remise web 5 % : -{tarifEstime.remiseWeb!.toLocaleString("fr-FR")} €)</>
             )}
             {(tarifEstime.supplementTrc ?? 0) > 0 && (
-              <>{(tarifEstime.remiseWeb ?? 0) > 0 ? ", " : " "}(dont TRC +0,4 % : +{tarifEstime.supplementTrc!.toLocaleString("fr-FR")} €)</>
+              <>{(tarifEstime.remiseWeb ?? 0) > 0 ? ", " : " "}(dont TRC +{LIBELLE_TAUX_TRC} : +{tarifEstime.supplementTrc!.toLocaleString("fr-FR")} €)</>
             )}
             {(tarifEstime.supplementRcmo ?? 0) > 0 && (
-              <>{(tarifEstime.remiseWeb ?? 0) > 0 || (tarifEstime.supplementTrc ?? 0) > 0 ? ", " : " "}(dont RCMO +0,2 % : +{tarifEstime.supplementRcmo!.toLocaleString("fr-FR")} €)</>
+              <>{(tarifEstime.remiseWeb ?? 0) > 0 || (tarifEstime.supplementTrc ?? 0) > 0 ? ", " : " "}(dont RCMO +{LIBELLE_TAUX_RCMO} : +{tarifEstime.supplementRcmo!.toLocaleString("fr-FR")} €)</>
             )}
           </p>
         )}
@@ -1004,10 +1008,10 @@ export function FormulaireDevisDommageOuvrage() {
                     )}
                     <p className="text-2xl font-bold text-[#2563eb]">{tarif.primeAnnuelle.toLocaleString("fr-FR")} €</p>
                     {tarif.supplementTrc != null && tarif.supplementTrc > 0 && (
-                      <p className="text-sm text-black mt-1">Dont TRC (+0,4 % du chantier) : +{tarif.supplementTrc.toLocaleString("fr-FR")} €</p>
+                      <p className="text-sm text-black mt-1">Dont TRC (+{LIBELLE_TAUX_TRC} du chantier) : +{tarif.supplementTrc.toLocaleString("fr-FR")} €</p>
                     )}
                     {tarif.supplementRcmo != null && tarif.supplementRcmo > 0 && (
-                      <p className="text-sm text-black mt-1">Dont RCMO (+0,2 % du chantier) : +{tarif.supplementRcmo.toLocaleString("fr-FR")} €</p>
+                      <p className="text-sm text-black mt-1">Dont RCMO (+{LIBELLE_TAUX_RCMO} du chantier) : +{tarif.supplementRcmo.toLocaleString("fr-FR")} €</p>
                     )}
                     <p className="text-sm text-black mt-1">Tranche : {tarif.tranche}</p>
                     <p className="text-sm text-black mt-2 font-medium">
