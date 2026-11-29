@@ -159,6 +159,10 @@ export default function SouscriptionPage() {
       setInsuranceLoading(true)
       try {
         const ins = await runInsuranceContractStepAfterSouscription(souscription)
+        if (ins.outcome === "signature_redirect") {
+          window.location.href = ins.signatureLink
+          return
+        }
         if (ins.outcome === "mollie_redirect") {
           window.location.href = ins.checkoutUrl
           return
@@ -241,9 +245,9 @@ export default function SouscriptionPage() {
                 : "—"}
           </p>
           <p className="text-sm text-[#171717]">
-            Soit {devis.tarif?.primeAnnuelle?.toLocaleString("fr-FR")} €/an — prélevé par trimestre :{" "}
-            {devis.tarif?.primeTrimestrielle ?? (devis.tarif?.primeAnnuelle ? Math.round((devis.tarif.primeAnnuelle / 4) * 100) / 100 : "—")}{" "}
-            € / trimestre
+            Soit {devis.tarif?.primeAnnuelle?.toLocaleString("fr-FR")} €/an — prélevé par mois :{" "}
+            {devis.tarif?.primeMensuelle ?? (devis.tarif?.primeAnnuelle ? Math.round((devis.tarif.primeAnnuelle / 12) * 100) / 100 : "—")}{" "}
+            € / mois
           </p>
         </div>
 
