@@ -18,13 +18,30 @@ type Backlink = { id: string }
 type Campaign = { id: string; status: string }
 type ToxicDomain = { id: string }
 
-async function fetchJson<T>(url: string): Promise<T> {
+type LinkPilotListResponse<T> = {
+  items?: T[]
+  setupRequired?: boolean
+  warning?: string
+}
+
+async function fetchJson<T>(url: string): Promise<LinkPilotListResponse<T>> {
   const response = await fetch(url, { cache: "no-store" })
   if (!response.ok) {
-    const payload = await response.json().catch(() => ({}))
-    throw new Error(payload.error ?? `Erreur ${response.status}`)
+    const payload = await response.json().catch(() => ({} as { error?: string }))
+    throw new Error(
+      payload.error ??
+        `Erreur ${response.status} — impossible de charger ${url.replace("/api/admin/seo/linkpilot/", "")}`
+    )
   }
-  return (await response.json()) as T
+  return (await response.json()) as LinkPilotListResponse<T>
+}
+
+function normalizeLoadError(error: unknown): string {
+  const message = error instanceof Error ? error.message : "Impossible de charger LinkPilot"
+  if (message === "Failed to fetch" || message === "TypeError: fetch failed") {
+    return "Impossible de joindre les API LinkPilot. Vérifiez votre session admin puis rechargez la page."
+  }
+  return message
 }
 
 export function LinkPilotDashboard() {
@@ -34,25 +51,29 @@ export function LinkPilotDashboard() {
   const [toxicDomains, setToxicDomains] = useState<ToxicDomain[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [setupWarning, setSetupWarning] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
     ;(async () => {
       try {
         const [prospectsRes, backlinksRes, campaignsRes, toxicRes] = await Promise.all([
-          fetchJson<{ items: Prospect[] }>("/api/admin/seo/linkpilot/prospects"),
-          fetchJson<{ items: Backlink[] }>("/api/admin/seo/linkpilot/backlinks"),
-          fetchJson<{ items: Campaign[] }>("/api/admin/seo/linkpilot/campaigns"),
-          fetchJson<{ items: ToxicDomain[] }>("/api/admin/seo/linkpilot/toxic-links"),
+          fetchJson<Prospect>("/api/admin/seo/linkpilot/prospects"),
+          fetchJson<Backlink>("/api/admin/seo/linkpilot/backlinks"),
+          fetchJson<Campaign>("/api/admin/seo/linkpilot/campaigns"),
+          fetchJson<ToxicDomain>("/api/admin/seo/linkpilot/toxic-links"),
         ])
         if (!alive) return
         setProspects(prospectsRes.items ?? [])
         setBacklinks(backlinksRes.items ?? [])
         setCampaigns(campaignsRes.items ?? [])
         setToxicDomains(toxicRes.items ?? [])
+        setSetupWarning(
+          prospectsRes.warning || backlinksRes.warning || campaignsRes.warning || toxicRes.warning || null
+        )
       } catch (err) {
         if (!alive) return
-        setError(err instanceof Error ? err.message : "Impossible de charger LinkPilot")
+        setError(normalizeLoadError(err))
       } finally {
         if (alive) setLoading(false)
       }
@@ -76,11 +97,26 @@ export function LinkPilotDashboard() {
     return <p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">Chargement LinkPilot AI…</p>
   }
   if (error) {
-    return <p className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">{error}</p>
+    return (
+      <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+        <p className="font-semibold">LinkPilot indisponible</p>
+        <p className="mt-1">{error}</p>
+        <p className="mt-3 text-xs text-red-600">
+          Si le problème persiste, appliquez la migration SQL LinkPilot puis relancez la vérification.
+        </p>
+      </div>
+    )
   }
 
   return (
     <div className="space-y-6">
+      {setupWarning ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <p className="font-semibold">Initialisation LinkPilot requise</p>
+          <p className="mt-1">{setupWarning}</p>
+        </div>
+      ) : null}
+
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-sm text-slate-500">Prospects totaux</p>
