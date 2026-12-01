@@ -188,7 +188,7 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
     color: PDF_COLORS.text,
   })
   y -= 18
-  for (const row of decennaleGarantieRows({})) {
+  for (const row of decennaleGarantieRows({ activites: activities })) {
     if (y < PDF_PAGE.marginBottom + 80) continueAttestation("Garanties")
     drawFlow(
       `${row.nom} — plafond ${row.plafond} — franchise ${row.franchise}`,
@@ -199,6 +199,9 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
       "Garanties"
     )
     drawFlow(row.description, font, 10, 13, PDF_COLORS.text, "Garanties")
+    for (const ouvrage of row.ouvrages ?? []) {
+      drawFlow(`— ${ouvrage}`, font, 10, 13, PDF_COLORS.text, "Garanties")
+    }
     y -= 8
   }
   {

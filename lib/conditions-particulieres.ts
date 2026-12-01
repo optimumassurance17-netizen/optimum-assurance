@@ -220,10 +220,13 @@ export function decennaleGarantieClauseLines(data: {
   franchise?: unknown
   plafond?: unknown
   chiffreAffaires?: unknown
+  activites?: unknown
+  garantiesListees?: unknown
 }): string[] {
-  return decennaleGarantieRows(data).map(
-    (row) => `${row.nom} — plafond ${row.plafond}, franchise ${row.franchise}. ${row.description}`
-  )
+  return decennaleGarantieRows(data).map((row) => {
+    const ouvrages = row.ouvrages?.length ? ` Ouvrages garantis : ${row.ouvrages.join(" ; ")}.` : ""
+    return `${row.nom} — plafond ${row.plafond}, franchise ${row.franchise}. ${row.description}${ouvrages}`
+  })
 }
 
 export function doGarantieClauseLines(): string[] {

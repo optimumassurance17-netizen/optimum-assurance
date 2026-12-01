@@ -1,3 +1,8 @@
+import {
+  EXCLUSIONS_ELECTRICITE_INDUSTRIELLE,
+  GARANTIES_ELECTRICITE_INDUSTRIELLE,
+} from "@/lib/garanties-data"
+
 export type ActiviteFiche = {
   description: string
   exclusions: string[]
@@ -100,6 +105,10 @@ export const ACTIVITE_CATALOGUE: Record<string, ActiviteFiche> = {
   "Électricité générale": {
     description: "Réseaux électriques du bâtiment, chauffage électrique, raccordement des appareils, parafoudre et VMC posée avec ce lot. La nomenclature (activité 5.5) y inclut aussi la domotique et la gestion technique du bâtiment.",
     exclusions: ["Pose de capteurs solaires photovoltaïques", "Postes sources et réseaux publics de transport d'électricité", "Ouvrages de télécommunications publics"],
+  },
+  "Électricité industrielle": {
+    description: `Garantie décennale limitée aux ouvrages suivants : ${GARANTIES_ELECTRICITE_INDUSTRIELLE.join(" ; ")}.`,
+    exclusions: [...EXCLUSIONS_ELECTRICITE_INDUSTRIELLE],
   },
   "Courants faibles": {
     description: "Câblage et raccordement des réseaux de communication, d'alarme et de contrôle d'accès du bâtiment.",

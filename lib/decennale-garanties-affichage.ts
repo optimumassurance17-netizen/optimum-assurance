@@ -1,4 +1,8 @@
-import { garantiesDecennale, plafondDecennaleDepuisCa } from "@/lib/garanties-data"
+import {
+  garantiesDecennale,
+  ouvragesGarantisDecennale,
+  plafondDecennaleDepuisCa,
+} from "@/lib/garanties-data"
 import { FRANCHISE_DECENNALE_EUR } from "@/lib/tarification"
 
 export type DecennaleGarantieRow = {
@@ -6,6 +10,7 @@ export type DecennaleGarantieRow = {
   description: string
   plafond: string
   franchise: string
+  ouvrages?: string[]
 }
 
 function asNonNegativeNumber(value: unknown): number | null {
@@ -45,14 +50,18 @@ export function decennaleGarantieRows(data: {
   franchise?: unknown
   plafond?: unknown
   chiffreAffaires?: unknown
+  activites?: unknown
+  garantiesListees?: unknown
 }): DecennaleGarantieRow[] {
   const { franchiseLabel, plafondLabel } = resolveDecennaleFranchisePlafond(data)
+  const ouvrages = ouvragesGarantisDecennale(data)
   return [
     {
       nom: garantiesDecennale[0].nom,
       description: garantiesDecennale[0].description,
       plafond: plafondLabel,
       franchise: franchiseLabel,
+      ...(ouvrages.length > 0 ? { ouvrages } : {}),
     },
     {
       nom: garantiesDecennale[1].nom,

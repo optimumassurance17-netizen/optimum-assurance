@@ -1,15 +1,21 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import {
+  ACTIVITE_ELECTRICITE_INDUSTRIELLE,
+  EXCLUSIONS_ELECTRICITE_INDUSTRIELLE,
+  GARANTIES_ELECTRICITE_INDUSTRIELLE,
   PLAFOND_BIENNALE_EUR,
   PLAFOND_DECENNALE_MINIMUM_EUR,
   PLAFOND_RC_PRO_EUR,
   garantiesDecennale,
+  ouvragesGarantisDecennale,
   plafondDecennaleDepuisCa,
 } from "../lib/garanties-data"
 import { DECENNALE_CP_CADRE, DECENNALE_REGIME_EXPERT } from "../lib/conditions-particulieres"
 import { calculerTarif, FRANCHISE_DECENNALE_EUR } from "../lib/tarification"
-import { resolveDecennaleFranchisePlafond } from "../lib/decennale-garanties-affichage"
+import { decennaleGarantieRows, resolveDecennaleFranchisePlafond } from "../lib/decennale-garanties-affichage"
+import { ACTIVITE_CATALOGUE, assertActiviteCatalogueComplet } from "../lib/decennale-activites-catalogue"
+import { ACTIVITES_AVEC_TARIFS } from "../lib/activites-btp"
 import { PROTECTION_JURIDIQUE_GARANTIE_EUR } from "../lib/legal-protection"
 
 assert.equal(PLAFOND_DECENNALE_MINIMUM_EUR, 3_000_000)
@@ -55,5 +61,19 @@ assert.doesNotMatch(avenant, /chiffreAffaires \* 2/)
 
 const page = readFileSync("app/page.tsx", "utf8")
 assert.match(page, /3&nbsp;000&nbsp;000&nbsp;€ minimum/)
+
+assertActiviteCatalogueComplet(ACTIVITES_AVEC_TARIFS)
+assert.ok(ACTIVITES_AVEC_TARIFS.some((item) => item.activite === ACTIVITE_ELECTRICITE_INDUSTRIELLE))
+const fiche = ACTIVITE_CATALOGUE[ACTIVITE_ELECTRICITE_INDUSTRIELLE]
+assert.ok(fiche)
+for (const garantie of GARANTIES_ELECTRICITE_INDUSTRIELLE) {
+  assert.match(fiche.description, new RegExp(garantie.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+}
+for (const exclusion of EXCLUSIONS_ELECTRICITE_INDUSTRIELLE) {
+  assert.ok(fiche.exclusions.includes(exclusion))
+}
+const lignes = decennaleGarantieRows({ activites: [ACTIVITE_ELECTRICITE_INDUSTRIELLE] })
+assert.deepEqual(lignes[0].ouvrages, [...GARANTIES_ELECTRICITE_INDUSTRIELLE])
+assert.deepEqual(ouvragesGarantisDecennale({}), [])
 
 console.log("plafond décennale : 3 000 000 € minimum, ou 2× le CA")

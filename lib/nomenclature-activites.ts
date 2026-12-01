@@ -152,6 +152,9 @@ export const ACTIVITE_TO_NOMENCLATURE: Record<string, NomenclatureItem[]> = {
   "Électricité spéciale": [
     { code: "5.5", libelleOfficiel: "Electricité - Télécommunications", categorie: "lots-techniques" },
   ],
+  "Électricité industrielle": [
+    { code: "5.5", libelleOfficiel: "Electricité - Télécommunications", categorie: "lots-techniques" },
+  ],
   "Réseaux secs": [
     { code: "5.5", libelleOfficiel: "Electricité - Télécommunications (réseaux)", categorie: "lots-techniques" },
     { code: "1.6", libelleOfficiel: "Voiries Réseaux Divers (V.R.D.)", categorie: "preparation" },
@@ -367,6 +370,14 @@ export const ACTIVITE_EXCLUSIONS: Record<string, string[]> = {
     "Isolation frigorifique",
   ],
   Électricité: ["Pose de capteurs solaires", "Postes sources et réseaux publics de transport d'électricité"],
+  "Électricité industrielle": [
+    "Matériels audiovisuels dissociables",
+    "Informatique",
+    "Contenus",
+    "Programmation",
+    "Mise en service",
+    "Maintenance",
+  ],
   Carrelage: [
     "Étanchéité sous carrelage de toiture-terrasse, de piscine ou de cuvelage",
     "Revêtements verticaux agrafés ou attachés",

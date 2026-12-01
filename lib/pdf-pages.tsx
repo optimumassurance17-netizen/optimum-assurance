@@ -31,6 +31,11 @@ function DecennaleGarantiesPdf({ data }: { data: Record<string, unknown> }) {
             <View style={{ width: "60%" }}>
               <Text style={{ fontSize: 13, fontFamily: "Helvetica-Bold", color: "#0f172a" }}>{row.nom}</Text>
               <Text style={{ fontSize: 9, color: "#475569", marginTop: 2 }}>{row.description}</Text>
+              {row.ouvrages?.map((ouvrage) => (
+                <Text key={ouvrage} style={{ fontSize: 9, color: "#0f172a", marginTop: 2 }}>
+                  — {ouvrage}
+                </Text>
+              ))}
             </View>
             <Text style={{ width: "22%", fontSize: 12, textAlign: "right", fontFamily: "Helvetica-Bold", color: "#0f172a" }}>{row.plafond}</Text>
             <Text style={{ width: "18%", fontSize: 12, textAlign: "right", fontFamily: "Helvetica-Bold", color: "#0f172a" }}>

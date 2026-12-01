@@ -13,6 +13,49 @@ function montantEuros(amount: number): string {
   return `${amount.toLocaleString("fr-FR")} €`
 }
 
+/** Activité du devis dont le périmètre est exactement la liste transmise par le client. */
+export const ACTIVITE_ELECTRICITE_INDUSTRIELLE = "Électricité industrielle"
+
+/** Ouvrages que le client a demandé de garantir, et seulement ceux-là. */
+export const GARANTIES_ELECTRICITE_INDUSTRIELLE = [
+  "Structure et fixations d'un écran de projection cintré",
+  "Supports et accroches des vidéoprojecteurs",
+  "Rails d'éclairage scénographique",
+  "Rubans LED et leurs alimentations intégrés au bâtiment, avec leurs supports",
+  "Câblages fixes et raccordements permanents",
+] as const
+
+/** Travaux que le client a exclus de cette garantie. */
+export const EXCLUSIONS_ELECTRICITE_INDUSTRIELLE = [
+  "Matériels audiovisuels dissociables",
+  "Informatique",
+  "Contenus",
+  "Programmation",
+  "Mise en service",
+  "Maintenance",
+] as const
+
+function textes(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+}
+
+export function ouvragesGarantisDecennale(data: {
+  activites?: unknown
+  garantiesListees?: unknown
+}): string[] {
+  const explicites = textes(data.garantiesListees)
+  if (explicites.length > 0) return explicites
+  const activites = textes(data.activites)
+  const concerne = activites.some((activite) =>
+    activite.localeCompare(ACTIVITE_ELECTRICITE_INDUSTRIELLE, "fr", { sensitivity: "base" }) === 0
+  )
+  return concerne ? [...GARANTIES_ELECTRICITE_INDUSTRIELLE] : []
+}
+
 export const garantiesDecennale = [
   {
     nom: "RC Décennale obligatoire",
