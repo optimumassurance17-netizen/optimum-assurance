@@ -1,6 +1,7 @@
 import React from "react"
 import { renderToBuffer } from "@react-pdf/renderer"
 import { ContratPDF } from "@/components/pdf/ContratPDF"
+import { PLAFOND_DECENNALE_MINIMUM_EUR } from "@/lib/garanties-data"
 import { FRANCHISE_DECENNALE_EUR } from "@/lib/tarification"
 import { stripSignatureBinaries } from "@/lib/esign/local-signature-fallback"
 
@@ -43,7 +44,7 @@ export async function renderPendingDecennalePdf(
       primeAnnuelle > 0 ? Math.round((primeAnnuelle / 4) * 100) / 100 : 0
     ),
     franchise: asNumber(stored.franchise, FRANCHISE_DECENNALE_EUR) || FRANCHISE_DECENNALE_EUR,
-    plafond: asNumber(stored.plafond, 100_000) || 100_000,
+    plafond: asNumber(stored.plafond, PLAFOND_DECENNALE_MINIMUM_EUR) || PLAFOND_DECENNALE_MINIMUM_EUR,
     dateEffet: typeof stored.dateEffet === "string" ? stored.dateEffet : "",
     dateEcheance: typeof stored.dateEcheance === "string" ? stored.dateEcheance : "",
   }

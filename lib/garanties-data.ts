@@ -1,21 +1,36 @@
+/** Plancher du plafond de la RC décennale, par sinistre. Au-delà, le plafond suit 2× le CA. */
+export const PLAFOND_DECENNALE_MINIMUM_EUR = 3_000_000
+export const PLAFOND_RC_PRO_EUR = 3_000_000
+export const PLAFOND_BIENNALE_EUR = 1_000_000
+const MULTIPLE_PLAFOND_DECENNALE = 2
+
+export function plafondDecennaleDepuisCa(chiffreAffaires: number): number {
+  const ca = Number.isFinite(chiffreAffaires) ? Math.max(0, Math.round(chiffreAffaires)) : 0
+  return Math.max(PLAFOND_DECENNALE_MINIMUM_EUR, ca * MULTIPLE_PLAFOND_DECENNALE)
+}
+
+function montantEuros(amount: number): string {
+  return `${amount.toLocaleString("fr-FR")} €`
+}
+
 export const garantiesDecennale = [
   {
     nom: "RC Décennale obligatoire",
     description: "Dommages affectant la solidité de l'ouvrage pendant 10 ans après réception.",
     franchise: "1 000 €",
-    plafond: "2 000 000 €",
+    plafond: montantEuros(PLAFOND_DECENNALE_MINIMUM_EUR),
   },
   {
     nom: "RC Professionnelle",
     description: "Dommages corporels, matériels et immatériels causés aux tiers pendant les travaux.",
     franchise: "1 000 €",
-    plafond: "2 000 000 €",
+    plafond: montantEuros(PLAFOND_RC_PRO_EUR),
   },
   {
     nom: "Bon fonctionnement (biennale)",
     description: "Équipements dissociables — réparation ou remplacement sous 2 ans.",
     franchise: "1 000 €",
-    plafond: "600 000 €",
+    plafond: montantEuros(PLAFOND_BIENNALE_EUR),
   },
   {
     nom: "Protection juridique",

@@ -642,7 +642,8 @@ export default function Home() {
             </table>
           </div>
           <p className="text-xs text-[#171717] mt-6 text-center">
-            Détails complets dans les Conditions Générales de votre contrat.
+            Le plafond de la RC décennale est de 3&nbsp;000&nbsp;000&nbsp;€ minimum, ou deux fois le chiffre d&apos;affaires s&apos;il est plus élevé.
+            Détails complets dans les conditions particulières du contrat.
           </p>
         </div>
       </section>

@@ -1,3 +1,4 @@
+import { plafondDecennaleDepuisCa } from "@/lib/garanties-data"
 import { prisma } from "@/lib/prisma"
 import { getNextNumero } from "@/lib/documents"
 import { sendEmail, EMAIL_TEMPLATES } from "@/lib/email"
@@ -237,7 +238,7 @@ export async function ajouterActiviteClient(input: {
     primeAnnuelle: quote.nouvellePrimeAnnuelle,
     primeMensuelle,
     primeTrimestrielle,
-    plafond: facts.chiffreAffaires * 2,
+    plafond: plafondDecennaleDepuisCa(facts.chiffreAffaires),
   }
 
   if (document) {
@@ -278,7 +279,7 @@ export async function ajouterActiviteClient(input: {
       primeAnnuelle: quote.nouvellePrimeAnnuelle,
       chiffreAffaires: facts.chiffreAffaires,
       franchise: typeof facts.data.franchise === "number" ? facts.data.franchise : undefined,
-      plafond: facts.chiffreAffaires * 2,
+      plafond: plafondDecennaleDepuisCa(facts.chiffreAffaires),
     },
   })
 

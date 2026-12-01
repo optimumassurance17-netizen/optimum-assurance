@@ -33,6 +33,7 @@
     "typecheck": "tsc --noEmit",
     "test:pdf-contractual": "tsx scripts/verify-pdf-contractual-mentions.ts",
     "test:decennale-attestation-pdf": "tsx scripts/verify-decennale-certificate-layout.ts",
+    "test:plafond-decennale": "tsx scripts/verify-plafond-decennale.ts",
     "test:do-attestation": "tsx scripts/verify-do-attestation.ts",
     "test:tarif-do": "tsx scripts/verify-tarif-do.ts",
     "test:seo-indexation": "tsx scripts/verify-seo-indexation.ts",

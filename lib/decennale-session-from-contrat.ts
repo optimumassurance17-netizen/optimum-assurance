@@ -1,5 +1,6 @@
 import { stripSignatureBinaries } from "@/lib/esign/local-signature-fallback"
 import type { DevisResult } from "@/lib/tarification"
+import { PLAFOND_DECENNALE_MINIMUM_EUR } from "@/lib/garanties-data"
 import { FRANCHISE_DECENNALE_EUR } from "@/lib/tarification"
 import type { SouscriptionData } from "@/lib/types"
 
@@ -41,7 +42,7 @@ export function buildSignatureSessionFromContrat(
     primeTrimestrielle,
     // Règle métier: franchise décennale fixe à 1 000 €.
     franchise: FRANCHISE_DECENNALE_EUR,
-    plafond: Number(contratData.plafond) > 0 ? Number(contratData.plafond) : 100_000,
+    plafond: Number(contratData.plafond) > 0 ? Number(contratData.plafond) : PLAFOND_DECENNALE_MINIMUM_EUR,
     details: {
       base: pa,
       majorationSinistres: 0,

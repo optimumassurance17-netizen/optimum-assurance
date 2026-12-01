@@ -7,6 +7,7 @@ import crypto from "crypto"
 import { EMAIL_TEMPLATES, emailNotSentBody, sendEmail } from "@/lib/email"
 
 import { SITE_URL as APP_URL } from "@/lib/site-url"
+import { plafondDecennaleDepuisCa } from "@/lib/garanties-data"
 import { FRANCHISE_DECENNALE_EUR } from "@/lib/tarification"
 import { quoteExpiresAt } from "@/lib/quote-validity"
 
@@ -66,7 +67,7 @@ export async function POST(request: NextRequest) {
     const primeMensuelle = Math.round((primeAnnuelle / 12) * 100) / 100
     const primeTrimestrielle = Math.round((primeAnnuelle / 4) * 100) / 100
     const franchise = FRANCHISE_DECENNALE_EUR
-    const plafond = chiffreAffaires * 2
+    const plafond = plafondDecennaleDepuisCa(chiffreAffaires)
 
     const tarif = {
       primeAnnuelle,

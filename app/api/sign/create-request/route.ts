@@ -6,6 +6,7 @@ import React from "react"
 import { ContratPDF } from "@/components/pdf/ContratPDF"
 import { getNextNumero } from "@/lib/documents"
 import { prisma } from "@/lib/prisma"
+import { PLAFOND_DECENNALE_MINIMUM_EUR } from "@/lib/garanties-data"
 import { FRANCHISE_DECENNALE_EUR } from "@/lib/tarification"
 import { createSignRequestWithFallback } from "@/lib/esign/create-sign-request-with-fallback"
 import { safeLogMessage, stripSignatureBinaries } from "@/lib/esign/local-signature-fallback"
@@ -202,7 +203,7 @@ export async function POST(request: NextRequest) {
       fraisGestionPrelevement: 60,
       // Règle métier: décennale = franchise fixe 1 000 € pour toutes activités.
       franchise: FRANCHISE_DECENNALE_EUR,
-      plafond: asNonNegativeNumber(tarif.plafond, 100000),
+      plafond: asNonNegativeNumber(tarif.plafond, PLAFOND_DECENNALE_MINIMUM_EUR),
       dateEffet,
       dateEffetIso,
       dateEcheance,

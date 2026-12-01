@@ -92,6 +92,7 @@ import {
 } from "@/lib/esign/local-signature-fallback"
 import { postCustomDevisPdf } from "@/lib/esign/send-custom-devis-client"
 import { calculerTarifDommageOuvrage } from "@/lib/tarification-dommage-ouvrage"
+import { PLAFOND_DECENNALE_MINIMUM_EUR } from "@/lib/garanties-data"
 import { FRANCHISE_DECENNALE_EUR } from "@/lib/tarification"
 import { ACTIVITES_BTP } from "@/lib/activites-btp"
 import { getSession, useSession } from "next-auth/react"
@@ -688,7 +689,7 @@ export default function GestionPage() {
     chiffreAffaires: "",
     primeAnnuelle: "",
     franchise: "",
-    plafond: "100000",
+    plafond: String(PLAFOND_DECENNALE_MINIMUM_EUR),
     representantLegal: "",
     civilite: "M",
     jamaisAssure: false,
@@ -2461,7 +2462,7 @@ export default function GestionPage() {
               devisDecForm.franchise.trim() !== ""
                 ? Number(devisDecForm.franchise)
                 : FRANCHISE_DECENNALE_EUR,
-            plafond: Number(devisDecForm.plafond) || 100_000,
+            plafond: Number(devisDecForm.plafond) || PLAFOND_DECENNALE_MINIMUM_EUR,
             representantLegal: devisDecForm.representantLegal.trim(),
             civilite: devisDecForm.civilite.trim() || "M",
             jamaisAssure: devisDecForm.jamaisAssure,
@@ -2483,7 +2484,7 @@ export default function GestionPage() {
         chiffreAffaires: "",
         primeAnnuelle: "",
         franchise: "",
-        plafond: "100000",
+        plafond: String(PLAFOND_DECENNALE_MINIMUM_EUR),
         representantLegal: "",
         civilite: "M",
         jamaisAssure: false,

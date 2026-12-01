@@ -1,4 +1,4 @@
-import { garantiesDecennale } from "@/lib/garanties-data"
+import { garantiesDecennale, plafondDecennaleDepuisCa } from "@/lib/garanties-data"
 import { FRANCHISE_DECENNALE_EUR } from "@/lib/tarification"
 
 export type DecennaleGarantieRow = {
@@ -17,7 +17,7 @@ function asNonNegativeNumber(value: unknown): number | null {
   return null
 }
 
-/** Même lecture que le devis et le contrat : franchise du dossier, sinon 1 000 € ; plafond 2× le CA. */
+/** Même lecture que le devis et le contrat : franchise du dossier, sinon 1 000 € ; plafond 3 000 000 € minimum, ou 2× le CA. */
 export function resolveDecennaleFranchisePlafond(data: {
   franchise?: unknown
   plafond?: unknown
@@ -31,7 +31,7 @@ export function resolveDecennaleFranchisePlafond(data: {
     plafondDirect != null && plafondDirect > 0
       ? plafondDirect
       : chiffreAffaires != null && chiffreAffaires > 0
-        ? chiffreAffaires * 2
+        ? plafondDecennaleDepuisCa(chiffreAffaires)
         : null
   return {
     franchise,

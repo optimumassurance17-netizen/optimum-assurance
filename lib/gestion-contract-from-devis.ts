@@ -1,3 +1,4 @@
+import { PLAFOND_DECENNALE_MINIMUM_EUR } from "@/lib/garanties-data"
 import { FRANCHISE_DECENNALE_EUR } from "@/lib/tarification"
 
 /**
@@ -69,7 +70,7 @@ export function buildContractDataFromDevisForSignature(
     fraisGestionPrelevement: 60,
     // Règle métier: franchise décennale fixe à 1 000 € (toutes activités).
     franchise: FRANCHISE_DECENNALE_EUR,
-    plafond: Number(devisData.plafond) > 0 ? Number(devisData.plafond) : 100_000,
+    plafond: Number(devisData.plafond) > 0 ? Number(devisData.plafond) : PLAFOND_DECENNALE_MINIMUM_EUR,
     dateEffet,
     dateEffetIso,
     dateEcheance,

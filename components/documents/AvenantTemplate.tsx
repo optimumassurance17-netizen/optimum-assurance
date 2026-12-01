@@ -4,6 +4,7 @@ import { SITE_URL } from "@/lib/site-url"
 import { DocumentBrandHeader } from "@/components/documents/DocumentBrandHeader"
 import { ConditionsParticulieresNotes } from "@/components/documents/ConditionsParticulieresNotes"
 import { decennaleCadreCompletLines } from "@/lib/conditions-particulieres"
+import { PLAFOND_DECENNALE_MINIMUM_EUR, plafondDecennaleDepuisCa } from "@/lib/garanties-data"
 import { COMPANY_BRAND } from "@/lib/legal-branding"
 
 interface AvenantTemplateProps {
@@ -26,7 +27,7 @@ export function AvenantTemplate({ numero, data }: AvenantTemplateProps) {
   if (data.chiffreAffaires != null) {
     modifications.push(`Chiffre d'affaires : ${data.chiffreAffaires.toLocaleString("fr-FR")} €`)
     modifications.push(
-      `Plafond de la responsabilité civile décennale : ${(data.chiffreAffaires * 2).toLocaleString("fr-FR")} € par sinistre (deux fois le chiffre d'affaires déclaré)`
+      `Plafond de la responsabilité civile décennale : ${plafondDecennaleDepuisCa(data.chiffreAffaires).toLocaleString("fr-FR")} € par sinistre (au moins ${PLAFOND_DECENNALE_MINIMUM_EUR.toLocaleString("fr-FR")} €, ou deux fois le chiffre d'affaires déclaré s'il est plus élevé)`
     )
   }
   if (data.primeAnnuelle != null) modifications.push(`Prime annuelle : ${data.primeAnnuelle.toLocaleString("fr-FR")} €`)

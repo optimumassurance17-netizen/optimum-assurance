@@ -5,6 +5,7 @@
  * Stratégie : ~30% sous le marché + réduction 10% par tranche de 100k€ de CA
  */
 
+import { plafondDecennaleDepuisCa } from "./garanties-data"
 import { getTarifActivite, TARIF_DEFAULT } from "./tarification-data"
 
 export const CA_MINIMUM = 40_000
@@ -97,7 +98,7 @@ export function calculerTarif(input: DevisInput): DevisResult {
       primeMensuelle: Math.round((primeAnnuelleRounded / 12) * 100) / 100,
       primeTrimestrielle,
       franchise: FRANCHISE_DECENNALE_EUR,
-      plafond: chiffreAffaires * 2,
+      plafond: plafondDecennaleDepuisCa(chiffreAffaires),
       reprisePasse: reprisePasse && sinistres === 0,
       supplementReprisePasse,
       details: {
@@ -132,7 +133,7 @@ export function calculerTarif(input: DevisInput): DevisResult {
       primeMensuelle: Math.round((primeAnnuelleRounded / 12) * 100) / 100,
       primeTrimestrielle,
       franchise: FRANCHISE_DECENNALE_EUR,
-      plafond: chiffreAffaires * 2,
+      plafond: plafondDecennaleDepuisCa(chiffreAffaires),
       reprisePasse: reprisePasse && sinistres === 0,
       supplementReprisePasse,
       details: {
@@ -195,8 +196,8 @@ export function calculerTarif(input: DevisInput): DevisResult {
   // Franchise décennale : montant fixe
   const franchise = FRANCHISE_DECENNALE_EUR
 
-  // Plafond de garantie : 2x le CA
-  const plafond = chiffreAffaires * 2
+  // Plafond : 3 000 000 € minimum, ou 2× le CA s'il est plus élevé
+  const plafond = plafondDecennaleDepuisCa(chiffreAffaires)
 
   return {
     primeAnnuelle,
