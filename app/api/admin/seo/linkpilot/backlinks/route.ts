@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { LINKPILOT_BACKLINK_STATUSES, LINKPILOT_BACKLINK_TYPES } from "@/lib/linkpilot/constants"
-import { assertAdminApiAccess, getAdminSb } from "@/app/api/admin/seo/linkpilot/_shared"
+import { assertAdminApiAccess, emptyLinkPilotListResponse, getAdminSb, isLinkPilotSetupError } from "@/app/api/admin/seo/linkpilot/_shared"
 
 const createBacklinkSchema = z.object({
   prospect_id: z.string().uuid().optional(),
@@ -15,12 +15,18 @@ const createBacklinkSchema = z.object({
 export async function GET() {
   const denied = await assertAdminApiAccess()
   if (denied) return denied
-  const sb = getAdminSb()
+  let sb: ReturnType<typeof getAdminSb>
+  try {
+    sb = getAdminSb()
+  } catch (error) {
+    return emptyLinkPilotListResponse(error)
+  }
   const { data, error } = await sb
     .from("acquired_backlinks")
     .select("*, backlink_prospects(domain,url)")
     .order("created_at", { ascending: false })
     .limit(200)
+  if (isLinkPilotSetupError(error)) return emptyLinkPilotListResponse(error)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ items: data ?? [] })
 }

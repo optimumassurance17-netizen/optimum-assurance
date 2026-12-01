@@ -2,7 +2,13 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { LINKPILOT_CATEGORIES, LINKPILOT_STATUSES } from "@/lib/linkpilot/constants"
 import { calculateBacklinkScore } from "@/lib/linkpilot/scoring"
-import { assertAdminApiAccess, getAdminSb, getQueryParam } from "@/app/api/admin/seo/linkpilot/_shared"
+import {
+  assertAdminApiAccess,
+  emptyLinkPilotListResponse,
+  getAdminSb,
+  getQueryParam,
+  isLinkPilotSetupError,
+} from "@/app/api/admin/seo/linkpilot/_shared"
 
 const createProspectSchema = z.object({
   domain: z.string().min(3),
@@ -22,7 +28,12 @@ const createProspectSchema = z.object({
 export async function GET(request: NextRequest) {
   const denied = await assertAdminApiAccess()
   if (denied) return denied
-  const sb = getAdminSb()
+  let sb: ReturnType<typeof getAdminSb>
+  try {
+    sb = getAdminSb()
+  } catch (error) {
+    return emptyLinkPilotListResponse(error)
+  }
 
   const search = getQueryParam(request, "search")
   const status = getQueryParam(request, "status")
@@ -39,6 +50,7 @@ export async function GET(request: NextRequest) {
   if (category) query = query.eq("category", category)
 
   const { data, error } = await query
+  if (isLinkPilotSetupError(error)) return emptyLinkPilotListResponse(error)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ items: data ?? [] })
 }
