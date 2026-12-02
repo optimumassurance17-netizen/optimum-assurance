@@ -95,6 +95,7 @@ const dashboard = read("app/api/gestion/dashboard/route.ts")
 const gestion = read("app/gestion/page.tsx")
 const fiche = read("app/gestion/clients/[id]/page.tsx")
 const rectification = read("app/gestion/rectification/page.tsx")
+const gestionDocument = read("app/gestion/documents/[id]/page.tsx")
 assert.match(dashboard, /isDisplayedQuoteExpired\(p\.createdAt, now\)\) continue/)
 assert.match(dashboard, /isDisplayedQuoteExpired\(d\.createdAt, now\)\) continue/)
 assert.match(dashboard, /repairEligible: ageHours >= 24 && !expired/)
@@ -105,6 +106,12 @@ assert.match(fiche, /QUOTE_EXPIRED_ERROR/)
 assert.match(fiche, /quoteExpired \? "Expiré"/)
 assert.match(fiche, /Relancer la signature/)
 assert.match(rectification, /isDisplayedQuoteExpired\(s\.createdAt\)/)
+assert.match(
+  gestionDocument,
+  /document\.type === "devis" \|\| document\.type === "devis_do"/
+)
+assert.match(gestionDocument, /\{quoteExpired && \(/)
+assert.match(gestionDocument, /document\.type === "devis" && !quoteExpired/)
 assert.match(doWindow, /DO_DEVIS_ACTION_WINDOW_MS/)
 
 console.log("OK: validité des devis fixée à 60 jours, liens carte et couverture inchangés.")

@@ -1639,6 +1639,71 @@ test.describe("Gestion CRM — nouvelles demandes", () => {
   })
 })
 
+test.describe("Gestion CRM — page d'un devis expiré", () => {
+  function daysAgo(days: number) {
+    return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+  }
+
+  async function openQuote(
+    page: import("@playwright/test").Page,
+    id: string,
+    type: "devis" | "devis_do",
+    createdAt: string
+  ) {
+    await mockGestionAuth(page)
+    await page.route(`**/api/gestion/documents/${id}`, async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback()
+        return
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id,
+          type,
+          numero: type === "devis_do" ? "DO-2026-090" : "DEC-2026-090",
+          userId: "client_1",
+          createdAt,
+          data:
+            type === "devis_do"
+              ? { raisonSociale: "Chantier Expiré", primeAnnuelle: 4200, email: "chantier@example.com" }
+              : {
+                  raisonSociale: "Atelier Expiré",
+                  siret: "73282932000074",
+                  activites: ["Plomberie sanitaire"],
+                  primeAnnuelle: 1200,
+                  franchise: 1000,
+                  plafond: 3000000,
+                },
+        }),
+      })
+    })
+    await page.goto(`/gestion/documents/${id}`)
+  }
+
+  test("Un devis dommage ouvrage expiré le dit, un devis récent non", async ({ page }) => {
+    await openQuote(page, "do_expire", "devis_do", daysAgo(90))
+    await expect(page.getByText("Ce devis a expiré. Une proposition est valable 60 jours à compter de son émission.")).toBeVisible()
+    await expect(page.getByRole("button", { name: "Envoyer pour signature" })).toHaveCount(0)
+
+    await openQuote(page, "do_recent", "devis_do", daysAgo(2))
+    await expect(page.getByText("Ce devis a expiré. Une proposition est valable 60 jours à compter de son émission.")).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Envoyer pour signature" })).toHaveCount(0)
+    await expect(page.getByRole("heading", { name: "PROPOSITION D'ASSURANCE" })).toBeVisible()
+  })
+
+  test("Un devis décennale expiré masque l'envoi pour signature", async ({ page }) => {
+    await openQuote(page, "dec_expire", "devis", daysAgo(90))
+    await expect(page.getByText("Ce devis a expiré. Une proposition est valable 60 jours à compter de son émission.")).toBeVisible()
+    await expect(page.getByRole("button", { name: "Envoyer pour signature" })).toHaveCount(0)
+
+    await openQuote(page, "dec_recent", "devis", daysAgo(2))
+    await expect(page.getByRole("button", { name: "Envoyer pour signature" })).toBeVisible()
+    await expect(page.getByText("Ce devis a expiré. Une proposition est valable 60 jours à compter de son émission.")).toHaveCount(0)
+  })
+})
+
 test.describe("Gestion CRM — modification d'un contrat", () => {
   test("Un contrat absent du tableau s'ouvre quand même", async ({ page }) => {
     await mockGestionAuth(page)
