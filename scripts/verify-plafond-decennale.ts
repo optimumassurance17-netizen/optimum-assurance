@@ -1,9 +1,12 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import {
+  ACTIVITE_CHAMPIGNONS_LIGNIVORES,
   ACTIVITE_ELECTRICITE_INDUSTRIELLE,
+  EXCLUSIONS_CHAMPIGNONS_LIGNIVORES,
   EXCLUSIONS_ELECTRICITE_INDUSTRIELLE,
   GARANTIES_ELECTRICITE_INDUSTRIELLE,
+  MENTION_GARANTIE_FORTE_CHAMPIGNONS,
   PLAFOND_BIENNALE_EUR,
   PLAFOND_DECENNALE_MINIMUM_EUR,
   PLAFOND_RC_PRO_EUR,
@@ -75,5 +78,28 @@ for (const exclusion of EXCLUSIONS_ELECTRICITE_INDUSTRIELLE) {
 const lignes = decennaleGarantieRows({ activites: [ACTIVITE_ELECTRICITE_INDUSTRIELLE] })
 assert.deepEqual(lignes[0].ouvrages, [...GARANTIES_ELECTRICITE_INDUSTRIELLE])
 assert.deepEqual(ouvragesGarantisDecennale({}), [])
+
+const ficheMerule = ACTIVITE_CATALOGUE[ACTIVITE_CHAMPIGNONS_LIGNIVORES]
+assert.ok(ficheMerule)
+assert.match(ficheMerule.description.replace(/\s/g, " "), /3 000 000 € minimum/)
+assert.match(ficheMerule.description, /sans sous-plafond propre à la mérule/)
+for (const exclusion of EXCLUSIONS_CHAMPIGNONS_LIGNIVORES) {
+  assert.ok(ficheMerule.exclusions.includes(exclusion))
+}
+const lignesMerule = decennaleGarantieRows({
+  activites: ["Entreprise générale bâtiment", ACTIVITE_CHAMPIGNONS_LIGNIVORES],
+  chiffreAffaires: 1_000_000,
+})
+assert.match(lignesMerule[0].description, new RegExp(MENTION_GARANTIE_FORTE_CHAMPIGNONS.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+assert.equal(lignesMerule[0].plafond.replace(/\s/g, " "), "3 000 000 €")
+const tarifMerule = calculerTarif({
+  chiffreAffaires: 1_000_000,
+  sinistres: 0,
+  jamaisAssure: false,
+  resilieNonPaiement: false,
+  activites: ["Entreprise générale bâtiment", ACTIVITE_CHAMPIGNONS_LIGNIVORES],
+})
+assert.equal(tarifMerule.plafond, 3_000_000)
+assert.ok(tarifMerule.plafond > 20_000)
 
 console.log("plafond décennale : 3 000 000 € minimum, ou 2× le CA")

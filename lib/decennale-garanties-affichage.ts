@@ -1,5 +1,6 @@
 import {
   garantiesDecennale,
+  mentionGarantieForteDecennale,
   ouvragesGarantisDecennale,
   plafondDecennaleDepuisCa,
 } from "@/lib/garanties-data"
@@ -55,10 +56,13 @@ export function decennaleGarantieRows(data: {
 }): DecennaleGarantieRow[] {
   const { franchiseLabel, plafondLabel } = resolveDecennaleFranchisePlafond(data)
   const ouvrages = ouvragesGarantisDecennale(data)
+  const mentionForte = mentionGarantieForteDecennale(data)
   return [
     {
       nom: garantiesDecennale[0].nom,
-      description: garantiesDecennale[0].description,
+      description: mentionForte
+        ? `${garantiesDecennale[0].description} ${mentionForte}`
+        : garantiesDecennale[0].description,
       plafond: plafondLabel,
       franchise: franchiseLabel,
       ...(ouvrages.length > 0 ? { ouvrages } : {}),

@@ -300,6 +300,9 @@ export const ACTIVITE_TO_NOMENCLATURE: Record<string, NomenclatureItem[]> = {
   "BET géomètre": [
     { code: "PI-GEO", libelleOfficiel: "Géomètre Topographe", categorie: "professions-intellectuelles" },
   ],
+  "Traitement curatif des champignons lignivores et de la mérule": [
+    { code: "2.4", libelleOfficiel: "Charpente et structure en bois", categorie: "structure" },
+  ],
 }
 
 /** Libellés des catégories */
@@ -468,6 +471,18 @@ export const ACTIVITE_EXCLUSIONS: Record<string, string[]> = {
   "BET économie de la construction": ["Plans d'architecte", "Études techniques spécialisées", "Exécution des travaux"],
   "BET structure métallique": ["Façades-rideaux", "Charpente bois", "Exécution des travaux"],
   "BET géomètre": ["Études qui fixent les limites des biens fonciers", "Maîtrise d'œuvre", "Travaux de fondation"],
+  "Traitement curatif des champignons lignivores et de la mérule": [
+    "Réapparition due à une humidité dont la cause n'a pas été supprimée : fuite, remontée d'eau ou défaut de ventilation",
+    "Diagnostic, étude ou surveillance sans exécution du traitement",
+    "Biens meubles, contenus et mobiliers",
+    "Reconstruction générale de l'ouvrage ou remplacement de l'ensemble de la charpente",
+    "Désamiantage et retrait de peintures au plomb",
+    "Traitement des termites et injection insecticide dans le sol, s'ils ne sont pas déclarés à part",
+    "Produits biocides non autorisés ou appliqués hors homologation",
+    "Propagation hors du bâtiment faisant l'objet du marché",
+    "Contrôles et entretiens périodiques après la réception du traitement",
+    "Pieux, micropieux et fondations spéciales",
+  ],
 }
 
 /** Travaux accessoires — ne peuvent faire l'objet d'un marché séparé (sinon non garantis) */

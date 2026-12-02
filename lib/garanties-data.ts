@@ -43,6 +43,35 @@ function textes(value: unknown): string[] {
     .filter((item) => item.length > 0)
 }
 
+/** Traitement curatif nommé, à faire figurer sur l'attestation avec les lots déclarés. */
+export const ACTIVITE_CHAMPIGNONS_LIGNIVORES =
+  "Traitement curatif des champignons lignivores et de la mérule"
+
+/** Limites propres à ce traitement. Le plafond du contrat reste la garantie forte. */
+export const EXCLUSIONS_CHAMPIGNONS_LIGNIVORES = [
+  "Réapparition due à une humidité dont la cause n'a pas été supprimée : fuite, remontée d'eau ou défaut de ventilation",
+  "Diagnostic, étude ou surveillance sans exécution du traitement",
+  "Biens meubles, contenus et mobiliers",
+  "Reconstruction générale de l'ouvrage ou remplacement de l'ensemble de la charpente",
+  "Désamiantage et retrait de peintures au plomb",
+  "Traitement des termites et injection insecticide dans le sol, s'ils ne sont pas déclarés à part",
+  "Produits biocides non autorisés ou appliqués hors homologation",
+  "Propagation hors du bâtiment faisant l'objet du marché",
+  "Contrôles et entretiens périodiques après la réception du traitement",
+  "Pieux, micropieux et fondations spéciales",
+] as const
+
+export const MENTION_GARANTIE_FORTE_CHAMPIGNONS =
+  "Le traitement curatif des champignons lignivores et de la mérule est couvert dans ce plafond, sans sous-plafond réduit."
+
+export function mentionGarantieForteDecennale(data: { activites?: unknown }): string | null {
+  const activites = textes(data.activites)
+  const concerne = activites.some(
+    (activite) => activite.localeCompare(ACTIVITE_CHAMPIGNONS_LIGNIVORES, "fr", { sensitivity: "base" }) === 0
+  )
+  return concerne ? MENTION_GARANTIE_FORTE_CHAMPIGNONS : null
+}
+
 export function ouvragesGarantisDecennale(data: {
   activites?: unknown
   garantiesListees?: unknown

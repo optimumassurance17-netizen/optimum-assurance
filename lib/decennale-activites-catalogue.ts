@@ -1,6 +1,9 @@
 import {
+  ACTIVITE_CHAMPIGNONS_LIGNIVORES,
+  EXCLUSIONS_CHAMPIGNONS_LIGNIVORES,
   EXCLUSIONS_ELECTRICITE_INDUSTRIELLE,
   GARANTIES_ELECTRICITE_INDUSTRIELLE,
+  PLAFOND_DECENNALE_MINIMUM_EUR,
 } from "@/lib/garanties-data"
 
 export type ActiviteFiche = {
@@ -365,6 +368,10 @@ export const ACTIVITE_CATALOGUE: Record<string, ActiviteFiche> = {
   "Traitement bois": {
     description: "Traitement curatif ou préventif des bois de structure contre les insectes et les champignons.",
     exclusions: ["Remplacement de la charpente ou des menuiseries", "Désamiantage", "Étanchéité des toitures-terrasses", "Pieux, micropieux et parois moulées"],
+  },
+  [ACTIVITE_CHAMPIGNONS_LIGNIVORES]: {
+    description: `Traitement curatif des bois de structure et des maçonneries contaminées par des champignons lignivores, y compris la mérule. L'activité se déclare avec les lots de l'entreprise générale : l'attestation ne reprend que les activités déclarées. Garantie forte : plafond de ${PLAFOND_DECENNALE_MINIMUM_EUR.toLocaleString("fr-FR")} € minimum, ou deux fois le chiffre d'affaires s'il est plus élevé, sans sous-plafond propre à la mérule.`,
+    exclusions: [...EXCLUSIONS_CHAMPIGNONS_LIGNIVORES],
   },
   "Traitement termites et injection produit chimique charpente et sol": {
     description: "Traitement préventif ou curatif contre les termites par injection de produit chimique dans les bois de charpente et dans le sol. Les produits sont mis en œuvre selon leur homologation.",
