@@ -587,7 +587,7 @@ test.describe("Gestion CRM — fiche client actions sensibles", () => {
     })
 
     await page.goto("/gestion/clients/client_1")
-    await expect(page.getByText("Chaque devis a sa propre autorisation.").first()).toBeVisible()
+    await expect(page.getByText("Un devis décennale se modifie dans l'espace client.").first()).toBeVisible()
     await page.getByRole("button", { name: "Autoriser ce devis" }).click()
     expect(captured.edition?.allowDevisEdition).toBe(true)
     await expect(page.getByText("Modification autorisée pour ce devis.")).toBeVisible()

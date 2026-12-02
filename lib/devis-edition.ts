@@ -208,9 +208,10 @@ export function isContractCoverageLocked(
   return LOCKED_CONTRACT_STATUSES.has((status || "").trim().toLowerCase())
 }
 
-/** Un devis ou un devis DO ne se modifie dans l'espace client que s'il est autorisé. */
+/** Un devis dommage ouvrage ne se modifie dans l'espace client que s'il est autorisé. Un devis décennale reste ouvert. */
 export function isClientQuoteEditionLocked(type: string, allowDevisEdition: boolean): boolean {
   if (allowDevisEdition) return false
+  if (type === "devis") return false
   return CLIENT_QUOTE_TYPES.has(type)
 }
 

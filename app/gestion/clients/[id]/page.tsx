@@ -1393,8 +1393,10 @@ export default function ClientDetailPage() {
             Autorisation de modification du devis
           </h2>
           <p className="text-xs text-gray-300 mb-4">
-            Chaque devis a sa propre autorisation, dans la liste des documents.
-            Sans cette autorisation, le client ne peut pas modifier le devis.
+            Un devis décennale se modifie dans l&apos;espace client. Le client peut aussi le supprimer
+            tant qu&apos;aucun contrat, aucune signature et aucun paiement n&apos;y sont liés.
+            Chaque devis dommage ouvrage a sa propre autorisation, dans la liste des documents.
+            Sans cette autorisation, le client ne peut pas modifier ce devis.
             Les activités forcées restent ajoutées à l&apos;enregistrement.
           </p>
           <div className="space-y-4">
@@ -2220,7 +2222,9 @@ export default function ClientDetailPage() {
                 </button>
               </div>
             ) : (
-              <p className="text-sm text-gray-300">Chaque devis a sa propre autorisation.</p>
+              <p className="text-sm text-gray-300">
+                Un devis décennale se modifie dans l&apos;espace client. Un devis dommage ouvrage a sa propre autorisation.
+              </p>
             )}
           </div>
           <div className="bg-[#252525] rounded-xl overflow-hidden border border-gray-700">

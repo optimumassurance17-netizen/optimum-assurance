@@ -76,7 +76,7 @@ assert(isContractCoverageLocked("contrat", "active", false), "un contrat actif r
 assert(!isContractCoverageLocked("contrat", "valide", true), "l'autorisation de ce devis débloque le contrat")
 assert(!isContractCoverageLocked("devis", "valide", false), "le verrou de couverture ne concerne pas le devis")
 assert(!isContractCoverageLocked("devis_do", "valide", false), "le verrou de couverture ne concerne pas le devis DO")
-assert(isClientQuoteEditionLocked("devis", false), "un devis non autorisé reste fermé")
+assert(!isClientQuoteEditionLocked("devis", false), "un devis décennale reste modifiable")
 assert(isClientQuoteEditionLocked("devis_do", false), "un devis DO non autorisé reste fermé")
 assert(!isClientQuoteEditionLocked("devis", true), "un devis autorisé s'ouvre")
 assert(!isClientQuoteEditionLocked("devis_do", true), "un devis DO autorisé s'ouvre")
@@ -206,7 +206,10 @@ assert(clientRoute.includes("allowDevisEdition"), "le document indique si la mod
 assert(ficheRoute.includes("collectDocumentDevisEditionDecisions"), "la fiche distingue l'autorisation de chaque devis")
 assert(editionRoute.includes("DOCUMENT_DEVIS_EDITION_ACTION"), "l'autorisation est enregistrée sur le devis")
 assert(editionRoute.includes("isPerDocumentDevisEditionType"), "seuls les devis et contrats reçoivent cette autorisation")
-assert(fiche.includes("Chaque devis a sa propre autorisation."), "la fiche annonce l'autorisation par devis")
+assert(
+  fiche.includes("Un devis dommage ouvrage a sa propre autorisation."),
+  "la fiche annonce l'autorisation du devis dommage ouvrage"
+)
 assert(fiche.includes("Ouvert par l'autorisation générale"), "la fiche distingue l'autorisation héritée")
 assert(fiche.includes("devisEditionSource: \"document\""), "un réglage sur ce devis remplace l'héritage")
 assert(ficheRoute.includes("devisEditionSource"), "la fiche indique si l'autorisation est héritée")
@@ -223,7 +226,18 @@ assert(fiche.includes("ModifierDevisButton"), "la fiche ouvre la modification du
 assert(fiche.includes('d.type === "devis" || d.type === "devis_do"'), "le bouton vise les devis de la fiche")
 assert(clientPage.includes("isClientQuoteEditionLocked"), "l'écran client ferme le devis non autorisé")
 assert(clientPage.includes("isContractCoverageLocked"), "l'écran client débloque le contrat autorisé")
-assert(fiche.includes("Sans cette autorisation, le client ne peut pas modifier le devis."), "la fiche explique le verrou du devis")
+assert(
+  fiche.includes("Un devis décennale se modifie dans l&apos;espace client."),
+  "la fiche dit que le devis décennale est modifiable"
+)
+assert(
+  fiche.includes("Le client peut aussi le supprimer"),
+  "la fiche rappelle la suppression dans l'espace client"
+)
+assert(
+  fiche.includes("Chaque devis dommage ouvrage a sa propre autorisation"),
+  "la fiche garde le verrou du devis dommage ouvrage"
+)
 assert(button.includes("ne changent pas le compte de connexion"), "le devis prévient que le compte reste inchangé")
 assert(clientPage.includes("ne modifient pas l&apos;email de connexion"), "l'écran client prévient que le compte reste inchangé")
 assert(button.includes("Modifier le devis"), "le bouton annonce la modification du devis")
