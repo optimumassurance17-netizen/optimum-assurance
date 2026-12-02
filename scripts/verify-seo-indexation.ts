@@ -134,6 +134,27 @@ assert.doesNotMatch(programmaticRoute, /plombier\/paris/)
 assert.match(programmaticRoute, /ensureSitemapEntries/)
 assert.doesNotMatch(programmaticRoute, /renderUrlset\(\[\]\)/)
 
+const home = readFileSync("app/page.tsx", "utf8")
+const layout = readFileSync("app/layout.tsx", "utf8")
+const homeJsonLd = readFileSync("lib/seo-home-jsonld.ts", "utf8")
+const avis = readFileSync("app/avis/page.tsx", "utf8")
+const decennaleHub = readFileSync("app/assurance-decennale/page.tsx", "utf8")
+const homeTitle = "Assurance décennale BTP en ligne | Optimum Assurance"
+assert.ok(homeTitle.length <= 60, "le titre d'accueil doit tenir dans le résultat Google")
+assert.match(home, new RegExp(homeTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+assert.match(layout, new RegExp(homeTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+assert.match(home, /Assurance décennale BTP en ligne, en quelques minutes/)
+assert.match(home, /href="\/prix-assurance-decennale"/)
+assert.match(home, /href="\/documents-assurance-decennale"/)
+assert.doesNotMatch(homeJsonLd, /ratingCount/)
+assert.match(avis, /avisRatingCount/)
+assert.doesNotMatch(avis, /ratingCount: "50"/)
+assert.match(decennaleHub, /seoFaqPageNode\(decennaleHubFaq\)/)
+assert.match(decennaleHub, /Qu'est-ce que l'assurance décennale \?/)
+assert.match(decennaleHub, /href="\/prix-assurance-decennale"/)
+assert.match(decennaleHub, /href="\/documents-assurance-decennale"/)
+assert.match(decennaleHub, /Assurance décennale BTP par métier/)
+
 console.log("Indexation SEO : vérifications OK")
 }
 

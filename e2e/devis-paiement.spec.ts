@@ -73,8 +73,9 @@ test.describe("Parcours devis → paiement → attestation", () => {
 
   test("Page accueil et navigation", async ({ page }) => {
     await page.goto("/")
-    await expect(page).toHaveTitle(/Optimum Assurance/)
-    await expect(page.locator("h1")).toBeVisible()
+    await expect(page).toHaveTitle("Assurance décennale BTP en ligne | Optimum Assurance")
+    await expect(page.locator("h1")).toContainText("Assurance décennale BTP en ligne, en quelques minutes")
+    await expect(page.getByRole("link", { name: "Prix de l'assurance décennale", exact: true })).toBeVisible()
 
     // Accepter les cookies si bandeau affiché
     await dismissCookieBanner(page)
@@ -88,6 +89,15 @@ test.describe("Parcours devis → paiement → attestation", () => {
   test("Page espace client (connexion requise)", async ({ page }) => {
     await page.goto("/espace-client")
     await expect(page).toHaveURL(/\/(connexion|espace-client)/)
+  })
+
+  test("Page assurance décennale par métier", async ({ page }) => {
+    await page.goto("/assurance-decennale")
+    await expect(page).toHaveTitle("Assurance décennale BTP par métier | Optimum Assurance")
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Assurance décennale BTP par métier")
+    await expect(page.getByRole("heading", { name: "Qu'est-ce que l'assurance décennale ?" })).toBeVisible()
+    await expect(page.getByRole("link", { name: "Prix de l'assurance décennale" })).toBeVisible()
+    await expect(page.getByRole("link", { name: "Documents à fournir" })).toBeVisible()
   })
 
   test("Page devis dommage ouvrage", async ({ page }) => {

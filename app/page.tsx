@@ -71,7 +71,7 @@ import {
 
 const reviewsUrl = process.env.NEXT_PUBLIC_REVIEWS_URL || "/avis"
 const contactEmail = getPublicContactEmail()
-const HOME_SEO_TITLE = "Assurance décennale BTP en ligne | Devis 3 min et attestation | Optimum Assurance"
+const HOME_SEO_TITLE = "Assurance décennale BTP en ligne | Optimum Assurance"
 const HOME_DECENNALE_HERO_HREF = buildTrackedHref("/devis", {
   utmSource: "site",
   utmMedium: "home-hero",
@@ -168,7 +168,7 @@ export default function Home() {
             <div>
               {/* H1 en premier dans le DOM : accélère la détection / peinture LCP sur mobile */}
               <h1 className="text-4xl md:text-5xl lg:text-[3.25rem] font-bold tracking-tight leading-[1.08] mb-5 text-slate-900">
-                Votre assurance décennale en ligne, en quelques minutes
+                Assurance décennale BTP en ligne, en quelques minutes
               </h1>
               <div className="mb-5">
                 <DelegationLegalLine className="max-w-xl" />
@@ -551,6 +551,19 @@ export default function Home() {
               </div>
             </div>
           </div>
+          <p className="mt-8 text-center text-sm text-slate-700">
+            <Link href="/prix-assurance-decennale" className="font-semibold text-blue-600 hover:underline">
+              Prix de l&apos;assurance décennale
+            </Link>
+            <span className="mx-2 text-slate-400">·</span>
+            <Link href="/documents-assurance-decennale" className="font-semibold text-blue-600 hover:underline">
+              Documents à fournir
+            </Link>
+            <span className="mx-2 text-slate-400">·</span>
+            <Link href="/devis-assurance-decennale-en-ligne" className="font-semibold text-blue-600 hover:underline">
+              Devis assurance décennale en ligne
+            </Link>
+          </p>
         </div>
       </section>
 

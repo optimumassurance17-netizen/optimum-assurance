@@ -38,6 +38,11 @@ const temoignages = [
   { texte: "Équipe réactive pour mes questions. Je recommande à tous les plombiers de ma région.", auteur: "S. T., Plombier-chauffagiste", ville: "Lille" },
 ]
 
+const avisRatingCount = temoignages.length
+const avisRatingValue = (
+  temoignages.reduce((total) => total + 5, 0) / avisRatingCount
+).toFixed(1)
+
 const jsonLdAvis = seoJsonLdGraph([
   {
     "@type": "InsuranceAgency",
@@ -46,10 +51,10 @@ const jsonLdAvis = seoJsonLdGraph([
     url: baseUrl,
     aggregateRating: {
       "@type": "AggregateRating",
-      ratingValue: "4.9",
+      ratingValue: avisRatingValue,
       bestRating: "5",
       worstRating: "1",
-      ratingCount: "50",
+      ratingCount: String(avisRatingCount),
     },
   },
   ...temoignages.map((t) => ({

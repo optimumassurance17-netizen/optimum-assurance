@@ -53,13 +53,6 @@ export function buildHomePageJsonLdGraph() {
         availableLanguage: ["French"],
       },
     ],
-    aggregateRating: {
-      "@type": "AggregateRating",
-      ratingValue: "4.9",
-      bestRating: "5",
-      ratingCount: "50",
-      worstRating: "1",
-    },
     ...(sameAs?.length ? { sameAs } : {}),
   }
 
