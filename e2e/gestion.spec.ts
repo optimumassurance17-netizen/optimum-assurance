@@ -464,6 +464,53 @@ test.describe("Gestion CRM — contrats plateforme", () => {
   })
 })
 
+test.describe("Gestion CRM — brouillons de devis", () => {
+  test("supprime un brouillon de reprise", async ({ page }) => {
+    await mockGestionAuth(page)
+    let drafts = [
+      {
+        id: "draft_1",
+        token: "token-reprise",
+        email: "artisan@example.com",
+        produit: "decennale",
+        expiresAt: "2026-12-31T00:00:00.000Z",
+        createdAt: "2026-12-01T10:00:00.000Z",
+      },
+    ]
+    await page.route("**/api/gestion/dashboard", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...buildGestionDashboardWithDecennaleLead(),
+          devisDrafts: drafts,
+        }),
+      })
+    })
+    await page.route("**/api/gestion/devis-drafts/draft_1", async (route) => {
+      expect(route.request().method()).toBe("DELETE")
+      drafts = []
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, message: "Brouillon supprimé." }),
+      })
+    })
+
+    page.on("dialog", (dialog) => {
+      expect(dialog.message()).toContain("Supprimer ce brouillon")
+      void dialog.accept()
+    })
+
+    await page.goto("/gestion")
+    await page.getByRole("button", { name: "Graphiques et créations" }).click()
+    await expect(page.getByRole("heading", { name: "Brouillons devis (liens de reprise)" })).toBeVisible()
+    await page.getByRole("button", { name: "Supprimer le brouillon" }).click()
+    await expect(page.getByText("Brouillon supprimé.")).toBeVisible()
+    await expect(page.getByText("artisan@example.com")).toHaveCount(0)
+  })
+})
+
 test.describe("Gestion CRM — fiche client actions sensibles", () => {
   test("Fiche client : autorise la modification puis met à jour le devis", async ({ page }) => {
     await mockGestionAuth(page)

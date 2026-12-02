@@ -24,14 +24,18 @@ const pdfjs = require("pdf-parse/lib/pdf.js/v2.0.550/build/pdf.js") as {
 
 const ACTIVITES = ["Entreprise générale bâtiment", ACTIVITE_CHAMPIGNONS_LIGNIVORES]
 
-async function pdfText(buffer: Uint8Array): Promise<string> {
+async function pdfPages(buffer: Uint8Array): Promise<string[]> {
   const doc = await pdfjs.getDocument({ data: buffer, disableWorker: true }).promise
-  const parts: string[] = []
+  const pages: string[] = []
   for (let page = 1; page <= doc.numPages; page += 1) {
     const content = await (await doc.getPage(page)).getTextContent()
-    parts.push(content.items.map((item) => item.str ?? "").join(" "))
+    pages.push(content.items.map((item) => item.str ?? "").join(" ").replace(/\s+/g, " "))
   }
-  return parts.join("\n").replace(/\s+/g, " ")
+  return pages
+}
+
+async function pdfText(buffer: Uint8Array): Promise<string> {
+  return (await pdfPages(buffer)).join("\n")
 }
 
 function assertDescriptif(text: string, document: string) {
@@ -73,7 +77,13 @@ async function main() {
   const contratSignature = await renderToBuffer(
     React.createElement(ContratPDF, { numero: "CTR-SIGN-1", data: base }) as Parameters<typeof renderToBuffer>[0]
   )
-  assertDescriptif(await pdfText(contratSignature), "contrat de signature")
+  const signaturePages = await pdfPages(contratSignature)
+  const signatureText = signaturePages.join("\n")
+  assertDescriptif(signatureText, "contrat de signature")
+  const descriptifPage = signaturePages.findIndex((page) => page.includes("Descriptif :"))
+  const signaturePage = signaturePages.findIndex((page) => page.includes("Signature du représentant légal"))
+  assert.ok(descriptifPage >= 0, "le descriptif a une page")
+  assert.ok(signaturePage > descriptifPage, "la signature vient après les descriptifs d'activités")
 
   console.log("descriptifs des activités présents sur le devis, le contrat et l'attestation")
 }

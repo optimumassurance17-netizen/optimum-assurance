@@ -142,10 +142,10 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
           </Text>
         </View>
         <Text style={[pdfTheme.p, { fontSize: 9, color: "#64748b", marginTop: 8 }]}>
-          Suite des clauses contractuelles et signature en page suivante.
+          Les descriptifs des activités déclarées figurent aux pages suivantes, avant la signature.
         </Text>
       </Page>
-
+      <ActivitesDescriptifPages numero={numero} activities={activities} />
       <Page size="A4" style={pdfTheme.page}>
         <PdfBrandHeader tagline="Assurance décennale professionnelle — suite du contrat type" />
         <Text style={pdfTheme.h2}>CONTRAT D&apos;ASSURANCE DÉCENNALE — SUITE</Text>
@@ -202,6 +202,9 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
         </View>
 
         <View style={pdfTheme.signatureZone}>
+          <Text style={pdfTheme.p}>
+            Les descriptifs et les exclusions des activités déclarées précèdent cette signature et en font partie.
+          </Text>
           <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold" }]}>Signature du représentant légal</Text>
           <Text style={[pdfTheme.p, { fontSize: 9, color: "#475569", marginTop: 6 }]}>
             {data.civilite || ""} {data.representantLegal || "—"}
@@ -218,7 +221,6 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
           </Text>
         </View>
       </Page>
-      <ActivitesDescriptifPages numero={numero} activities={activities} />
     </Document>
   )
 }

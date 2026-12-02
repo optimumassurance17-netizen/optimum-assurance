@@ -2,6 +2,7 @@
 
 import { SITE_URL } from "@/lib/site-url"
 import { DocumentBrandHeader } from "@/components/documents/DocumentBrandHeader"
+import { ActivityDetailsBlock } from "@/components/documents/ActivityDetailsBlock"
 import { ConditionsParticulieresNotes } from "@/components/documents/ConditionsParticulieresNotes"
 import { decennaleCadreCompletLines } from "@/lib/conditions-particulieres"
 import { PLAFOND_DECENNALE_MINIMUM_EUR, plafondDecennaleDepuisCa } from "@/lib/garanties-data"
@@ -18,12 +19,32 @@ interface AvenantTemplateProps {
     chiffreAffaires?: number
     primeAnnuelle?: number
     activites?: string[]
+    activiteAjoutee?: string
+    regularisation?: number
+    fraisAvenant?: number
     [key: string]: unknown
   }
 }
 
 export function AvenantTemplate({ numero, data }: AvenantTemplateProps) {
+  const activities = Array.isArray(data.activites)
+    ? data.activites.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    : typeof data.activiteAjoutee === "string" && data.activiteAjoutee.trim()
+      ? [data.activiteAjoutee.trim()]
+      : []
+  const ajoutActivite = data.motifAvenant === "Ajout d'activité" || Boolean(data.activiteAjoutee)
+  const frais =
+    typeof data.fraisAvenant === "number"
+      ? data.fraisAvenant
+      : typeof data.regularisation === "number"
+        ? data.regularisation
+        : ajoutActivite
+          ? 0
+          : 60
   const modifications: string[] = []
+  if (typeof data.activiteAjoutee === "string" && data.activiteAjoutee.trim()) {
+    modifications.push(`Activité ajoutée : ${data.activiteAjoutee.trim()}`)
+  }
   if (data.chiffreAffaires != null) {
     modifications.push(`Chiffre d'affaires : ${data.chiffreAffaires.toLocaleString("fr-FR")} €`)
     modifications.push(
@@ -58,9 +79,18 @@ export function AvenantTemplate({ numero, data }: AvenantTemplateProps) {
           Les conditions particulières du contrat restent applicables. Seuls les points listés ci-dessus sont modifiés. En cas de divergence, les conditions particulières prévalent sur les conditions générales. Si le changement aggrave le risque, l&apos;article L.113-4 du Code des assurances s&apos;applique. L&apos;avenant ne peut pas ramener la garantie décennale obligatoire au-dessous de l&apos;annexe I de l&apos;article A.243-1.
         </p>
         <p className="text-sm font-medium mt-4 text-[#2563eb]">
-          Frais d&apos;avenant : 60 € (reportés automatiquement sur la prochaine échéance de prélèvement)
+          {ajoutActivite
+            ? frais > 0
+              ? `Régularisation : ${frais.toLocaleString("fr-FR")} €, reportée sur la prochaine échéance.`
+              : "Aucune régularisation immédiate. Les prochaines échéances suivent la nouvelle cotisation."
+            : `Frais d'avenant : ${frais.toLocaleString("fr-FR")} € (reportés automatiquement sur la prochaine échéance de prélèvement)`}
         </p>
       </div>
+
+      <ActivityDetailsBlock
+        activities={activities}
+        title="Descriptif et exclusions des activités déclarées"
+      />
 
       <p className="text-sm">
         Fait à Cholet, le {new Date().toLocaleDateString("fr-FR")}

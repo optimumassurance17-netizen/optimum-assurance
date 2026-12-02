@@ -59,6 +59,7 @@ const ACTION_LABELS: Record<string, string> = {
   client_login_alert_failed: "Connexion à l'espace client, alerte non envoyée",
   client_quote_deleted: "Devis supprimé par le client",
   client_quote_draft_deleted: "Brouillon de devis supprimé",
+  gestion_quote_draft_deleted: "Brouillon de devis supprimé depuis la gestion",
   gestion_contract_deleted_after_error: "Contrat supprimé après erreur",
   gestion_contract_updated: "Contrat modifié",
   reprise_passe_autorisee: "Reprise du passé autorisée",

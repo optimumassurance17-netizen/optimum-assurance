@@ -91,12 +91,13 @@ export async function lireAjoutActiviteClient(userId: string): Promise<
       primeAnnuelle: number
       numero: string
     }
-  | { available: false; message: string }
+  | { available: false; message: string; reason: "not_autonomous" | "no_contract" | "incomplete" }
 > {
   const autonomy = await getClientDevisAutonomyConfig(userId)
   if (!autonomy.clientAutonome) {
     return {
       available: false,
+      reason: "not_autonomous",
       message: "L'ajout d'activité n'est pas autorisé. Le compte n'est pas client autonome.",
     }
   }
@@ -116,12 +117,17 @@ export async function lireAjoutActiviteClient(userId: string): Promise<
     }),
   ])
   if (!document && !platform) {
-    return { available: false, message: "Aucun contrat décennale ne permet d'ajouter une activité." }
+    return {
+      available: false,
+      reason: "no_contract",
+      message: "Aucun contrat décennale ne permet d'ajouter une activité.",
+    }
   }
   const facts = readContractFacts(document, platform)
   if (!facts.chiffreAffaires || !facts.primeAnnuelle || facts.activites.length === 0) {
     return {
       available: false,
+      reason: "incomplete",
       message: "Le contrat décennale ne contient pas encore les activités, le chiffre d'affaires et la cotisation.",
     }
   }
@@ -177,6 +183,18 @@ export async function ajouterActiviteClient(input: {
       ok: false,
       status: 403,
       error: "L'ajout d'activité n'est pas autorisé. Le compte n'est pas client autonome.",
+    }
+  }
+  const pendingSignature = await prisma.pendingSignature.findFirst({
+    where: { userId: input.userId },
+    select: { id: true },
+  })
+  if (pendingSignature) {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        "Une signature est en attente. Finalisez-la ou annulez-la dans l'espace gestion avant d'ajouter une activité.",
     }
   }
   if (!document && !platform) {
@@ -291,11 +309,15 @@ export async function ajouterActiviteClient(input: {
       data: JSON.stringify({
         motifAvenant: "Ajout d'activité",
         activiteAjoutee: quote.activite,
+        activites,
         contractNumero: numeroContrat,
         dateAvenant: frenchDate(),
         primeAnnuelle: quote.nouvellePrimeAnnuelle,
         regularisation: quote.regularisation,
+        fraisAvenant: quote.regularisation,
+        chiffreAffaires: facts.chiffreAffaires,
         raisonSociale: facts.raisonSociale || user.raisonSociale || user.email,
+        siret: (typeof facts.data.siret === "string" ? facts.data.siret : platform?.siret) || undefined,
       }),
       status: "valide",
     },

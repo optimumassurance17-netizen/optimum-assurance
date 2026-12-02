@@ -8,6 +8,7 @@ type Choix = { activite: string; categorie: string }
 type Etat = {
   available: boolean
   message?: string
+  reason?: "not_autonomous" | "no_contract" | "incomplete"
   activites: string[]
   choix: Choix[]
   primeAnnuelle: number
@@ -47,8 +48,23 @@ export function AjoutActiviteClient() {
     }
   }, [])
 
-  if (error && !etat) return null
-  if (!etat?.available) return null
+  if (!etat && error) {
+    return (
+      <section className="mb-10 rounded-2xl border border-[#d4d4d4] bg-white p-5">
+        <h3 className="mb-2 text-base font-semibold text-[#0a0a0a]">Ajouter une activité</h3>
+        <p className="text-sm text-red-700">{error}</p>
+      </section>
+    )
+  }
+  if (!etat?.available) {
+    if (!etat || etat.reason === "not_autonomous" || !etat.reason) return null
+    return (
+      <section className="mb-10 rounded-2xl border border-[#d4d4d4] bg-white p-5">
+        <h3 className="mb-2 text-base font-semibold text-[#0a0a0a]">Ajouter une activité</h3>
+        <p className="text-sm text-[#171717]">{etat.message}</p>
+      </section>
+    )
+  }
 
   const categories = [...new Set(etat.choix.map((item) => item.categorie))]
 

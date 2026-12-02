@@ -748,6 +748,7 @@ export default function GestionPage() {
   } | null>(null)
   const [etudeMiseSubmitting, setEtudeMiseSubmitting] = useState(false)
   const [cancellingSignatureId, setCancellingSignatureId] = useState<string | null>(null)
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null)
   const [repairingSignatureId, setRepairingSignatureId] = useState<string | null>(null)
   const [dismissingActionId, setDismissingActionId] = useState<string | null>(null)
   const [remediatingActionId, setRemediatingActionId] = useState<string | null>(null)
@@ -4841,14 +4842,50 @@ export default function GestionPage() {
                         <td className="p-3 sm:p-4">{d.email}</td>
                         <td className="p-3 sm:p-4 text-amber-200/90">{expired ? "Expiré" : new Date(d.expiresAt).toLocaleDateString("fr-FR")}</td>
                         <td className="p-3 sm:p-4">
-                          <a
-                            href={resumeHref}
-                            target="_blank"
-                            rel="noreferrer"
-                            className={`text-sm font-medium ${expired ? "text-gray-500 pointer-events-none" : "text-[#2563eb] hover:underline"}`}
-                          >
-                            Ouvrir le lien
-                          </a>
+                          <div className="flex flex-col items-start gap-2">
+                            <a
+                              href={resumeHref}
+                              target="_blank"
+                              rel="noreferrer"
+                              className={`text-sm font-medium ${expired ? "text-gray-500 pointer-events-none" : "text-[#2563eb] hover:underline"}`}
+                            >
+                              Ouvrir le lien
+                            </a>
+                            <button
+                              type="button"
+                              disabled={deletingDraftId === d.id}
+                              onClick={async () => {
+                                if (
+                                  !window.confirm(
+                                    "Supprimer ce brouillon ? Le lien de reprise ne fonctionnera plus."
+                                  )
+                                ) {
+                                  return
+                                }
+                                setDeletingDraftId(d.id)
+                                try {
+                                  const res = await fetch(`/api/gestion/devis-drafts/${encodeURIComponent(d.id)}`, {
+                                    method: "DELETE",
+                                  })
+                                  const json = (await readResponseJson(res)) as { error?: string; message?: string }
+                                  if (!res.ok) throw new Error(json.error || "Suppression impossible.")
+                                  setToast({ message: json.message || "Brouillon supprimé.", type: "success" })
+                                  const dashRes = await fetch("/api/gestion/dashboard", { credentials: "include" })
+                                  if (dashRes.ok) setData(await readResponseJson<DashboardData>(dashRes))
+                                } catch (error) {
+                                  setToast({
+                                    message: error instanceof Error ? error.message : "Suppression impossible.",
+                                    type: "error",
+                                  })
+                                } finally {
+                                  setDeletingDraftId(null)
+                                }
+                              }}
+                              className="text-sm text-red-400 hover:text-red-300 disabled:opacity-40"
+                            >
+                              {deletingDraftId === d.id ? "Suppression…" : "Supprimer le brouillon"}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     )
@@ -4858,6 +4895,7 @@ export default function GestionPage() {
             </div>
             <p className="mt-2 text-xs text-gray-200">
               Le flux de reprise côté site cible le devis décennale ; les brouillons DO listés ici restent identifiables par produit.
+              La suppression retire seulement le lien de reprise. Elle n&apos;annule pas une signature déjà envoyée.
             </p>
           </section>
         )}
