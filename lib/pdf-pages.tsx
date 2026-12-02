@@ -9,6 +9,7 @@ import { pdfTheme, PdfBrandHeader } from "@/lib/pdf/react-pdf-brand"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
 import { decennaleGarantieRows } from "@/lib/decennale-garanties-affichage"
+import { ActivitesDescriptifPages } from "@/components/pdf/ActivitesDescriptifPdf"
 import { DO_GARANTIES_LEGALES } from "@/lib/nomenclature-activites"
 import { DECENNALE_SOUS_TRAITANCE_ATTESTATION, decennaleCadreCompletLines, doCadreCompletLines, doConditionsParticulieresLines } from "@/lib/conditions-particulieres"
 import { readDoDocumentAttestation } from "@/lib/do-attestation-facts"
@@ -203,6 +204,7 @@ export function ContratPDFPage({
         <DecennaleGarantiesPdf data={data} />
       </View>
     </Page>
+    <ActivitesDescriptifPages numero={numero} activities={activities} />
     <DecennaleRegimePages title="Conditions particulières" numero={numero} />
     </>
   )
@@ -303,6 +305,7 @@ export function AttestationPDFPage({
         Optimum Courtage agit par délégation de Accelerant Insurance.
       </Text>
     </Page>
+    <ActivitesDescriptifPages numero={numero} activities={activityLines} />
     <DecennaleRegimePages title="Conditions particulières" numero={numero} />
     </>
   )
@@ -331,6 +334,7 @@ export function AttestationNominativePDFPage({
     chantierAdresse?: string
     objetMission?: string
   }
+  const activities = extractStructuredActivities(d)
   return (
     <>
     <Page size="A4" style={pdfTheme.page}>
@@ -347,7 +351,7 @@ export function AttestationNominativePDFPage({
         )}
         <Text style={pdfTheme.p}>
           est garantie au titre de l&apos;assurance responsabilité civile décennale pour les activités :{" "}
-          {d.activites?.join(", ") ?? "—"}
+          {activities.length ? activities.join(", ") : "—"}
         </Text>
         <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold" }]}>{DECENNALE_SOUS_TRAITANCE_ATTESTATION}</Text>
         <Text style={pdfTheme.p}>
@@ -371,6 +375,7 @@ export function AttestationNominativePDFPage({
         Optimum Courtage agit par délégation de Accelerant Insurance.
       </Text>
     </Page>
+    <ActivitesDescriptifPages numero={numero} activities={activities} />
     <DecennaleRegimePages title="Conditions particulières" numero={numero} />
     </>
   )
@@ -686,8 +691,9 @@ export function DocumentResumePDFPage({
     devis_do: "Devis dommage ouvrage",
     avenant: "Avenant",
   }
-  const d = data as { raisonSociale?: string; primeAnnuelle?: number; dateEffet?: string }
+  const d = data as { raisonSociale?: string; primeAnnuelle?: number; dateEffet?: string; activites?: string[] }
   const label = labels[type] || type
+  const activities = type === "devis" || type === "avenant" ? extractStructuredActivities(d) : []
   const regime =
     type === "devis_do"
       ? doCadreCompletLines()
@@ -706,14 +712,23 @@ export function DocumentResumePDFPage({
         <Text style={pdfTheme.p}>Prime : {d.primeAnnuelle.toLocaleString("fr-FR")} € TTC</Text>
       )}
       {d.dateEffet && <Text style={pdfTheme.p}>Date d&apos;effet : {d.dateEffet}</Text>}
-      <Text style={[pdfTheme.p, { marginTop: 20, fontSize: 9, color: "#64748b" }]}>
-        Consultez ce document en ligne dans votre espace client pour les détails complets.
-      </Text>
+      {activities.length > 0 && (
+        <View style={pdfTheme.section}>
+          <Text style={pdfTheme.h3}>Activités déclarées</Text>
+          {activities.map((activity, index) => (
+            <Text key={`resume-activite-${index}`} style={pdfTheme.p}>
+              • {activity}
+            </Text>
+          ))}
+          <Text style={pdfTheme.p}>Les descriptifs et les exclusions figurent aux pages suivantes.</Text>
+        </View>
+      )}
       <Text style={[pdfTheme.legalText, { marginTop: 14 }]}>{pdfLegalLinksLine()}</Text>
       <Text style={[pdfTheme.legalText, { marginTop: 6 }]}>
         Optimum Courtage agit par délégation de Accelerant Insurance.
       </Text>
     </Page>
+    {activities.length > 0 ? <ActivitesDescriptifPages numero={numero} activities={activities} /> : null}
     {regimePages.map((chunk, index) => (
       <Page key={`${type}-regime-${index}`} size="A4" style={pdfTheme.page}>
         <PdfBrandHeader tagline={label} />

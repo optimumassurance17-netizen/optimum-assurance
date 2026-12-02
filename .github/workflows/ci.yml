@@ -62,6 +62,9 @@ jobs:
       - name: Vérification plafond des garanties décennale
         run: npm run test:plafond-decennale
 
+      - name: Vérification des descriptifs d'activités
+        run: npm run test:descriptifs-activites
+
       - name: Vérification attestation dommage ouvrage
         run: npm run test:do-attestation
 

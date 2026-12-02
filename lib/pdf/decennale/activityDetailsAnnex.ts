@@ -35,7 +35,7 @@ function drawActivityDetailBlock(
   y -= 14
   y = drawWrappedText(
     page,
-    `Definition : ${detail.definition}`,
+    `Descriptif : ${detail.definition}`,
     PDF_PAGE.marginX,
     y,
     PDF_PAGE.contentWidth,
@@ -46,7 +46,7 @@ function drawActivityDetailBlock(
   y -= 4
   y = drawWrappedText(
     page,
-    "Exclusions specifiques :",
+    "Exclusions spécifiques :",
     PDF_PAGE.marginX,
     y,
     PDF_PAGE.contentWidth,
@@ -95,7 +95,7 @@ export function appendDecennaleActivityDetailsAnnex(
     if (!isContinuation) {
       y = drawWrappedText(
         page,
-        "Cette annexe reproduit la définition de la nomenclature et les exclusions spécifiques de chaque activité déclarée.",
+        "Cette annexe reproduit le descriptif et les exclusions spécifiques de chaque activité déclarée.",
         PDF_PAGE.marginX,
         y,
         PDF_PAGE.contentWidth,

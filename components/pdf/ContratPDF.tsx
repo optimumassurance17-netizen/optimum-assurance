@@ -7,6 +7,7 @@ import { DECENNALE_CUSTOM_LEGAL_CLAUSES } from "@/lib/decennale-legal-clauses"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
 import { INSURER_NAME } from "@/lib/legal-branding"
+import { ActivitesDescriptifPages } from "@/components/pdf/ActivitesDescriptifPdf"
 
 interface ContratPDFProps {
   numero: string
@@ -217,6 +218,7 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
           </Text>
         </View>
       </Page>
+      <ActivitesDescriptifPages numero={numero} activities={activities} />
     </Document>
   )
 }
