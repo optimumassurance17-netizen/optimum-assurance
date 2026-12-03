@@ -231,8 +231,9 @@ assert(
   "la fiche dit que le devis décennale est modifiable"
 )
 assert(
-  fiche.includes("Le client peut aussi le supprimer"),
-  "la fiche rappelle la suppression dans l'espace client"
+  fiche.includes("Le client peut aussi supprimer") &&
+    fiche.includes("un devis ou un contrat tant que le paiement n&apos;est pas effectué."),
+  "la fiche rappelle la suppression d'un devis ou d'un contrat impayé"
 )
 assert(
   fiche.includes("Chaque devis dommage ouvrage a sa propre autorisation"),

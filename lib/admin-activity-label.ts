@@ -146,7 +146,9 @@ export function documentChangeActivityLabel(action: string, details: string | nu
     return identity ? `Création : ${identity}` : "Document créé"
   }
   if (action === "client_quote_deleted") {
-    return identity ? `Devis supprimé : ${identity}` : "Devis supprimé par le client"
+    const removed = typeRaw === "contrat" ? "Contrat supprimé" : "Devis supprimé"
+    if (identity) return `${removed} : ${identity}`
+    return typeRaw === "contrat" ? "Contrat supprimé par le client" : "Devis supprimé par le client"
   }
   if (action === "client_quote_draft_deleted") {
     const company = textDetail(parsed, "raisonSociale")

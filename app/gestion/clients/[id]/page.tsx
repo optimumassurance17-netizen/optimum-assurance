@@ -1393,8 +1393,8 @@ export default function ClientDetailPage() {
             Autorisation de modification du devis
           </h2>
           <p className="text-xs text-gray-300 mb-4">
-            Un devis décennale se modifie dans l&apos;espace client. Le client peut aussi le supprimer
-            tant qu&apos;aucun contrat, aucune signature et aucun paiement n&apos;y sont liés.
+            Un devis décennale se modifie dans l&apos;espace client. Le client peut aussi supprimer
+            un devis ou un contrat tant que le paiement n&apos;est pas effectué.
             Chaque devis dommage ouvrage a sa propre autorisation, dans la liste des documents.
             Sans cette autorisation, le client ne peut pas modifier ce devis.
             Les activités forcées restent ajoutées à l&apos;enregistrement.

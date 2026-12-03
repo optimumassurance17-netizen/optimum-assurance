@@ -17,9 +17,11 @@ import { stripSignatureBinaries } from "@/lib/esign/local-signature-fallback"
 import { logAdminActivity } from "@/lib/admin-activity"
 import {
   BLOCKING_QUOTE_PAYMENT_STATUSES,
+  avenantFeeBlocksDocumentDelete,
   CLIENT_QUOTE_DELETE_ERRORS,
   clientQuoteDeleteRefusal,
-  isStoredClientQuoteType,
+  insuranceContractHasPayment,
+  isClientDeletableStoredType,
   jsonFieldEqualsNeedles,
   paymentMetadataBlocksQuote,
 } from "@/lib/client-quote-delete"
@@ -302,8 +304,8 @@ export async function PATCH(
 }
 
 /**
- * DELETE - Supprime un devis du client connecté.
- * Refusé si un paiement, une signature, un contrat ou une facture y est déjà lié.
+ * DELETE - Supprime un devis ou un contrat du client connecté.
+ * Refusé seulement si un paiement est en cours ou déjà encaissé.
  */
 export async function DELETE(
   _request: NextRequest,
@@ -323,69 +325,83 @@ export async function DELETE(
     if (!document) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
     }
-    if (!isStoredClientQuoteType(document.type)) {
+    if (!isClientDeletableStoredType(document.type)) {
       return NextResponse.json({ error: CLIENT_QUOTE_DELETE_ERRORS.notQuote }, { status: 409 })
     }
 
     const sourceDevisNeedles = jsonFieldEqualsNeedles("sourceDevisId", document.id)
     const sourceNumeroNeedles = jsonFieldEqualsNeedles("sourceDevisNumero", document.numero)
-    const invoiceNeedles = jsonFieldEqualsNeedles("numeroDevis", document.numero)
+    const signatureWhere = {
+      userId: session.user.id,
+      OR: [
+        { contractNumero: document.numero },
+        ...sourceDevisNeedles.map((needle) => ({ contractData: { contains: needle } })),
+        ...sourceNumeroNeedles.map((needle) => ({ contractData: { contains: needle } })),
+      ],
+    }
 
-    const [payments, pendingSignature, linkedContract, linkedInvoice, avenantFee] = await Promise.all([
-      prisma.payment.findMany({
-        where: {
-          userId: session.user.id,
-          status: { in: [...BLOCKING_QUOTE_PAYMENT_STATUSES] },
-        },
-        select: { status: true, metadata: true },
-      }),
-      prisma.pendingSignature.findFirst({
-        where: {
-          userId: session.user.id,
-          OR: [
-            { contractNumero: document.numero },
-            ...sourceDevisNeedles.map((needle) => ({ contractData: { contains: needle } })),
-            ...sourceNumeroNeedles.map((needle) => ({ contractData: { contains: needle } })),
-          ],
-        },
-        select: { id: true },
-      }),
-      prisma.document.findFirst({
-        where: {
-          userId: session.user.id,
-          type: "contrat",
-          OR: sourceDevisNeedles.map((needle) => ({ data: { contains: needle } })),
-        },
-        select: { id: true },
-      }),
-      prisma.document.findFirst({
-        where: {
-          userId: session.user.id,
-          type: "facture_do",
-          OR: invoiceNeedles.map((needle) => ({ data: { contains: needle } })),
-        },
-        select: { id: true },
-      }),
-      prisma.avenantFee.findFirst({
-        where: { userId: session.user.id, documentId: document.id },
-        select: { id: true },
-      }),
-    ])
+    const refusal = await prisma.$transaction(async (tx) => {
+      const [payments, fees, insurance] = await Promise.all([
+        tx.payment.findMany({
+          where: {
+            userId: session.user.id,
+            status: { in: [...BLOCKING_QUOTE_PAYMENT_STATUSES] },
+          },
+          select: { status: true, metadata: true },
+        }),
+        tx.avenantFee.findMany({
+          where: { userId: session.user.id, documentId: document.id },
+          select: { status: true },
+        }),
+        document.type === "contrat"
+          ? tx.insuranceContract.findUnique({
+              where: { contractNumber: document.numero },
+              select: {
+                id: true,
+                userId: true,
+                status: true,
+                paidAt: true,
+                lifecyclePayments: { select: { status: true } },
+              },
+            })
+          : Promise.resolve(null),
+      ])
 
-    const refusal = clientQuoteDeleteRefusal({
-      blockingPayment: payments.some((payment) =>
-        paymentMetadataBlocksQuote(payment.metadata, payment.status, document.id, document.numero)
-      ),
-      pendingSignature: Boolean(pendingSignature),
-      linkedContract: Boolean(linkedContract),
-      linkedInvoice: Boolean(linkedInvoice),
-      avenantFee: Boolean(avenantFee),
+      const ownedInsurance = insurance && insurance.userId === session.user.id ? insurance : null
+      const message = clientQuoteDeleteRefusal({
+        documentType: document.type,
+        blockingPayment:
+          payments.some((payment) =>
+            paymentMetadataBlocksQuote(
+              payment.metadata,
+              payment.status,
+              document.id,
+              document.numero,
+              document.type
+            )
+          ) ||
+          fees.some((fee) => avenantFeeBlocksDocumentDelete(fee.status)) ||
+          insuranceContractHasPayment(ownedInsurance),
+      })
+      if (message) return message
+
+      await tx.pendingSignature.deleteMany({ where: signatureWhere })
+      await tx.avenantFee.deleteMany({
+        where: {
+          userId: session.user.id,
+          documentId: document.id,
+          status: { notIn: ["paid", "open", "authorized"] },
+        },
+      })
+      if (ownedInsurance) {
+        await tx.insuranceContract.delete({ where: { id: ownedInsurance.id } })
+      }
+      await tx.document.delete({ where: { id: document.id } })
+      return null
     })
     if (refusal) {
       return NextResponse.json({ error: refusal }, { status: 409 })
     }
-
-    await prisma.document.delete({ where: { id: document.id } })
 
     await logAdminActivity({
       adminEmail: session.user.email?.trim() || `client:${session.user.id}`,

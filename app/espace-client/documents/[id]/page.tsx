@@ -11,7 +11,7 @@ import { Toast } from "@/components/Toast"
 import { DevoirConseil } from "@/components/DevoirConseil"
 import { readResponseJson } from "@/lib/read-response-json"
 import { isClientQuoteEditionLocked, isContractCoverageLocked } from "@/lib/devis-edition"
-import { isStoredClientQuoteType } from "@/lib/client-quote-delete"
+import { clientDocumentDeleteLabels, isClientDeletableStoredType } from "@/lib/client-quote-delete"
 import { isQuoteExpired, QUOTE_EXPIRED_ERROR } from "@/lib/quote-validity"
 import { SupprimerDevisButton } from "@/components/espace-client/SupprimerDevisButton"
 import { ReprisePasseExplication } from "@/components/espace-client/ReprisePasseExplication"
@@ -339,18 +339,19 @@ export default function DocumentPage() {
   }
 
   const handleDeleteQuote = async () => {
-    if (!document || !isStoredClientQuoteType(document.type) || quoteDeleteBusy) return
+    if (!document || !isClientDeletableStoredType(document.type) || quoteDeleteBusy) return
+    const labels = clientDocumentDeleteLabels(document.type)
     setQuoteDeleteBusy(true)
     setQuoteDeleteError(null)
     try {
       const res = await fetch(`/api/documents/${document.id}`, { method: "DELETE" })
       const json = await readResponseJson<{ error?: string; ok?: boolean }>(res)
       if (!res.ok) {
-        throw new Error(json.error || "Impossible de supprimer ce devis.")
+        throw new Error(json.error || labels.failure)
       }
       router.push("/espace-client")
     } catch (error) {
-      setQuoteDeleteError(error instanceof Error ? error.message : "Impossible de supprimer ce devis.")
+      setQuoteDeleteError(error instanceof Error ? error.message : labels.failure)
       setQuoteDeleteBusy(false)
     }
   }
@@ -431,12 +432,13 @@ export default function DocumentPage() {
             {resiliationRequested && (
               <span className="text-sm font-medium text-blue-700">Demande de résiliation envoyée</span>
             )}
-            {isStoredClientQuoteType(document.type) ? (
+            {isClientDeletableStoredType(document.type) ? (
               <SupprimerDevisButton
-                idleLabel="Supprimer le devis"
-                ariaLabel="Supprimer le devis"
-                confirmAriaLabel="Confirmer la suppression du devis"
-                cancelAriaLabel="Annuler la suppression du devis"
+                idleLabel={clientDocumentDeleteLabels(document.type).idle}
+                prompt={clientDocumentDeleteLabels(document.type).prompt}
+                ariaLabel={clientDocumentDeleteLabels(document.type).aria}
+                confirmAriaLabel={clientDocumentDeleteLabels(document.type).confirm}
+                cancelAriaLabel={clientDocumentDeleteLabels(document.type).cancel}
                 busy={quoteDeleteBusy}
                 error={quoteDeleteError}
                 onCancel={() => setQuoteDeleteError(null)}

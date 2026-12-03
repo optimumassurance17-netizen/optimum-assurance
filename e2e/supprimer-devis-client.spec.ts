@@ -130,7 +130,7 @@ test.describe("Espace client — supprimer un devis", () => {
     await mockSession(page)
   })
 
-  test("supprime un devis et un brouillon, et laisse le contrat et le PDF généré", async ({ page }) => {
+  test("supprime un devis, un contrat impayé et un brouillon, et laisse le PDF généré", async ({ page }) => {
     const documentDeletes: string[] = []
     const draftDeletes: string[] = []
     await mockClientApis(page, draftDeletes)
@@ -172,6 +172,18 @@ test.describe("Espace client — supprimer un devis", () => {
         ]),
       })
     })
+    await page.route("**/api/documents/doc_contrat_1", async (route) => {
+      if (route.request().method() !== "DELETE") {
+        await route.fallback()
+        return
+      }
+      documentDeletes.push("doc_contrat_1")
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true }),
+      })
+    })
     await page.route("**/api/documents/doc_devis_1", async (route) => {
       if (route.request().method() !== "DELETE") {
         await route.fallback()
@@ -204,7 +216,11 @@ test.describe("Espace client — supprimer un devis", () => {
 
     const contrat = page.getByRole("link", { name: /CTR-2026-001/ })
     await expect(contrat).toBeVisible()
-    await expect(contrat.locator("..").getByRole("button", { name: /Supprimer/ })).toHaveCount(0)
+    await page.getByRole("button", { name: "Supprimer le contrat CTR-2026-001" }).click()
+    await expect(page.getByText("Supprimer ce contrat ?")).toBeVisible()
+    await page.getByRole("button", { name: "Confirmer la suppression du contrat CTR-2026-001" }).click()
+    await expect(page.getByRole("status").filter({ hasText: "Contrat supprimé." })).toBeVisible()
+    await expect(page.getByRole("link", { name: /CTR-2026-001/ })).toHaveCount(0)
 
     const generated = page.getByRole("link", { name: /DO-GEN-1/ })
     await expect(generated).toBeVisible()
@@ -213,13 +229,13 @@ test.describe("Espace client — supprimer un devis", () => {
     await page.getByRole("button", { name: "Supprimer le devis DEC-2026-001" }).click()
     await page.getByRole("button", { name: "Annuler la suppression du devis DEC-2026-001" }).click()
     await expect(page.getByRole("button", { name: "Confirmer la suppression du devis DEC-2026-001" })).toHaveCount(0)
-    expect(documentDeletes).toEqual([])
+    expect(documentDeletes).toEqual(["doc_contrat_1"])
 
     await page.getByRole("button", { name: "Supprimer le devis DEC-2026-001" }).click()
     await page.getByRole("button", { name: "Confirmer la suppression du devis DEC-2026-001" }).click()
     await expect(page.getByRole("status").filter({ hasText: "Devis supprimé." })).toBeVisible()
     await expect(page.getByRole("link", { name: /DEC-2026-001/ })).toHaveCount(0)
-    expect(documentDeletes).toEqual(["doc_devis_1"])
+    expect(documentDeletes).toEqual(["doc_contrat_1", "doc_devis_1"])
 
     await page.getByRole("button", { name: "Supprimer le devis DO-2026-009" }).click()
     await page.getByRole("button", { name: "Confirmer la suppression du devis DO-2026-009" }).click()
@@ -306,8 +322,26 @@ test.describe("Espace client — supprimer un devis", () => {
     expect(documentDeletes).toEqual(["doc_devis_do"])
   })
 
-  test("un contrat ne propose pas la suppression et un refus reste affiché", async ({ page }) => {
+  test("un contrat impayé se supprime et un paiement refusé reste affiché", async ({ page }) => {
+    const documentDeletes: string[] = []
+    await mockClientApis(page, [])
+    await page.route("**/api/documents/list", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: "[]",
+      })
+    })
     await page.route("**/api/documents/doc_contrat_1", async (route) => {
+      if (route.request().method() === "DELETE") {
+        documentDeletes.push("doc_contrat_1")
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: true }),
+        })
+        return
+      }
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -316,7 +350,11 @@ test.describe("Espace client — supprimer un devis", () => {
     })
     await page.goto("/espace-client/documents/doc_contrat_1")
     await expect(page.getByRole("heading", { name: "Modifier le devis / contrat" })).toBeVisible()
-    await expect(page.getByRole("button", { name: /Supprimer/ })).toHaveCount(0)
+    await page.getByRole("button", { name: "Supprimer le contrat", exact: true }).click()
+    await expect(page.getByText("Supprimer ce contrat ?")).toBeVisible()
+    await page.getByRole("button", { name: "Confirmer la suppression du contrat", exact: true }).click()
+    await expect(page).toHaveURL(/\/espace-client\/?$/)
+    expect(documentDeletes).toEqual(["doc_contrat_1"])
 
     await page.route("**/api/documents/doc_devis_1", async (route) => {
       if (route.request().method() === "DELETE") {
@@ -324,7 +362,7 @@ test.describe("Espace client — supprimer un devis", () => {
           status: 409,
           contentType: "application/json",
           body: JSON.stringify({
-            error: "Une signature est en cours pour ce devis. Il ne peut plus être supprimé.",
+            error: "Ce devis a un paiement en cours ou déjà encaissé. Il ne peut plus être supprimé.",
           }),
         })
         return
@@ -339,7 +377,7 @@ test.describe("Espace client — supprimer un devis", () => {
     await page.getByRole("button", { name: "Supprimer le devis", exact: true }).click()
     await page.getByRole("button", { name: "Confirmer la suppression du devis", exact: true }).click()
     await expect(
-      page.getByText("Une signature est en cours pour ce devis. Il ne peut plus être supprimé.")
+      page.getByText("Ce devis a un paiement en cours ou déjà encaissé. Il ne peut plus être supprimé.")
     ).toBeVisible()
     await expect(page).toHaveURL(/\/espace-client\/documents\/doc_devis_1/)
   })

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict"
 import { describeClientActivity } from "../lib/admin-activity-label"
 import {
+  avenantFeeBlocksDocumentDelete,
   CLIENT_QUOTE_DELETE_ERRORS,
+  clientDocumentDeleteLabels,
   clientQuoteDeleteRefusal,
+  insuranceContractHasPayment,
   isClientDeletableQuoteDocument,
   jsonFieldEqualsNeedles,
   paymentMetadataBlocksQuote,
@@ -87,21 +90,49 @@ assert.equal(
     blockingPayment: false,
     pendingSignature: true,
     linkedContract: true,
-    linkedInvoice: false,
-    avenantFee: false,
-  }),
-  CLIENT_QUOTE_DELETE_ERRORS.signature
-)
-assert.equal(
-  clientQuoteDeleteRefusal({
-    blockingPayment: false,
-    pendingSignature: false,
-    linkedContract: true,
     linkedInvoice: true,
     avenantFee: true,
   }),
-  CLIENT_QUOTE_DELETE_ERRORS.contract
+  null
 )
+assert.equal(
+  clientQuoteDeleteRefusal({
+    blockingPayment: true,
+    documentType: "contrat",
+  }),
+  CLIENT_QUOTE_DELETE_ERRORS.contractPayment
+)
+assert.equal(
+  paymentMetadataBlocksQuote(
+    JSON.stringify({ type: "decennale_premier_trimestre", contractNumero: numero }),
+    "paid",
+    documentId,
+    numero,
+    "contrat"
+  ),
+  true
+)
+assert.equal(
+  paymentMetadataBlocksQuote(
+    JSON.stringify({ type: "decennale_premier_trimestre", contractNumero: "CTR-AUTRE" }),
+    "paid",
+    documentId,
+    numero,
+    "contrat"
+  ),
+  false
+)
+assert.equal(avenantFeeBlocksDocumentDelete("pending"), false)
+assert.equal(avenantFeeBlocksDocumentDelete("paid"), true)
+assert.equal(insuranceContractHasPayment({ status: "approved", paidAt: null, lifecyclePayments: [] }), false)
+assert.equal(insuranceContractHasPayment({ status: "approved", paidAt: "2026-10-01", lifecyclePayments: [] }), true)
+assert.equal(insuranceContractHasPayment({ status: "active", paidAt: null }), true)
+assert.equal(
+  clientDocumentDeleteLabels("contrat", "CTR-2026-001").aria,
+  "Supprimer le contrat CTR-2026-001"
+)
+assert.equal(clientDocumentDeleteLabels("devis").success, "Devis supprimé.")
+assert.equal(clientDocumentDeleteLabels("contrat").success, "Contrat supprimé.")
 
 assert.deepEqual(jsonFieldEqualsNeedles("sourceDevisId", documentId), [
   `"sourceDevisId":"${documentId}"`,
@@ -114,7 +145,9 @@ assert.equal(
 
 assert.equal(isClientDeletableQuoteDocument({ type: "devis" }), true)
 assert.equal(isClientDeletableQuoteDocument({ type: "devis_do" }), true)
-assert.equal(isClientDeletableQuoteDocument({ type: "contrat" }), false)
+assert.equal(isClientDeletableQuoteDocument({ type: "contrat" }), true)
+assert.equal(isClientDeletableQuoteDocument({ type: "attestation" }), false)
+assert.equal(isClientDeletableQuoteDocument({ type: "avenant" }), false)
 assert.equal(
   isClientDeletableQuoteDocument({ type: "devis_do", generated: true, href: "/api/contracts/c1/pdf/quote" }),
   false
@@ -140,5 +173,17 @@ const journal = describeClientActivity([
 
 assert.equal(journal[0]?.actionLabel, "Devis supprimé : Devis DO DO-2026-004")
 assert.equal(journal[1]?.actionLabel, "Brouillon de devis supprimé : SCA Brouillon")
+assert.equal(
+  describeClientActivity([
+    {
+      id: "log-contract",
+      action: "client_quote_deleted",
+      adminEmail: "client@example.com",
+      createdAt: "2026-10-12T10:02:00.000Z",
+      details: JSON.stringify({ documentType: "contrat", documentNumero: "CTR-2026-001" }),
+    },
+  ])[0]?.actionLabel,
+  "Contrat supprimé : Contrat CTR-2026-001"
+)
 
 console.log("verify-client-quote-delete: ok")

@@ -23,7 +23,7 @@ import { DO_DOSSIER_VALIDE_MESSAGE } from "@/lib/do-dossier-valide"
 import { DeclarerSinistreCard } from "@/components/espace-client/DeclarerSinistreCard"
 import { DemandesDocumentClient } from "@/components/espace-client/DemandesDocumentClient"
 import { SupprimerDevisButton } from "@/components/espace-client/SupprimerDevisButton"
-import { isClientDeletableQuoteDocument } from "@/lib/client-quote-delete"
+import { clientDocumentDeleteLabels, isClientDeletableQuoteDocument } from "@/lib/client-quote-delete"
 import { frenchStatusLabel } from "@/lib/status-labels"
 import { AjoutActiviteClient } from "@/components/espace-client/AjoutActiviteClient"
 
@@ -412,15 +412,16 @@ export default function EspaceClientPage() {
   }, [status])
 
   const deleteClientQuote = async (
-    target: { key: string; url: string; kind: "document" | "draft"; id: string }
+    target: { key: string; url: string; kind: "document" | "draft"; id: string; documentType?: string }
   ) => {
     if (quoteDeleteLock.current) return
     quoteDeleteLock.current = true
     setQuoteDelete({ key: target.key, busy: true, error: null })
     setQuoteNotice(null)
+    const labels = clientDocumentDeleteLabels(target.documentType ?? "devis")
     try {
       const res = await fetch(target.url, { method: "DELETE" })
-      let message = "Impossible de supprimer ce devis."
+      let message = labels.failure
       try {
         const json = (await res.json()) as { error?: string }
         if (typeof json.error === "string" && json.error.trim()) message = json.error.trim()
@@ -439,13 +440,13 @@ export default function EspaceClientPage() {
       setQuoteDelete(null)
       setQuoteNotice({
         kind: target.kind,
-        message: target.kind === "draft" ? "Devis enregistré supprimé." : "Devis supprimé.",
+        message: target.kind === "draft" ? "Devis enregistré supprimé." : labels.success,
       })
     } catch {
       setQuoteDelete({
         key: target.key,
         busy: false,
-        error: "Impossible de supprimer ce devis.",
+        error: labels.failure,
       })
     } finally {
       quoteDeleteLock.current = false
@@ -1555,6 +1556,7 @@ export default function EspaceClientPage() {
                 const externalPdf = Boolean(doc.href)
                 const badge = getDocumentStatusBadge(doc)
                 const canDeleteQuote = isClientDeletableQuoteDocument(doc)
+                const deleteLabels = clientDocumentDeleteLabels(doc.type, doc.numero)
                 return (
                 <div
                   key={doc.id}
@@ -1587,9 +1589,11 @@ export default function EspaceClientPage() {
                   </Link>
                   {canDeleteQuote ? (
                     <SupprimerDevisButton
-                      ariaLabel={`Supprimer le devis ${doc.numero}`}
-                      confirmAriaLabel={`Confirmer la suppression du devis ${doc.numero}`}
-                      cancelAriaLabel={`Annuler la suppression du devis ${doc.numero}`}
+                      idleLabel={deleteLabels.idle}
+                      prompt={deleteLabels.prompt}
+                      ariaLabel={deleteLabels.aria}
+                      confirmAriaLabel={deleteLabels.confirm}
+                      cancelAriaLabel={deleteLabels.cancel}
                       busy={quoteDelete?.key === `document:${doc.id}` && quoteDelete.busy}
                       locked={quoteDelete?.busy === true}
                       error={quoteDelete?.key === `document:${doc.id}` ? quoteDelete.error : null}
@@ -1602,6 +1606,7 @@ export default function EspaceClientPage() {
                           url: `/api/documents/${doc.id}`,
                           kind: "document",
                           id: doc.id,
+                          documentType: doc.type,
                         })
                       }}
                     />

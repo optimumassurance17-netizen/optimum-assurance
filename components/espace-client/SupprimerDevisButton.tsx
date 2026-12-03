@@ -4,6 +4,7 @@ import { useState } from "react"
 
 type Props = {
   idleLabel?: string
+  prompt?: string
   ariaLabel: string
   confirmAriaLabel: string
   cancelAriaLabel: string
@@ -16,6 +17,7 @@ type Props = {
 
 export function SupprimerDevisButton({
   idleLabel = "Supprimer",
+  prompt = "Supprimer ce devis ?",
   ariaLabel,
   confirmAriaLabel,
   cancelAriaLabel,
@@ -43,7 +45,7 @@ export function SupprimerDevisButton({
 
   return (
     <div className="flex shrink-0 flex-col items-start gap-2">
-      <p className="text-sm font-medium text-[#0a0a0a]">Supprimer ce devis ?</p>
+      <p className="text-sm font-medium text-[#0a0a0a]">{prompt}</p>
       {error ? (
         <p role="alert" className="max-w-xs text-xs text-red-700">
           {error}
