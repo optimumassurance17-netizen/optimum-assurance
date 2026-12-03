@@ -26,6 +26,7 @@ import { SupprimerDevisButton } from "@/components/espace-client/SupprimerDevisB
 import { clientDocumentDeleteLabels, isClientDeletableQuoteDocument } from "@/lib/client-quote-delete"
 import { frenchStatusLabel } from "@/lib/status-labels"
 import { AjoutActiviteClient } from "@/components/espace-client/AjoutActiviteClient"
+import { MandatPrelevementForm } from "@/components/espace-client/MandatPrelevementForm"
 
 interface DocumentItem {
   id: string
@@ -63,11 +64,13 @@ type AutonomyStatusPayload = {
   firstDecennalePaymentDone: boolean
   approvedUnpaidContractsCount: number
   suspendedAttestationsCount: number
+  sepaMandateRequired?: boolean
   sepaSubscription: {
     status: string
     nextSepaDue: string | null
     trimestresSepaPayes: number
     lastError: string | null
+    mandatePresent?: boolean
   }
     | null
   advisories: string[]
@@ -212,11 +215,27 @@ function buildDecennaleTimeline(status: AutonomyStatusPayload): DecennaleTimelin
     {
       id: "sepa",
       title: "Mandat SEPA",
-      description: paymentDone && !sepaReady
-        ? "Le mandat s’active à la confirmation du paiement carte. L’espace client se met à jour sans ressaisir l’IBAN."
-        : "Validation de l’IBAN pour activer les prélèvements mensuels.",
-      state: paymentDone ? (sepaReady ? "done" : sepaBlocked ? "blocked" : "current") : paymentStepOpen ? "current" : "todo",
-      href: paymentDone && !sepaReady ? "/espace-client" : hrefFor("continue-sepa-and-payment", "/mandat-sepa"),
+      description: status.sepaMandateRequired
+        ? "Enregistrez l’IBAN : les échéances suivantes sont prélevées chez Mollie."
+        : paymentDone && !sepaReady
+          ? "Le mandat est ouvert. Le prélèvement part à la date de la prochaine échéance."
+          : "Validation de l’IBAN pour activer les prélèvements mensuels.",
+      state: status.sepaMandateRequired
+        ? "current"
+        : paymentDone
+          ? sepaReady
+            ? "done"
+            : sepaBlocked
+              ? "blocked"
+              : "current"
+          : paymentStepOpen
+            ? "current"
+            : "todo",
+      href: status.sepaMandateRequired
+        ? "#mandat-prelevement"
+        : paymentDone && !sepaReady
+          ? "/espace-client"
+          : hrefFor("continue-sepa-and-payment", "/mandat-sepa"),
     },
     {
       id: "payment",
@@ -521,6 +540,28 @@ export default function EspaceClientPage() {
                 <p className="text-xl font-bold text-[#082f49]">{autonomyStatus.suspendedAttestationsCount}</p>
               </div>
             </div>
+
+            {autonomyStatus.sepaMandateRequired ? (
+              <MandatPrelevementForm
+                onSaved={(nextSepaDue) => {
+                  setAutonomyStatus((current) =>
+                    current
+                      ? {
+                          ...current,
+                          sepaMandateRequired: false,
+                          sepaSubscription: {
+                            status: "active",
+                            nextSepaDue,
+                            trimestresSepaPayes: current.sepaSubscription?.trimestresSepaPayes ?? 0,
+                            lastError: null,
+                            mandatePresent: true,
+                          },
+                        }
+                      : current
+                  )
+                }}
+              />
+            ) : null}
 
             {autonomyStatus.sepaSubscription && (
               <p className="text-xs text-[#155e75] mb-4">

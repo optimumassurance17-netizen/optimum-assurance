@@ -104,6 +104,9 @@ jobs:
       - name: Vérification paiement mensuel décennale
         run: npm run test:paiement-mensuel
 
+      - name: Vérification des prélèvements SEPA
+        run: npm run test:prelevement-sepa
+
       - name: Vérification robot publicitaire
         run: npm run test:ads-robot
 

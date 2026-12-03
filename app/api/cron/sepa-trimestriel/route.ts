@@ -16,6 +16,7 @@ import { loadClientEcheances } from "@/lib/client-echeance-service"
 import { decennaleInstallmentReminder, nextSepaInstallmentNumber } from "@/lib/client-echeances"
 import { readPendingChargeLock } from "@/lib/gestion-card-link"
 import { getMolliePublicBaseUrl } from "@/lib/mollie-public-base-url"
+import { enrollDecennaleContractsWithStoredIban } from "@/lib/sepa-enroll"
 
 /**
  * Déclenche les prélèvements SEPA trimestriels avec reconduction automatique annuelle
@@ -43,6 +44,7 @@ export async function GET(request: NextRequest) {
 
     const now = new Date()
     const mollie = createMollieClient({ apiKey })
+    const enrollment = await enrollDecennaleContractsWithStoredIban(mollie, now)
 
     // Compatibilité historique: avant reconduction auto, certains abonnements étaient
     // marqués completed avec nextSepaDue=null après T4. On les réactive.
@@ -108,12 +110,12 @@ export async function GET(request: NextRequest) {
           sub.mollieCustomerId,
           sub.mollieMandateId
         )
-        if (mandateStatus !== "valid") {
+        if (mandateStatus === "invalid") {
           await prisma.sepaSubscription.update({
             where: { id: sub.id },
             data: {
               status: "pending_mandate",
-              lastError: `Mandat ${mandateStatus}`,
+              lastError: "Mandat invalid",
             },
           })
           continue
@@ -177,7 +179,8 @@ export async function GET(request: NextRequest) {
       ok: true,
       due: due.length,
       charged,
-      errors: errors.length ? errors : undefined,
+      enrolled: enrollment.enrolled,
+      errors: [...enrollment.errors, ...errors].length ? [...enrollment.errors, ...errors] : undefined,
     })
   } catch (error) {
     console.error("[cron sepa-trimestriel]", error)

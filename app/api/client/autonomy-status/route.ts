@@ -9,6 +9,7 @@ import {
   hasCurrentDecennaleFirstPayment,
   isSepaSubscriptionForCurrentDecennale,
 } from "@/lib/decennale-payment-progress"
+import { decennaleCanStartFollowingDebit, sepaMandateIsUsable } from "@/lib/sepa-schedule"
 import { isDecennaleAttestationType } from "@/lib/decennale-impaye"
 import { prisma } from "@/lib/prisma"
 import { quoteStillValidSince } from "@/lib/quote-validity"
@@ -111,6 +112,7 @@ export async function GET() {
             lastError: true,
             createdAt: true,
             firstTrimesterPaidAt: true,
+            mollieMandateId: true,
           },
         }),
         prisma.insuranceContract.count({
@@ -184,13 +186,34 @@ export async function GET() {
       })
     }
 
-    if (hasDecennaleContract && !decennaleFirstPaymentDone && pendingDecennale.length === 0) {
+    const mandatePresent = sepaMandateIsUsable(sepa?.mollieMandateId, sepa?.lastError)
+    const sepaMandateRequired = decennaleCanStartFollowingDebit({
+      hasContract: hasDecennaleContract,
+      pendingSignature: pendingDecennale.length > 0,
+      mandatePresent,
+      firstPaymentDone: decennaleFirstPaymentDone,
+      certificateAvailable: decennaleCertificateAvailable,
+      contractCreatedAt: latestDecennaleContract?.createdAt ?? null,
+      now: new Date(),
+    })
+
+    if (hasDecennaleContract && !decennaleFirstPaymentDone && pendingDecennale.length === 0 && !sepaMandateRequired) {
       actions.push({
         id: "continue-sepa-and-payment",
         title: "Continuer le parcours mandat SEPA + paiement",
         description:
           "Votre contrat est signé. Renseignez votre mandat SEPA puis lancez le premier paiement pour activer le dossier.",
         href: "/mandat-sepa",
+        priority: "high",
+      })
+    }
+
+    if (sepaMandateRequired) {
+      actions.push({
+        id: "open-sepa-mandate",
+        title: "Activer les prélèvements suivants",
+        description: "Enregistrez l’IBAN. Mollie prélève chaque échéance arrivée à date.",
+        href: "#mandat-prelevement",
         priority: "high",
       })
     }
@@ -217,10 +240,12 @@ export async function GET() {
       })
     }
 
-    if (decennaleFirstPaymentDone && (!sepa || sepa.status === "pending_mandate" || sepa.status === "failed")) {
+    if (sepaMandateRequired) {
       advisories.push(
-        "Votre premier paiement est enregistré. L’activation SEPA est en cours ; en cas de blocage persistant, un suivi dédié peut être déclenché côté gestion."
+        "Les prélèvements suivants ne partent pas encore. Enregistrez l’IBAN du mandat : Mollie reçoit alors chaque échéance arrivée à date."
       )
+    } else if (decennaleFirstPaymentDone && sepa?.status === "failed") {
+      advisories.push("Le dernier prélèvement n’a pas abouti. Le passage quotidien réessaie le mandat Mollie.")
     }
     if (decennaleFirstPaymentDone && !decennaleCertificateAvailable) {
       advisories.push(
@@ -247,12 +272,14 @@ export async function GET() {
       decennaleCertificateAvailable,
       approvedUnpaidContractsCount: approvedUnpaidContracts,
       suspendedAttestationsCount: suspendedDecennaleAttestationsCount,
+      sepaMandateRequired,
       sepaSubscription: sepa
         ? {
             status: sepa.status,
             nextSepaDue: sepa.nextSepaDue?.toISOString() ?? null,
             trimestresSepaPayes: sepa.trimestresSepaPayes,
             lastError: sepa.lastError ?? null,
+            mandatePresent,
           }
         : null,
       advisories,

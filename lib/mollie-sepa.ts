@@ -10,6 +10,7 @@ import { MandateMethod, MandateStatus, PaymentMethod, SequenceType } from "@moll
 import { prisma } from "@/lib/prisma"
 import { isValidIban, normalizeIban } from "@/lib/iban"
 import { moisEntreEcheancesDecennale, periodiciteDecennale } from "@/lib/premium"
+import { scheduleNextSepaDue } from "@/lib/sepa-schedule"
 
 export { normalizeIban } from "@/lib/iban"
 
@@ -94,6 +95,127 @@ export async function setupSepaSubscriptionAfterT1Card(
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     console.error("[mollie-sepa] setupSepaSubscriptionAfterT1Card:", e)
+    return { ok: false, error: msg }
+  }
+}
+
+async function createMollieDirectDebitMandate(
+  mollie: MollieClient,
+  params: {
+    existingCustomerId?: string | null
+    email: string
+    raisonSociale: string
+    titulaireCompte: string
+    iban: string
+    userId: string
+  }
+): Promise<{ customerId: string; mandateId: string; mandateStatus: string }> {
+  const customerId =
+    params.existingCustomerId?.trim() ||
+    (
+      await mollie.customers.create({
+        name: params.titulaireCompte || params.raisonSociale,
+        email: params.email,
+        metadata: { userId: params.userId },
+      })
+    ).id
+
+  const mandate = await mollie.customerMandates.create({
+    customerId,
+    method: MandateMethod.directdebit,
+    consumerAccount: params.iban,
+    consumerName: params.titulaireCompte || params.raisonSociale,
+    signatureDate: new Date().toISOString().slice(0, 10),
+  })
+
+  return { customerId, mandateId: mandate.id, mandateStatus: mandate.status }
+}
+
+/**
+ * Ouvre le mandat Mollie d'un contrat déjà en cours et programme le prochain prélèvement.
+ * Un prélèvement déjà daté dans le futur n'est pas avancé.
+ */
+export async function registerDecennaleSepaMandate(
+  mollie: MollieClient,
+  params: {
+    userId: string
+    email: string
+    raisonSociale: string
+    iban: string
+    titulaireCompte: string
+    primeAnnuelle: number
+    periodicite?: string | null
+    anchor: Date
+    nextInstallmentNumber: number
+    sepaPaidCount?: number
+    firstInstallmentPaidAt: Date | null
+    now?: Date
+  }
+): Promise<{ ok: true; nextSepaDue: string; mandateId: string } | { ok: false; error: string }> {
+  const iban = normalizeIban(params.iban)
+  if (!isValidIban(iban)) return { ok: false, error: "IBAN invalide (clé ou format incorrect)" }
+  if (!(params.primeAnnuelle > 0)) return { ok: false, error: "Prime annuelle manquante" }
+  const titulaire = params.titulaireCompte.trim() || params.raisonSociale.trim()
+  if (!titulaire) return { ok: false, error: "Le titulaire du compte est requis" }
+
+  const now = params.now ?? new Date()
+  const periodicite = periodiciteDecennale(params.periodicite)
+  const existing = await prisma.sepaSubscription.findUnique({ where: { userId: params.userId } })
+  const scheduled = scheduleNextSepaDue({
+    now,
+    anchor: params.anchor,
+    periodicite,
+    nextInstallmentNumber: params.nextInstallmentNumber,
+  })
+  const nextSepaDue =
+    existing?.mollieMandateId && existing.nextSepaDue && existing.nextSepaDue.getTime() > now.getTime()
+      ? existing.nextSepaDue
+      : scheduled
+  const sepaPaidCount = Math.max(existing?.trimestresSepaPayes ?? 0, Math.max(0, Math.floor(params.sepaPaidCount ?? 0)))
+
+  try {
+    const mandate = await createMollieDirectDebitMandate(mollie, {
+      existingCustomerId: existing?.mollieCustomerId,
+      email: params.email,
+      raisonSociale: params.raisonSociale,
+      titulaireCompte: titulaire,
+      iban,
+      userId: params.userId,
+    })
+    const mandateReady = mandate.mandateStatus === MandateStatus.valid || mandate.mandateStatus === MandateStatus.pending
+    await prisma.sepaSubscription.upsert({
+      where: { userId: params.userId },
+      create: {
+        userId: params.userId,
+        mollieCustomerId: mandate.customerId,
+        mollieMandateId: mandate.mandateId,
+        primeAnnuelle: params.primeAnnuelle,
+        periodicite,
+        trimestresSepaPayes: sepaPaidCount,
+        firstTrimesterPaidAt: params.firstInstallmentPaidAt,
+        nextSepaDue,
+        status: mandateReady ? "active" : "pending_mandate",
+        lastError: mandateReady ? null : `Mandat ${mandate.mandateStatus}`,
+        sepaPendingPaymentId: null,
+      },
+      update: {
+        mollieCustomerId: mandate.customerId,
+        mollieMandateId: mandate.mandateId,
+        primeAnnuelle: params.primeAnnuelle,
+        periodicite,
+        trimestresSepaPayes: sepaPaidCount,
+        firstTrimesterPaidAt: existing?.firstTrimesterPaidAt ?? params.firstInstallmentPaidAt,
+        nextSepaDue,
+        status: mandateReady ? "active" : "pending_mandate",
+        lastError: mandateReady ? null : `Mandat ${mandate.mandateStatus}`,
+        sepaPendingPaymentId: existing?.sepaPendingPaymentId ?? null,
+      },
+    })
+    return { ok: true, nextSepaDue: nextSepaDue.toISOString(), mandateId: mandate.mandateId }
+  } catch (e) {
+    const raw = e instanceof Error ? e.message : String(e)
+    const msg = iban ? raw.split(iban).join("IBAN") : raw
+    console.error("[mollie-sepa] registerDecennaleSepaMandate:", msg)
     return { ok: false, error: msg }
   }
 }
