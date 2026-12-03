@@ -47,7 +47,21 @@ export async function GET(
         ? `${contract.contractNumber}-fic.pdf`
         : `${contract.contractNumber}-${docType}.pdf`
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
-    return pdfBytesResponse(u8, filename.replace(/"/g, "_"), "inline")
+    const safeName = filename.replace(/["\r\n]/g, "_")
+    if (docType === "schedule") {
+      const body = Buffer.from(u8)
+      return new NextResponse(body, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `attachment; filename="${safeName}"`,
+          "Content-Length": String(body.byteLength),
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      })
+    }
+    return pdfBytesResponse(u8, safeName, "inline")
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Erreur"
     if (

@@ -9,7 +9,7 @@ import {
   getInsuranceProductLabel,
   insuranceProductHasBundledQuotePolicy,
   insuranceProductHasFic,
-  insuranceProductHasSchedule,
+  insuranceContractScheduleDownloadable,
   insuranceProductUsesDirectMollieAfterApproval,
 } from "@/lib/insurance-product"
 import { DO_DOSSIER_VALIDE_MESSAGE } from "@/lib/do-dossier-valide"
@@ -293,15 +293,12 @@ export function InsuranceContractsGestionBlock({ contracts, searchQuery, onRefre
                             </a>
                           </>
                         )}
-                        {insuranceProductHasSchedule(c.productType) &&
-                        (c.status === CONTRACT_STATUS.approved || c.status === CONTRACT_STATUS.active) ? (
+                        {insuranceContractScheduleDownloadable(c.productType, c.status) ? (
                           <a
                             href={`/api/contracts/${c.id}/pdf/schedule`}
-                            target="_blank"
-                            rel="noreferrer"
                             className="text-sky-400 hover:text-sky-300 text-xs"
                           >
-                            Échéancier
+                            Télécharger l&apos;échéancier
                           </a>
                         ) : null}
                         {insuranceProductHasFic(c.productType) ? (

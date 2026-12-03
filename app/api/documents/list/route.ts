@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { clientDocumentTypeForStoredPdf } from "@/lib/contract-client-documents"
+import { insuranceContractScheduleDownloadable } from "@/lib/insurance-product"
 import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
 import { prisma } from "@/lib/prisma"
 import { LOCAL_SIGNED_DOCUMENT_TYPE } from "@/lib/esign/local-signature-fallback"
@@ -44,14 +45,14 @@ export async function GET() {
     const generatedDocuments = contracts.flatMap((contract) => {
       const baseUrl = `/api/contracts/${contract.id}/pdf`
       const existingByType = new Map(contract.storedDocuments.map((doc) => [doc.type, doc] as const))
-      const requiredTypes = requiredGeneratedDocTypes(contract.productType)
+      const requiredTypes = requiredGeneratedDocTypes(contract.productType, contract.status)
       const materialized = contract.storedDocuments.map((doc) => ({
         id: `contract:${doc.id}`,
         type: clientDocumentTypeForStoredPdf(contract.productType, doc.type),
         numero: `${contract.contractNumber} — ${labelContractDoc(doc.type)}`,
         status: contract.status,
         createdAt: doc.createdAt,
-        href: doc.url,
+          href: doc.type === "schedule" ? `/api/contracts/${contract.id}/pdf/schedule` : doc.url,
         generated: true,
         contractId: contract.id,
         productType: contract.productType,
@@ -74,7 +75,23 @@ export async function GET() {
       return [...materialized, ...virtual]
     })
 
-    const merged = [...documents, ...generatedDocuments].sort(
+    const dossierDocuments = documents.flatMap((doc) => {
+      if (doc.type !== "contrat" || doc.status === "resilie") return [doc]
+      return [
+        doc,
+        {
+          id: `echeancier:${doc.id}`,
+          type: "echeancier",
+          numero: doc.numero,
+          status: doc.status,
+          createdAt: doc.createdAt,
+          href: `/api/documents/${doc.id}/echeancier`,
+          generated: true,
+        },
+      ]
+    })
+
+    const merged = [...dossierDocuments, ...generatedDocuments].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     )
 
@@ -88,8 +105,9 @@ export async function GET() {
   }
 }
 
-function requiredGeneratedDocTypes(productType: string): string[] {
+function requiredGeneratedDocTypes(productType: string, status: string): string[] {
   if (productType === "do") return ["quote", "policy", "certificate", "invoice"]
+  if (insuranceContractScheduleDownloadable(productType, status)) return ["schedule"]
   return []
 }
 

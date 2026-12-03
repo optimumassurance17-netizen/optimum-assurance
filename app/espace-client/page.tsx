@@ -1603,10 +1603,11 @@ export default function EspaceClientPage() {
                   key={doc.id}
                   className="flex flex-col gap-3 rounded-xl border border-[#d4d4d4] bg-[#e4e4e4] p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <Link
+                  {externalPdf ? (
+                  <a
                     href={href}
-                    target={externalPdf ? "_blank" : undefined}
-                    rel={externalPdf ? "noreferrer" : undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl transition-all hover:text-[#2563eb]"
                   >
                     <div className="flex items-center gap-3">
@@ -1626,8 +1627,33 @@ export default function EspaceClientPage() {
                         ) : null}
                       </div>
                     </div>
-                    <span className="text-[#2563eb] font-medium">{externalPdf ? "PDF →" : "Voir →"}</span>
+                    <span className="text-[#2563eb] font-medium">{externalPdf ? "Télécharger" : "Voir →"}</span>
+                  </a>
+                  ) : (
+                  <Link
+                    href={href}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl transition-all hover:text-[#2563eb]"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="text-2xl">{typeIcons[doc.type] || "📄"}</span>
+                      <div>
+                        <p className="font-medium text-black">{typeLabels[doc.type] || doc.type}</p>
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          <p className="text-sm text-[#171717]">{doc.numero}</p>
+                          {badge ? (
+                            <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${badge.className}`}>
+                              {badge.label}
+                            </span>
+                          ) : null}
+                        </div>
+                        {doc.generated ? (
+                          <p className="text-xs text-[#2563eb]">Document généré automatiquement</p>
+                        ) : null}
+                      </div>
+                    </div>
+                    <span className="text-[#2563eb] font-medium">Voir →</span>
                   </Link>
+                  )}
                   {canDeleteQuote ? (
                     <SupprimerDevisButton
                       idleLabel={deleteLabels.idle}

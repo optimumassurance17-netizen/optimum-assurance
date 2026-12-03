@@ -12,6 +12,7 @@ import { formatEuro } from "@/lib/pdf/shared/pdfUtils"
 import { sanitizeForPdfLib } from "@/lib/pdf/shared/sanitizePdfText"
 import { PdfValidationError } from "@/lib/pdf/errors"
 import { periodiciteSepaDecennale } from "@/lib/decennale-sepa-periodicite"
+import { normalizeInsurancePlatformProductType } from "@/lib/insurance-product"
 import { primeEcheanceDecennale } from "@/lib/premium"
 import {
   getRcFabPeriodicityMeta,
@@ -85,7 +86,10 @@ function drawLines(
   return y
 }
 
-async function scheduleAmounts(c: InsuranceContract): Promise<{
+async function scheduleAmounts(
+  c: InsuranceContract,
+  periodiciteHint?: string | null
+): Promise<{
   perQuarter: number
   annualIndicative: number
   modeLabel: string
@@ -115,9 +119,9 @@ async function scheduleAmounts(c: InsuranceContract): Promise<{
       scheduleLabel,
     }
   }
-  if (c.productType === "decennale") {
+  if (normalizeInsurancePlatformProductType(c.productType) === "decennale") {
     const annual = Math.round(c.premium * 100) / 100
-    const periodicite = await periodiciteSepaDecennale(c.userId)
+    const periodicite = await periodiciteSepaDecennale(c.userId, periodiciteHint)
     const per = primeEcheanceDecennale(annual, periodicite)
     const mensuel = periodicite === "mensuel"
     return {
@@ -139,8 +143,14 @@ async function scheduleAmounts(c: InsuranceContract): Promise<{
  * PDF « Échéancier annuel » + mentions légales — fréquence selon le contrat
  * (décennale ou RC Fabriquant).
  */
-export async function generateQuarterlyScheduleInsurancePdf(c: InsuranceContract): Promise<Uint8Array> {
-  const { perQuarter, annualIndicative, modeLabel, assumptionNote, scheduleLabel } = await scheduleAmounts(c)
+export async function generateQuarterlyScheduleInsurancePdf(
+  c: InsuranceContract,
+  options?: { periodicite?: string | null }
+): Promise<Uint8Array> {
+  const { perQuarter, annualIndicative, modeLabel, assumptionNote, scheduleLabel } = await scheduleAmounts(
+    c,
+    options?.periodicite
+  )
 
   const anchor = c.validFrom ?? c.paidAt ?? c.createdAt
   const t1 = anchor

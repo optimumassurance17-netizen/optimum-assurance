@@ -52,6 +52,12 @@ export function insuranceProductHasSchedule(productType: unknown): boolean {
   return normalized === "decennale" || normalized === "rc_fabriquant"
 }
 
+/** L'échéancier se télécharge dès que le contrat est accepté, payé ou en cours. */
+export function insuranceContractScheduleDownloadable(productType: unknown, status: unknown): boolean {
+  if (!insuranceProductHasSchedule(productType)) return false
+  return status === "approved" || status === "active" || status === "paid"
+}
+
 export function insuranceProductAllowsActiveInstallmentPayments(
   productType: unknown
 ): boolean {

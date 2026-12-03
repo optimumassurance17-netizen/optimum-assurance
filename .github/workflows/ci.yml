@@ -107,6 +107,9 @@ jobs:
       - name: Vérification des prélèvements SEPA
         run: npm run test:prelevement-sepa
 
+      - name: Vérification de l'échéancier décennale
+        run: npm run test:echeancier-decennale
+
       - name: Vérification robot publicitaire
         run: npm run test:ads-robot
 

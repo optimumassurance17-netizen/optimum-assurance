@@ -5,7 +5,7 @@ import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import {
   insuranceProductHasBundledQuotePolicy,
   insuranceProductHasFic,
-  insuranceProductHasSchedule,
+  insuranceContractScheduleDownloadable,
 } from "@/lib/insurance-product"
 
 type Props = {
@@ -32,9 +32,7 @@ export function InsuranceContractPdfLinks({
   const base = `/api/contracts/${contractId}/pdf`
   const isActive = status === CONTRACT_STATUS.active
   const certificateAvailable = isActive
-  const showQuarterlySchedule =
-    insuranceProductHasSchedule(productType) &&
-    (status === CONTRACT_STATUS.active || status === CONTRACT_STATUS.approved)
+  const showQuarterlySchedule = insuranceContractScheduleDownloadable(productType, status)
   const bundleDevisCp = insuranceProductHasBundledQuotePolicy(productType)
   const showFic = insuranceProductHasFic(productType)
 
@@ -60,8 +58,8 @@ export function InsuranceContractPdfLinks({
         </>
       )}
       {showQuarterlySchedule ? (
-        <a href={`${base}/schedule`} target="_blank" rel="noreferrer" className={linkClass}>
-          Échéancier
+        <a href={`${base}/schedule`} className={linkClass}>
+          Télécharger l&apos;échéancier
         </a>
       ) : null}
       {certificateAvailable ? (

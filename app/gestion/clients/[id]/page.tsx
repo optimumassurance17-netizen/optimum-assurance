@@ -20,7 +20,7 @@ import {
   getInsuranceProductLabel,
   insuranceProductHasBundledQuotePolicy,
   insuranceProductHasFic,
-  insuranceProductHasSchedule,
+  insuranceContractScheduleDownloadable,
 } from "@/lib/insurance-product"
 import { echeanceDomId } from "@/lib/client-echeances"
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
@@ -332,11 +332,8 @@ function contractPdfLinks(contract: { id: string; productType: string; status?: 
     links.push({ href: `/api/contracts/${contract.id}/pdf/quote`, label: "PDF devis" })
     links.push({ href: `/api/contracts/${contract.id}/pdf/policy`, label: "PDF CP" })
   }
-  if (
-    insuranceProductHasSchedule(contract.productType) &&
-    (contract.status === CONTRACT_STATUS.approved || contract.status === CONTRACT_STATUS.active)
-  ) {
-    links.push({ href: `/api/contracts/${contract.id}/pdf/schedule`, label: "Échéancier" })
+  if (insuranceContractScheduleDownloadable(contract.productType, contract.status)) {
+    links.push({ href: `/api/contracts/${contract.id}/pdf/schedule`, label: "Télécharger l'échéancier" })
   }
   if (insuranceProductHasFic(contract.productType)) {
     links.push({ href: `/api/contracts/${contract.id}/pdf/fic`, label: "FIC" })
@@ -2318,6 +2315,14 @@ export default function ClientDetailPage() {
                           >
                             Voir
                           </Link>
+                          {d.type === "contrat" ? (
+                            <a
+                              href={`/api/documents/${d.id}/echeancier`}
+                              className="text-sky-300 hover:text-sky-200 text-sm"
+                            >
+                              Échéancier
+                            </a>
+                          ) : null}
                           {d.type === "contrat" ? (
                             <Link
                               href={`/gestion?editDoc=${d.id}`}

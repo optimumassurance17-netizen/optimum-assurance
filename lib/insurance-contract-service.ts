@@ -277,9 +277,7 @@ async function generatePostPaymentPdfs(contractId: string, fresh: InsuranceContr
     }
   }
   if (scheduleBytes) {
-    await upsertStoredContractPdf(contractId, "schedule", `${baseUrl}/schedule`)
-  } else if (insuranceProductHasSchedule(fresh.productType)) {
-    await prisma.contractStoredDocument.deleteMany({ where: { contractId, type: "schedule" } })
+    await upsertStoredContractPdf(contractId, "schedule", `/api/contracts/${contractId}/pdf/schedule`)
   }
   await logContractAction(contractId, "pdfs_generated", {
     certificateBytes: certBytes.byteLength,
@@ -298,7 +296,7 @@ async function generatePostPaymentPdfs(contractId: string, fresh: InsuranceContr
 export async function ensurePostPaymentPdfsIfMissing(contractId: string): Promise<void> {
   const c = await prisma.insuranceContract.findUnique({ where: { id: contractId } })
   if (!c || c.status !== CONTRACT_STATUS.active || !c.paidAt) return
-  const [hasCert, hasInvoice] = await Promise.all([
+  const [hasCert, hasInvoice, hasSchedule] = await Promise.all([
     prisma.contractStoredDocument.findFirst({
       where: { contractId, type: "certificate" },
     }),
@@ -306,9 +304,15 @@ export async function ensurePostPaymentPdfsIfMissing(contractId: string): Promis
       where: { contractId, type: "invoice" },
       select: { id: true },
     }),
+    insuranceProductHasSchedule(c.productType)
+      ? prisma.contractStoredDocument.findFirst({
+          where: { contractId, type: "schedule" },
+          select: { id: true },
+        })
+      : Promise.resolve({ id: "unused" }),
   ])
   const invoiceMissing = c.productType === "rc_fabriquant" && !hasInvoice
-  if (hasCert && !invoiceMissing) return
+  if (hasCert && !invoiceMissing && hasSchedule) return
   const fresh = await prisma.insuranceContract.findUniqueOrThrow({ where: { id: contractId } })
   try {
     await generatePostPaymentPdfs(contractId, fresh)

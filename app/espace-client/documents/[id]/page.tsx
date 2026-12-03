@@ -447,6 +447,14 @@ export default function DocumentPage() {
                 }}
               />
             ) : null}
+            {document.type === "contrat" ? (
+              <a
+                href={`/api/documents/${document.id}/echeancier`}
+                className="bg-white text-[#2563eb] border border-[#2563eb] px-6 py-2 rounded-xl hover:bg-[#eff6ff] font-medium inline-flex items-center"
+              >
+                Télécharger l&apos;échéancier
+              </a>
+            ) : null}
             {document.type === "attestation" || document.type === "attestation_nominative" ? (
               <a
                 href={`/api/documents/${document.id}/pdf?inline=1`}
