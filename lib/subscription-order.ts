@@ -29,9 +29,9 @@ const DOCUMENT_RANK: Record<string, number> = {
 }
 
 function subscriptionTime(value: Date | string | null | undefined): number {
-  if (!value) return 0
+  if (value == null || value === "") return Number.POSITIVE_INFINITY
   const time = value instanceof Date ? value.getTime() : new Date(value).getTime()
-  return Number.isFinite(time) ? time : 0
+  return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY
 }
 
 function documentRank(type: string | null | undefined): number {

@@ -90,7 +90,7 @@ function labelFrom(...parts: Array<string | null | undefined>): string {
 
 function createdTime(value: string): number {
   const time = Date.parse(value)
-  return Number.isFinite(time) ? time : 0
+  return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY
 }
 
 /** Demandes de devis encore à traiter, dans l'ordre de souscription. */

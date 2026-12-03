@@ -113,6 +113,13 @@ assert(
   sortRequestsByArrival(undatedRows).map((row) => row.id).join(",") === "x,y",
   "sans date, l'ordre reçu est conservé"
 )
+assert(
+  sortRequestsByArrival([
+    { id: "sans", createdAt: null },
+    { id: "ancien", createdAt: "2026-10-01T00:00:00.000Z" },
+  ]).map((row) => row.id).join(",") === "ancien,sans",
+  "une demande sans date ne passe pas devant la plus ancienne"
+)
 
 const now = new Date("2026-10-09T16:00:00.000Z")
 const recentId = "cldo00000000000000000001"

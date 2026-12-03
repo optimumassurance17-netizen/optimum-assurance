@@ -1233,9 +1233,9 @@ test.describe("Gestion CRM — devis émis", () => {
     await expect(expiredRow.getByRole("link", { name: "Voir" })).toHaveAttribute("href", "/gestion/documents/devis_expire")
     await expect(expiredRow.getByRole("link", { name: "Client" })).toHaveAttribute("href", "/gestion/clients/client_expire")
     const quoteNumbers = section.locator("tbody tr td.font-mono")
-    await expect(quoteNumbers.nth(0)).toHaveText("DO-SANS-DATE")
-    await expect(quoteNumbers.nth(1)).toHaveText("DEV-EXPIRE")
-    await expect(quoteNumbers.nth(2)).toHaveText("DEV-RECENT")
+    await expect(quoteNumbers.nth(0)).toHaveText("DEV-EXPIRE")
+    await expect(quoteNumbers.nth(1)).toHaveText("DEV-RECENT")
+    await expect(quoteNumbers.nth(2)).toHaveText("DO-SANS-DATE")
 
     const contractRow = page.locator("#contrats tr", { hasText: "CTR-ANCIEN" })
     await expect(contractRow.getByText("Valide", { exact: true })).toBeVisible()

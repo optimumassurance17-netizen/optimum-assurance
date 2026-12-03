@@ -22,6 +22,16 @@ const payments = sortBySubscriptionOrder([
 ])
 assert.deepEqual(payments.map((row) => row.id), ["premier", "second"], "le premier paiement reste devant")
 
+const undated = sortBySubscriptionOrder([
+  { id: "sans-date", type: "devis_do" },
+  { id: "ancien", type: "devis", createdAt: "2026-01-01T00:00:00.000Z" },
+])
+assert.deepEqual(
+  undated.map((row) => row.id),
+  ["ancien", "sans-date"],
+  "un devis sans date ne passe pas devant la première souscription"
+)
+
 const inbox = selectNewDevisInbox(
   {
     devisLeads: [
