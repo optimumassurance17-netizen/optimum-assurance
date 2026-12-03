@@ -358,7 +358,28 @@ const suiviRows = attachOpenCardLinks(open, [
   },
 ], new Date("2026-05-01T00:00:00.000Z"))
 const suiviNow = new Date("2026-05-01T00:00:00.000Z")
+const activated = buildClientEcheances({
+  primeAnnuelle: 1200,
+  anchorDate: new Date("2026-01-15T00:00:00.000Z"),
+  firstTrimesterPaidAt: new Date("2026-01-15T00:00:00.000Z"),
+  trimestresSepaPayes: 0,
+  sepaSubscriptionId: "sepa-1",
+  explicitPaidInstallments: [],
+  avenantFees: [],
+  suspendedAttestations: [],
+})
 const suivi = selectEcheancesASuivre([
+  {
+    userId: "user-1",
+    clientLabel: "Atelier",
+    rows: activated,
+    sepaPendingPaymentId: null,
+  },
+], suiviNow)
+assert(suivi.some((row) => row.echeanceId === "decennale:2"), "une échéance due après activation est à suivre")
+assert(!suivi.some((row) => row.echeanceId === "decennale:1"), "le paiement d'activation déjà fait n'est pas un impayé")
+assert(!suivi.some((row) => row.echeanceId === "decennale:3"), "une échéance future n'est pas à suivre")
+const avantActivation = selectEcheancesASuivre([
   {
     userId: "user-1",
     clientLabel: "Atelier",
@@ -366,21 +387,22 @@ const suivi = selectEcheancesASuivre([
     sepaPendingPaymentId: null,
   },
 ], suiviNow)
-assert(suivi.some((row) => row.echeanceId === "decennale:2"), "une échéance due sans lien est à suivre")
-assert(!suivi.some((row) => row.echeanceId === "decennale:1"), "un lien carte encore ouvert sort de la liste")
-assert(!suivi.some((row) => row.echeanceId === "decennale:3"), "une échéance future n'est pas à suivre")
+assert(
+  !avantActivation.some((row) => row.echeanceId.startsWith("decennale:")),
+  "sans paiement d'activation, l'échéancier n'est pas un impayé"
+)
 const blocked = selectEcheancesASuivre([
   {
     userId: "user-1",
     clientLabel: "Atelier",
-    rows: open,
+    rows: activated,
     sepaPendingPaymentId: "tr_debit",
     pendingLocalPayment: null,
   },
 ], suiviNow)
 assert(sepaDebitIsInFlight({ sepaPendingPaymentId: "tr_debit", localPayment: null }), "un prélèvement sans ligne locale est en cours")
-assert(!blocked.some((row) => row.echeanceId === "decennale:1"), "le prélèvement en cours retire la prochaine décennale")
-assert(blocked.some((row) => row.echeanceId === "decennale:2"), "les autres échéances dues restent visibles")
+assert(!blocked.some((row) => row.echeanceId === "decennale:2"), "le prélèvement en cours retire la prochaine échéance")
+assert(!blocked.some((row) => row.echeanceId === "decennale:3"), "une échéance future n'est pas à suivre")
 assert(!sepaDebitIsInFlight({ sepaPendingPaymentId: "pl_card" }), "un lien carte n'est pas un prélèvement")
 assert(
   !sepaDebitIsInFlight({
@@ -393,7 +415,14 @@ const expiredSuivi = selectEcheancesASuivre([
   {
     userId: "user-1",
     clientLabel: "Atelier",
-    rows: withExpiry,
+    rows: attachOpenCardLinks(activated, [
+      {
+        status: "pending",
+        molliePaymentId: "pl_expired",
+        createdAt: new Date("2026-02-01T00:00:00.000Z"),
+        metadata: expiredMeta,
+      },
+    ], new Date("2026-05-01T00:00:00.000Z")),
   },
 ], new Date("2026-05-01T00:00:00.000Z"))
 assert(
@@ -518,7 +547,8 @@ assert(clientRoute.includes("collapseSettledCardLinkPayments"), "la fiche client
 assert(clientRoute.includes("clientPaymentStatusLabel"), "la fiche distingue un virement d'un lien carte")
 const gestionPage = readFileSync(new URL("../app/gestion/page.tsx", import.meta.url), "utf8")
 assert(gestionPage.includes("describeClientPayment"), "le suivi gestion distingue un virement d'un lien carte")
-assert(gestionPage.includes("Signé, activation en attente"), "le recouvrement nomme un contrat signé non activé")
+assert(gestionPage.includes("Signé, activation en attente"), "le pilotage nomme un contrat signé non activé")
+assert(!gestionPage.includes('status: "approved_unpaid"'), "un contrat sans activation n'entre pas dans les impayés")
 assert(clientPayments.includes("collapseSettledCardLinkPayments"), "l'historique client retire le doublon de paiement carte")
 
 assert(

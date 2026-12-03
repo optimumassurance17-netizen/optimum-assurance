@@ -232,9 +232,9 @@ export async function GET() {
     if (approvedUnpaidContracts > 0) {
       actions.push({
         id: "pay-approved-contracts",
-        title: "Payer vos contrats plateforme approuvés",
+        title: "Activer vos contrats approuvés",
         description:
-          "Un ou plusieurs contrats sont approuvés mais encore impayés. Utilisez les boutons de paiement dans la section contrats.",
+          "Le premier paiement n'est pas encore fait. Le dossier reste à activer, dans la section contrats.",
         href: "#contrats-plateforme",
         priority: "medium",
       })

@@ -26,8 +26,8 @@ function buildDashboard() {
       id: "ctr-contract_do_1",
       kind: "approved_unpaid_contract",
       priority: "high",
-      title: "Contrat approuvé non payé",
-      description: "DO-2026-001 (do) — 30h",
+      title: "Activation en attente",
+      description: "DO-2026-001 (do) — le premier paiement n'est pas fait — 30h",
       href: "/gestion/clients/client_do_1#assurances-client",
       ageHours: 30,
     },
@@ -278,7 +278,7 @@ test.describe("Gestion — boutons d'action", () => {
     await expect(page.getByRole("heading", { name: "Gestion CRM" })).toBeVisible()
     await expect(page.getByRole("heading", { name: "Actions du jour (automatique)" })).toBeVisible()
     const actions = page.locator("#actions-du-jour")
-    await expect(actions.getByRole("link", { name: /Contrat approuvé non payé/ })).toHaveAttribute(
+    await expect(actions.getByRole("link", { name: /Activation en attente/ })).toHaveAttribute(
       "href",
       "/gestion/clients/client_do_1#assurances-client"
     )
@@ -382,7 +382,7 @@ test.describe("Gestion — boutons d'action", () => {
         body: JSON.stringify(body),
       })
     })
-    await page.locator("#actions-du-jour").getByRole("link", { name: /Contrat approuvé non payé/ }).click()
+    await page.locator("#actions-du-jour").getByRole("link", { name: /Activation en attente/ }).click()
     await expect(page).toHaveURL(/\/gestion\/clients\/client_do_1#assurances-client/)
     await expect(page.locator("#assurances-client")).toBeInViewport()
     await expect(page.locator("#assurances-client").getByRole("link", { name: "PDF devis + CP" })).toBeVisible()

@@ -1964,10 +1964,10 @@ export default function GestionPage() {
       impayeDocumentId: string | null
     }
 
-    const contractsWithLifecycleDue = new Set<string>()
     const receivables: ReceivableRow[] = []
 
     for (const contract of contracts) {
+      if (!contract.paidAt) continue
       const clientLabel =
         contract.clientName || contract.user?.raisonSociale || contract.user?.email || "Client non renseigné"
       const impayeDocumentId =
@@ -1991,33 +1991,7 @@ export default function GestionPage() {
           status: lifecyclePayment.status,
           impayeDocumentId,
         })
-        contractsWithLifecycleDue.add(contract.id)
       }
-    }
-
-    for (const contract of contracts) {
-      const isSignedAndUnpaid =
-        (contract.status === "approved" || contract.status === "active") && !contract.paidAt
-      if (!isSignedAndUnpaid || contractsWithLifecycleDue.has(contract.id)) continue
-      const createdAtMs = Date.parse(contract.createdAt)
-      const ageDays = Number.isFinite(createdAtMs)
-        ? Math.max(0, Math.floor((now - createdAtMs) / DAY_MS))
-        : 0
-      receivables.push({
-        id: contract.id,
-        contractNumber: contract.contractNumber,
-        productType: contract.productType,
-        clientLabel:
-          contract.clientName || contract.user?.raisonSociale || contract.user?.email || "Client non renseigné",
-        userId: contract.userId,
-        amount: Math.max(0, contract.premium),
-        ageDays,
-        status: "approved_unpaid",
-        impayeDocumentId:
-          contract.productType === "decennale" && contract.userId != null
-            ? suspendedAttestationByUserId.get(contract.userId) ?? null
-            : null,
-      })
     }
 
     const receivableTotal = receivables.reduce((acc, row) => acc + row.amount, 0)
@@ -3731,9 +3705,9 @@ export default function GestionPage() {
                     <p className="text-[11px] text-emerald-200">Contrats payés</p>
                     <p className="text-xl font-semibold text-emerald-100">{pilotageV2.paidContracts}</p>
                   </div>
-                  <div className="rounded-lg border border-red-700/50 bg-red-950/20 px-3 py-2">
-                    <p className="text-[11px] text-red-200">Signés non payés</p>
-                    <p className="text-xl font-semibold text-red-100">{pilotageV2.unpaidSignedContracts}</p>
+                  <div className="rounded-lg border border-amber-700/50 bg-amber-950/20 px-3 py-2">
+                    <p className="text-[11px] text-amber-200">Signé, activation en attente</p>
+                    <p className="text-xl font-semibold text-amber-100">{pilotageV2.unpaidSignedContracts}</p>
                   </div>
                   <div className="rounded-lg border border-sky-700/60 bg-sky-950/20 px-3 py-2">
                     <p className="text-[11px] text-sky-200">CA encaissé</p>
@@ -3951,15 +3925,13 @@ export default function GestionPage() {
                               {row.contractNumber} · {row.clientLabel}
                             </p>
                             <p className="text-[11px] text-gray-300 mt-0.5">
-                              {row.amount.toLocaleString("fr-FR")} € · {row.ageDays}j · {row.status === "approved_unpaid"
-                                ? "Signé, activation en attente"
-                                : row.status === "failed" || row.status === "expired" || row.status === "canceled" || row.status === "cancelled"
-                                  ? "Échoué"
-                                  : row.status === "pending" || row.status === "open" || row.status === "authorized"
-                                    ? "En attente"
-                                    : row.status === "paid"
-                                      ? "Payé"
-                                      : row.status}
+                              {row.amount.toLocaleString("fr-FR")} € · {row.ageDays}j · {row.status === "failed" || row.status === "expired" || row.status === "canceled" || row.status === "cancelled"
+                                ? "Échoué"
+                                : row.status === "pending" || row.status === "open" || row.status === "authorized"
+                                  ? "En attente"
+                                  : row.status === "paid"
+                                    ? "Payé"
+                                    : row.status}
                             </p>
                             <div className="mt-2 flex flex-wrap gap-1.5">
                               <button

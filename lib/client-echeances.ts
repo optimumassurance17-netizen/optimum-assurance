@@ -657,8 +657,12 @@ export function selectEcheancesASuivre(inputs: EcheanceSuiviInput[], now = new D
       sepaPendingPaymentId: input.sepaPendingPaymentId,
       localPayment: input.pendingLocalPayment,
     })
+    const activationPaid = !input.rows.some(
+      (row) => row.kind === "decennale" && row.installmentNumber === 1 && !row.paid
+    )
     const nextDecennaleId = input.rows.find((row) => row.kind === "decennale" && !row.paid)?.id ?? null
     for (const row of input.rows) {
+      if (row.kind === "decennale" && !activationPaid) continue
       if (row.paid || row.cardLinkStatus === "open" || !row.dueDate) continue
       const due = Date.parse(row.dueDate)
       if (!Number.isFinite(due) || due > nowMs) continue

@@ -994,8 +994,8 @@ export async function GET() {
         id: `ctr-${c.id}`,
         kind: "approved_unpaid_contract",
         priority: ageMs >= overdue72hMs ? "high" : "medium",
-        title: "Contrat approuvé non payé",
-        description: `${c.contractNumber} (${c.productType}) — ${ageHours}h`,
+        title: "Activation en attente",
+        description: `${c.contractNumber} (${c.productType}) — le premier paiement n'est pas fait — ${ageHours}h`,
         href: ficheSectionHref(c.user?.id ?? c.userId, "#assurances-client", "#contrats-plateforme"),
         ageHours,
       })
