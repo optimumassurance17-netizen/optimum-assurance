@@ -5,9 +5,50 @@ import { isAdmin } from "@/lib/admin"
 import { prisma } from "@/lib/prisma"
 import { pdfBytesResponse } from "@/lib/esign/pdf-bytes-response"
 import { renderContractPdf, type DocPdfType } from "@/lib/insurance-contract-pdf"
+import { generateQuarterlyScheduleInsurancePdf } from "@/lib/insurance-contract-schedule-pdf"
 import { prepareDoContractForPdf } from "@/lib/do-attestation-source"
 import { PdfValidationError } from "@/lib/pdf/errors"
-import { insuranceProductHasBundledQuotePolicy } from "@/lib/insurance-product"
+import { insuranceProductHasBundledQuotePolicy, insuranceProductHasSchedule } from "@/lib/insurance-product"
+import type { InsuranceContract } from "@/lib/prisma-client"
+
+function pdfAttachment(bytes: Uint8Array, filename: string) {
+  const body = new Uint8Array(bytes.byteLength)
+  body.set(bytes)
+  return new NextResponse(body, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Content-Length": String(body.byteLength),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  })
+}
+
+async function scheduleBytes(contract: InsuranceContract): Promise<Uint8Array> {
+  const ready = await prepareDoContractForPdf(contract)
+  try {
+    return await renderContractPdf(ready, "schedule")
+  } catch (error) {
+    if (!insuranceProductHasSchedule(contract.productType)) throw error
+    console.error("[contracts/pdf/schedule]", error instanceof Error ? error.message : error)
+    const anchor = ready.validFrom ?? ready.paidAt ?? ready.createdAt ?? new Date()
+    const safeAnchor = anchor instanceof Date && !Number.isNaN(anchor.getTime()) ? anchor : new Date()
+    const premium = Number(ready.premium)
+    return generateQuarterlyScheduleInsurancePdf({
+      ...ready,
+      productType: ready.productType === "rc_fabriquant" ? "rc_fabriquant" : "decennale",
+      userId: null,
+      premium: Number.isFinite(premium) && premium > 0 ? premium : 0,
+      clientName: ready.clientName || "Assuré",
+      address: ready.address || "Adresse non renseignée",
+      contractNumber: ready.contractNumber || "contrat",
+      validFrom: safeAnchor,
+      createdAt: safeAnchor,
+    })
+  }
+}
 
 const ALLOWED: DocPdfType[] = ["quote", "fic", "policy", "certificate", "invoice", "schedule"]
 
@@ -36,8 +77,6 @@ export async function GET(
       return NextResponse.json({ error: "Accès refusé" }, { status: 403 })
     }
 
-    const ready = await prepareDoContractForPdf(contract)
-    const bytes = await renderContractPdf(ready, docType as DocPdfType)
     const bundleDevisCp =
       insuranceProductHasBundledQuotePolicy(contract.productType) &&
       (docType === "quote" || docType === "policy")
@@ -46,21 +85,13 @@ export async function GET(
       : docType === "fic"
         ? `${contract.contractNumber}-fic.pdf`
         : `${contract.contractNumber}-${docType}.pdf`
-    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
     const safeName = filename.replace(/["\r\n]/g, "_")
     if (docType === "schedule") {
-      const body = Buffer.from(u8)
-      return new NextResponse(body, {
-        status: 200,
-        headers: {
-          "Content-Type": "application/pdf",
-          "Content-Disposition": `attachment; filename="${safeName}"`,
-          "Content-Length": String(body.byteLength),
-          "Cache-Control": "private, no-store",
-          "X-Content-Type-Options": "nosniff",
-        },
-      })
+      return pdfAttachment(await scheduleBytes(contract), safeName)
     }
+    const ready = await prepareDoContractForPdf(contract)
+    const bytes = await renderContractPdf(ready, docType as DocPdfType)
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
     return pdfBytesResponse(u8, safeName, "inline")
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Erreur"

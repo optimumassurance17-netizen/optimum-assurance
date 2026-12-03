@@ -26,6 +26,52 @@ function addMonths(d: Date, months: number): Date {
   return out
 }
 
+function readPositiveEuro(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return Math.round(value * 100) / 100
+  }
+  if (typeof value !== "string") return null
+  const cleaned = value.replace(/[^\d,.-]/g, "")
+  if (!cleaned) return null
+  const normalized = cleaned.includes(",") ? cleaned.replace(/\./g, "").replace(",", ".") : cleaned
+  const parsed = Number(normalized)
+  if (!Number.isFinite(parsed) || parsed <= 0) return null
+  return Math.round(parsed * 100) / 100
+}
+
+/** Prime annuelle lue sur un contrat décennale, y compris un montant saisi « 2 480,40 € ». */
+export function readSchedulePrime(data: Record<string, unknown>): number | null {
+  for (const value of [data.primeAnnuelle, data.premium, data.prime]) {
+    const amount = readPositiveEuro(value)
+    if (amount) return amount
+  }
+  const tarif = data.tarif
+  if (tarif && typeof tarif === "object" && !Array.isArray(tarif)) {
+    const nested = readPositiveEuro((tarif as { primeAnnuelle?: unknown }).primeAnnuelle)
+    if (nested) return nested
+  }
+  const mensuelle = readPositiveEuro(data.primeMensuelle)
+  if (mensuelle) return Math.round(mensuelle * 12 * 100) / 100
+  const trimestrielle = readPositiveEuro(data.primeTrimestrielle)
+  if (trimestrielle) return Math.round(trimestrielle * 4 * 100) / 100
+  return null
+}
+
+function finitePremium(value: unknown): number {
+  return readPositiveEuro(value) ?? 0
+}
+
+function scheduleAnchor(c: Pick<InsuranceContract, "validFrom" | "paidAt" | "createdAt">): Date {
+  for (const value of [c.validFrom, c.paidAt, c.createdAt]) {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) return value
+    if (typeof value === "string" || typeof value === "number") {
+      const parsed = new Date(value)
+      if (!Number.isNaN(parsed.getTime())) return parsed
+    }
+  }
+  return new Date()
+}
+
 function parseRcFabPeriodicityFromExclusionsJson(raw: string | null | undefined): RcFabPeriodicity | null {
   if (!raw?.trim()) return null
   try {
@@ -100,7 +146,7 @@ async function scheduleAmounts(
     const periodicityRaw = parseRcFabPeriodicityFromExclusionsJson(c.exclusionsJson)
     const periodicity = normalizeRcFabPeriodicity(periodicityRaw)
     const meta = getRcFabPeriodicityMeta(periodicity)
-    const per = Math.round(c.premium * 100) / 100
+    const per = finitePremium(c.premium)
     const annual = Math.round(per * meta.installmentsPerYear * 100) / 100
     const scheduleLabel =
       periodicity === "mensuel"
@@ -120,7 +166,7 @@ async function scheduleAmounts(
     }
   }
   if (normalizeInsurancePlatformProductType(c.productType) === "decennale") {
-    const annual = Math.round(c.premium * 100) / 100
+    const annual = finitePremium(c.premium)
     const periodicite = await periodiciteSepaDecennale(c.userId, periodiciteHint)
     const per = primeEcheanceDecennale(annual, periodicite)
     const mensuel = periodicite === "mensuel"
@@ -152,7 +198,7 @@ export async function generateQuarterlyScheduleInsurancePdf(
     options?.periodicite
   )
 
-  const anchor = c.validFrom ?? c.paidAt ?? c.createdAt
+  const anchor = scheduleAnchor(c)
   const t1 = anchor
   const t2 = addMonths(anchor, 3)
   const t3 = addMonths(anchor, 6)

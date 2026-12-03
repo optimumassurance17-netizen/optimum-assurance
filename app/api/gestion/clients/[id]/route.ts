@@ -369,6 +369,10 @@ export async function GET(
         createdAt: document.createdAt,
         allowDevisEdition: edition.allowed,
         devisEditionSource: edition.source,
+        scheduleDownload:
+          document.type === "contrat" &&
+          document.status !== "resilie" &&
+          isDecennaleContractData(document.data),
       }
     })
     const doLead = await withSchemaDriftFallback(

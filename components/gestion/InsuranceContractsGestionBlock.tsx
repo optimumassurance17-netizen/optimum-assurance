@@ -15,6 +15,7 @@ import {
 import { DO_DOSSIER_VALIDE_MESSAGE } from "@/lib/do-dossier-valide"
 import { frenchStatusLabel } from "@/lib/status-labels"
 import { DocumentRequestButton } from "@/components/gestion/DocumentRequestButton"
+import { DownloadPdfLink } from "@/components/gestion/DownloadPdfLink"
 import { DeleteErroneousContractButton } from "@/components/gestion/DeleteErroneousContractButton"
 import { EditDoDecennaleContractButton } from "@/components/gestion/EditDoDecennaleContractButton"
 import {
@@ -294,12 +295,13 @@ export function InsuranceContractsGestionBlock({ contracts, searchQuery, onRefre
                           </>
                         )}
                         {insuranceContractScheduleDownloadable(c.productType, c.status) ? (
-                          <a
+                          <DownloadPdfLink
                             href={`/api/contracts/${c.id}/pdf/schedule`}
                             className="text-sky-400 hover:text-sky-300 text-xs"
+                            onError={(message) => setToast({ message, type: "error" })}
                           >
                             Télécharger l&apos;échéancier
-                          </a>
+                          </DownloadPdfLink>
                         ) : null}
                         {insuranceProductHasFic(c.productType) ? (
                           <a

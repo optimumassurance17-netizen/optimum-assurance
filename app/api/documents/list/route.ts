@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { clientDocumentTypeForStoredPdf } from "@/lib/contract-client-documents"
+import { isDecennaleContractData } from "@/lib/decennale-contract-data"
 import { insuranceContractScheduleDownloadable } from "@/lib/insurance-product"
 import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
 import { prisma } from "@/lib/prisma"
@@ -19,7 +20,7 @@ export async function GET() {
     const [documents, contracts] = await Promise.all([
       prisma.document.findMany({
         where: { userId: session.user.id, type: { not: LOCAL_SIGNED_DOCUMENT_TYPE } },
-        select: { id: true, type: true, numero: true, status: true, createdAt: true },
+        select: { id: true, type: true, numero: true, status: true, createdAt: true, data: true },
         orderBy: { createdAt: "desc" },
       }),
       prisma.insuranceContract.findMany({
@@ -76,9 +77,12 @@ export async function GET() {
     })
 
     const dossierDocuments = documents.flatMap((doc) => {
-      if (doc.type !== "contrat" || doc.status === "resilie") return [doc]
+      const { data, ...publicDoc } = doc
+      if (doc.type !== "contrat" || doc.status === "resilie" || !isDecennaleContractData(data)) {
+        return [publicDoc]
+      }
       return [
-        doc,
+        publicDoc,
         {
           id: `echeancier:${doc.id}`,
           type: "echeancier",

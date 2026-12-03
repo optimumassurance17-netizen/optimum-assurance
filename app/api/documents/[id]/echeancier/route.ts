@@ -3,18 +3,9 @@ import { getServerSession } from "next-auth"
 import { isAdmin } from "@/lib/admin"
 import { authOptions } from "@/lib/auth"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
-import { generateQuarterlyScheduleInsurancePdf } from "@/lib/insurance-contract-schedule-pdf"
+import { generateQuarterlyScheduleInsurancePdf, readSchedulePrime } from "@/lib/insurance-contract-schedule-pdf"
 import type { InsuranceContract } from "@/lib/prisma-client"
 import { prisma } from "@/lib/prisma"
-
-function positiveNumber(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value
-  if (typeof value === "string") {
-    const parsed = Number(value.replace(",", ".").trim())
-    if (Number.isFinite(parsed) && parsed > 0) return parsed
-  }
-  return null
-}
 
 function parseAnchor(value: unknown, fallback: Date): Date {
   if (typeof value !== "string" || !value.trim()) return fallback
@@ -48,7 +39,22 @@ export async function GET(
     }
 
     const data = parseJsonObject(document.data)
-    const prime = positiveNumber(data.primeAnnuelle)
+    let prime = readSchedulePrime(data)
+    if (!prime && document.numero) {
+      const byNumber = await prisma.insuranceContract.findFirst({
+        where: { contractNumber: document.numero, premium: { gt: 0 } },
+        select: { premium: true },
+      })
+      if (byNumber) prime = byNumber.premium
+    }
+    if (!prime && document.userId) {
+      const byUser = await prisma.insuranceContract.findFirst({
+        where: { userId: document.userId, productType: "decennale", premium: { gt: 0 } },
+        orderBy: { createdAt: "desc" },
+        select: { premium: true },
+      })
+      if (byUser) prime = byUser.premium
+    }
     if (!prime) {
       return NextResponse.json({ error: "Prime annuelle introuvable sur le contrat." }, { status: 409 })
     }
@@ -74,7 +80,8 @@ export async function GET(
       } as InsuranceContract,
       { periodicite }
     )
-    const body = Buffer.from(bytes)
+    const body = new Uint8Array(bytes.byteLength)
+    body.set(bytes)
     const safeName = `${document.numero.replace(/[^A-Za-z0-9._-]/g, "") || "echeancier"}-echeancier.pdf`
     return new NextResponse(body, {
       status: 200,

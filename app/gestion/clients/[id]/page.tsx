@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { useSession } from "next-auth/react"
 import { ClientQuickSearch } from "@/components/gestion/ClientQuickSearch"
+import { DownloadPdfLink } from "@/components/gestion/DownloadPdfLink"
 import {
   DocumentRequestButton,
   type DocumentRequestResult,
@@ -186,6 +187,7 @@ interface ClientData {
     createdAt: string
     allowDevisEdition?: boolean
     devisEditionSource?: "document" | "fiche" | "aucune"
+    scheduleDownload?: boolean
   }[]
   signature?: {
     signed: boolean
@@ -2054,17 +2056,28 @@ export default function ClientDetailPage() {
                             insuranceContractId={contract.id}
                             onResult={rememberDocumentRequest}
                           />
-                          {contractPdfLinks(contract).map((link) => (
-                            <a
-                              key={link.href}
-                              href={link.href}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-xs font-medium text-sky-300 hover:text-sky-200"
-                            >
-                              {link.label}
-                            </a>
-                          ))}
+                          {contractPdfLinks(contract).map((link) =>
+                            link.href.endsWith("/pdf/schedule") ? (
+                              <DownloadPdfLink
+                                key={link.href}
+                                href={link.href}
+                                className="text-xs font-medium text-sky-300 hover:text-sky-200"
+                                onError={(message) => setToast({ message, type: "error" })}
+                              >
+                                {link.label}
+                              </DownloadPdfLink>
+                            ) : (
+                              <a
+                                key={link.href}
+                                href={link.href}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-xs font-medium text-sky-300 hover:text-sky-200"
+                              >
+                                {link.label}
+                              </a>
+                            )
+                          )}
                           {contract.productType === "do" && contract.status === CONTRACT_STATUS.pending_validation ? (
                             <button
                               type="button"
@@ -2315,13 +2328,14 @@ export default function ClientDetailPage() {
                           >
                             Voir
                           </Link>
-                          {d.type === "contrat" ? (
-                            <a
+                          {d.scheduleDownload ? (
+                            <DownloadPdfLink
                               href={`/api/documents/${d.id}/echeancier`}
                               className="text-sky-300 hover:text-sky-200 text-sm"
+                              onError={(message) => setToast({ message, type: "error" })}
                             >
                               Échéancier
-                            </a>
+                            </DownloadPdfLink>
                           ) : null}
                           {d.type === "contrat" ? (
                             <Link
