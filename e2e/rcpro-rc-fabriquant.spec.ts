@@ -53,16 +53,24 @@ async function fillRcProFormUntilSummary(page: import("@playwright/test").Page) 
 
 test.describe("RC Pro et RC fabriquant", () => {
   test("RC Pro : redirige vers la connexion avant l'enregistrement du devis", async ({ page }) => {
+    await page.route("**/api/auth/register", async (route) => {
+      const body = route.request().postDataJSON() as { automatic?: boolean; email?: string }
+      expect(body.automatic).toBe(true)
+      expect(body.email).toBe("prospect.rcpro@example.com")
+      await route.fulfill({
+        status: 400,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Un compte existe déjà avec cet email" }),
+      })
+    })
     await page.goto("/devis/rcpro")
     await dismissCookieBanner(page)
     await fillRcProFormUntilSummary(page)
 
-    await expect(
-      page.getByText("Connectez-vous pour enregistrer ce devis RC Pro et le retrouver dans votre espace client.")
-    ).toBeVisible()
-    await expect(page.getByText("Votre saisie sera conservée.")).toBeVisible()
+    await expect(page.getByText("Le compte est créé automatiquement, puis le devis est enregistré.")).toBeVisible()
+    await page.getByLabel("Email pour ouvrir l'espace client").fill("prospect.rcpro@example.com")
 
-    await page.getByRole("button", { name: "Se connecter pour enregistrer le devis" }).click()
+    await page.getByRole("button", { name: "Créer le compte et enregistrer le devis" }).click()
 
     await expect(page).toHaveURL(/\/connexion\?callbackUrl=%2Fdevis%2Frcpro%3Fresume%3D1/)
     const savedDraft = await page.evaluate(() => window.sessionStorage.getItem("optimum-rcpro-resume"))
@@ -158,7 +166,6 @@ test.describe("RC Pro et RC fabriquant", () => {
 
     await page.getByLabel(/E-mail professionnel/i).fill("contact@rc-battery.example")
     await page.getByLabel(/^SIRET/i).fill("73282932000074")
-    await page.getByRole("button", { name: "Remplir" }).click()
     await expect(page.getByLabel(/Raison sociale/i)).toHaveValue("RC Battery SAS")
     await page.getByLabel(/Téléphone/i).fill("0601020304")
     await page.getByLabel(/Activité \/ produits fabriqués/i).fill("Fabrication de batteries lithium pour équipements industriels.")

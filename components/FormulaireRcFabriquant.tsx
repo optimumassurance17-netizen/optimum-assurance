@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { useClientSireneAutofill } from "@/lib/client-sirene"
 import Link from "next/link"
 import type { DevisRcFabriquantData, RcTypeProduit, RcZoneDistribution } from "@/lib/rc-fabriquant-types"
 import {
@@ -61,8 +62,15 @@ export function FormulaireRcFabriquant() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
-  const [siretLoading, setSiretLoading] = useState(false)
-  const [siretError, setSiretError] = useState<string | null>(null)
+  const sirene = useClientSireneAutofill(data.siret, (result, source) => {
+    const annee = anneeFromDateCreationSociete(result.dateCreationSociete)
+    setData((current) => ({
+      ...current,
+      raisonSociale:
+        source === "retry" ? result.raisonSociale || current.raisonSociale : current.raisonSociale || result.raisonSociale,
+      anneeCreation: source === "retry" ? annee ?? current.anneeCreation : current.anneeCreation ?? annee,
+    }))
+  })
 
   const update = <K extends keyof DevisRcFabriquantData>(key: K, value: DevisRcFabriquantData[K]) => {
     setData((d) => ({ ...d, [key]: value }))
@@ -243,48 +251,24 @@ export function FormulaireRcFabriquant() {
                 placeholder="12345678900012"
                 value={data.siret}
                 onChange={(e) => {
-                  setSiretError(null)
+                  sirene.setError(null)
                   update("siret", e.target.value.replace(/\D/g, "").slice(0, 14))
                 }}
                 className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none font-mono"
               />
               <button
                 type="button"
-                onClick={async () => {
-                  const s = normalizeSiret(data.siret)
-                  if (s.length !== 14) return
-                  setSiretLoading(true)
-                  setSiretError(null)
-                  try {
-                    const res = await fetch(`/api/siret?siret=${encodeURIComponent(s)}`)
-                    const d = await readResponseJson<{
-                      error?: string
-                      raisonSociale?: string
-                      dateCreationSociete?: string
-                    }>(res)
-                    if (res.ok && d.raisonSociale) {
-                      update("raisonSociale", d.raisonSociale)
-                      const y = anneeFromDateCreationSociete(d.dateCreationSociete)
-                      if (y != null) update("anneeCreation", y)
-                    } else {
-                      setSiretError(d.error || "Entreprise introuvable. Vérifiez le SIRET.")
-                    }
-                  } catch {
-                    setSiretError("Impossible de récupérer les données. Réessayez.")
-                  } finally {
-                    setSiretLoading(false)
-                  }
-                }}
-                disabled={!isValidSiret(normalizeSiret(data.siret)) || siretLoading}
+                onClick={() => sirene.retry()}
+                disabled={!isValidSiret(normalizeSiret(data.siret)) || sirene.loading}
                 className="shrink-0 rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed"
               >
-                {siretLoading ? "…" : "Remplir"}
+                {sirene.loading ? "…" : "Remplir"}
               </button>
             </div>
             <p className="mt-1 text-xs text-slate-600">
-              Saisissez le SIRET puis cliquez sur Remplir pour pré-remplir la raison sociale et l’année de création (API Sirene).
+              Les 14 chiffres remplissent automatiquement la raison sociale et l’année de création.
             </p>
-            {siretError ? <p className="mt-2 text-sm font-medium text-red-600">{siretError}</p> : null}
+            {sirene.error ? <p className="mt-2 text-sm font-medium text-red-600">{sirene.error}</p> : null}
           </div>
           <div>
             <label htmlFor="rc-tel" className="block text-sm font-medium text-slate-800 mb-1">

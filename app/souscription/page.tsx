@@ -13,7 +13,7 @@ import { STORAGE_KEYS } from "@/lib/types"
 import { AdresseAutocomplete } from "@/components/AdresseAutocomplete"
 import { inputFieldBg, inputTextDark } from "@/lib/form-input-styles"
 import { runInsuranceContractStepAfterSouscription } from "@/lib/souscription-insurance-contract"
-import { readResponseJson } from "@/lib/read-response-json"
+import { useClientSireneAutofill } from "@/lib/client-sirene"
 import { trackConversion } from "@/lib/conversion-tracking"
 
 export default function SouscriptionPage() {
@@ -22,8 +22,6 @@ export default function SouscriptionPage() {
   const [fromEspaceClient, setFromEspaceClient] = useState(false)
   const [devis, setDevis] = useState<DevisData | null>(null)
   const [devoirConseilAccepte, setDevoirConseilAccepte] = useState(false)
-  const [siretLoading, setSiretLoading] = useState(false)
-  const [siretError, setSiretError] = useState<string | null>(null)
   const [insuranceLoading, setInsuranceLoading] = useState(false)
   const [form, setForm] = useState<Partial<SouscriptionData>>({
     raisonSociale: "",
@@ -62,38 +60,19 @@ export default function SouscriptionPage() {
     }
   }, [router])
 
-  const remplirDepuisSirene = async () => {
-    const s = (form.siret || devis?.siret || "").replace(/\D/g, "").slice(0, 14)
-    if (s.length !== 14) return
-    setSiretLoading(true)
-    setSiretError(null)
-    try {
-      const res = await fetch(`/api/siret?siret=${s}`)
-      const data = await readResponseJson<{
-        error?: string
-        raisonSociale?: string
-        adresse?: string
-        codePostal?: string
-        ville?: string
-      }>(res)
-      if (res.ok && data.raisonSociale) {
-        setForm((f) => ({
-          ...f,
-          siret: s,
-          raisonSociale: data.raisonSociale,
-          adresse: data.adresse ?? f.adresse,
-          codePostal: data.codePostal ?? f.codePostal,
-          ville: data.ville ?? f.ville,
-        }))
-      } else {
-        setSiretError(data.error || "Entreprise introuvable. Vérifiez le SIRET ou réessayez.")
-      }
-    } catch {
-      setSiretError("Impossible de récupérer les données. Vérifiez le SIRET ou réessayez.")
-    } finally {
-      setSiretLoading(false)
-    }
-  }
+  const siretSaisi = form.siret ?? devis?.siret ?? ""
+  const sirene = useClientSireneAutofill(siretSaisi, (result, source) => {
+    const preferIncoming = (current: string | undefined, incoming: string) =>
+      source === "retry" ? incoming || current || "" : current || incoming || ""
+    setForm((f) => ({
+      ...f,
+      siret: (f.siret || devis?.siret || "").replace(/\D/g, "").slice(0, 14),
+      raisonSociale: preferIncoming(f.raisonSociale, result.raisonSociale),
+      adresse: preferIncoming(f.adresse, result.adresse),
+      codePostal: preferIncoming(f.codePostal, result.codePostal),
+      ville: preferIncoming(f.ville, result.ville),
+    }))
+  })
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target
@@ -267,21 +246,21 @@ export default function SouscriptionPage() {
               />
               <button
                 type="button"
-                onClick={remplirDepuisSirene}
-                disabled={((form.siret ?? devis.siret) || "").replace(/\D/g, "").length !== 14 || siretLoading}
+                onClick={() => sirene.retry()}
+                disabled={siretSaisi.replace(/\D/g, "").length !== 14 || sirene.loading}
                 className="bg-blue-600 text-white px-5 py-3 rounded-xl hover:bg-[#1d4ed8] disabled:bg-slate-300 font-semibold shrink-0 transition-all"
               >
-                {siretLoading ? "..." : "Remplir"}
+                {sirene.loading ? "..." : "Remplir"}
               </button>
             </div>
             <p className="text-sm text-[#0a0a0a] mt-2">
-              Cliquez sur Remplir pour pré-remplir raison sociale, adresse et ville.
+              Les 14 chiffres remplissent automatiquement la raison sociale, l&apos;adresse et la ville.
             </p>
-            {siretError && (
-              <p className="mt-2 text-sm text-red-600 font-medium">{siretError}</p>
+            {sirene.error && (
+              <p className="mt-2 text-sm text-red-600 font-medium">{sirene.error}</p>
             )}
             <AdresseAutocomplete
-              show={!!siretError}
+              show={!!sirene.error}
               onPick={(a) => {
                 setForm((f) => ({
                   ...f,
@@ -289,7 +268,7 @@ export default function SouscriptionPage() {
                   codePostal: a.codePostal,
                   ville: a.ville,
                 }))
-                setSiretError(null)
+                sirene.setError(null)
               }}
             />
           </div>

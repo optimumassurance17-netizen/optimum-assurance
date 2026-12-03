@@ -31,6 +31,25 @@ async function mockAdminSession(page: import("@playwright/test").Page) {
 }
 
 test.describe("Parcours devis → paiement → attestation", () => {
+  test("Devis décennale : le SIRET complet remplit l'entreprise sans clic", async ({ page }) => {
+    await page.route("**/api/siret**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          raisonSociale: "Plomberie Auto SAS",
+          adresse: "10 rue de Paris",
+          codePostal: "75001",
+          ville: "Paris",
+        }),
+      })
+    })
+    await page.goto("/devis")
+    await page.getByPlaceholder("12345678900012").fill("73282932000074")
+    await expect(page.getByText("Plomberie Auto SAS")).toBeVisible()
+    await expect(page.getByText("10 rue de Paris")).toBeVisible()
+  })
+
   test("Accès à la page devis et formulaire", async ({ page }) => {
     await page.goto("/devis")
     await expect(page.locator("h1")).toContainText("Demande de devis décennale")

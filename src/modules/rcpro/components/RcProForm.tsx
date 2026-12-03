@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { RcProOptions, RC_PRO_AVAILABLE_OPTIONS } from "@/src/modules/rcpro/components/RcProOptions"
 import { RcProSummary } from "@/src/modules/rcpro/components/RcProSummary"
+import { createClientAccountAutomatically } from "@/lib/auto-client-account"
 import { computeRcProPrice } from "@/src/modules/rcpro/lib/rcproEngine"
 import { validateRcProFormInput } from "@/src/modules/rcpro/lib/rcproValidation"
 import type { RcProInput } from "@/src/modules/rcpro/types/rcpro.types"
@@ -48,6 +49,7 @@ export function RcProForm() {
   const [form, setForm] = useState<RcProInput>(defaultForm)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [accountEmail, setAccountEmail] = useState("")
   const [resumeMessage, setResumeMessage] = useState<string | null>(null)
   const [resumeDraft, setResumeDraft] = useState<RcProResumeDraft | null>(null)
   const resumeLoadedRef = useRef(false)
@@ -81,9 +83,9 @@ export function RcProForm() {
   )
 
   const submitQuote = useCallback(
-    async (input: RcProInput) => {
+    async (input: RcProInput, options?: { skipAuthCheck?: boolean }) => {
       setError(null)
-      if (sessionStatus !== "authenticated") {
+      if (!options?.skipAuthCheck && sessionStatus !== "authenticated") {
         redirectToLogin(input)
         return
       }
@@ -163,7 +165,30 @@ export function RcProForm() {
       setError(validation.error)
       return
     }
-    await submitQuote(validation.value)
+    if (sessionStatus === "authenticated") {
+      await submitQuote(validation.value)
+      return
+    }
+    const email = accountEmail.trim().toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError("Indiquez votre email : le compte est créé automatiquement, puis le devis est enregistré.")
+      return
+    }
+    setLoading(true)
+    const account = await createClientAccountAutomatically({
+      email,
+      raisonSociale: validation.value.activity,
+    })
+    if (!account.ok) {
+      setLoading(false)
+      if (account.reason === "exists") {
+        redirectToLogin(validation.value)
+        return
+      }
+      setError(account.message)
+      return
+    }
+    await submitQuote(validation.value, { skipAuthCheck: true })
   }
 
   return (
@@ -245,8 +270,21 @@ export function RcProForm() {
 
         {step === 3 && sessionStatus === "unauthenticated" && (
           <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-            Connectez-vous pour enregistrer ce devis RC Pro et le retrouver dans votre espace client. Votre saisie
-            sera conservée.
+            <label className="mb-1 block font-medium" htmlFor="rcpro-email">
+              Email pour ouvrir l&apos;espace client
+            </label>
+            <input
+              id="rcpro-email"
+              type="email"
+              value={accountEmail}
+              onChange={(event) => setAccountEmail(event.target.value)}
+              placeholder="vous@entreprise.fr"
+              className="mt-1 w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-[#0a0a0a]"
+            />
+            <p className="mt-2">
+              Le compte est créé automatiquement, puis le devis est enregistré. S&apos;il existe déjà, la connexion
+              reprend votre saisie.
+            </p>
           </div>
         )}
         {resumeMessage && (
@@ -287,7 +325,7 @@ export function RcProForm() {
                   ? "Traitement..."
                   : sessionStatus === "authenticated"
                     ? "Calculer et enregistrer le devis"
-                    : "Se connecter pour enregistrer le devis"}
+                    : "Créer le compte et enregistrer le devis"}
             </button>
           )}
         </div>

@@ -17,7 +17,7 @@ import { ACTIVITES_AVEC_TARIFS } from "@/lib/activites-btp"
 import { CA_MINIMUM } from "@/lib/tarification"
 import { inputFieldBg, inputTextDark } from "@/lib/form-input-styles"
 import { getMetierPrefillActivites } from "@/lib/metier-devis-prefill"
-import { readResponseJson } from "@/lib/read-response-json"
+import { useClientSireneAutofill } from "@/lib/client-sirene"
 import { buildOptimizedExclusionSummary } from "@/lib/optimized-exclusions"
 import {
   trackConversion,
@@ -92,10 +92,23 @@ function DevisPageContent() {
   const [reprisePasse, setReprisePasse] = useState(false)
   const [tarif, setTarif] = useState<DevisResult | null>(null)
   const [loading, setLoading] = useState(false)
-  const [siretLoading, setSiretLoading] = useState(false)
   const [siretPrefill, setSiretPrefill] = useState<{ raisonSociale?: string; adresse?: string; codePostal?: string; ville?: string; dateCreationSociete?: string } | null>(null)
   const [dateCreationSociete, setDateCreationSociete] = useState("")
-  const [siretError, setSiretError] = useState<string | null>(null)
+  const sirene = useClientSireneAutofill(siret, (result, source) => {
+    setSiretPrefill((prev) => ({
+      raisonSociale: source === "retry" ? result.raisonSociale || prev?.raisonSociale : prev?.raisonSociale || result.raisonSociale,
+      adresse: source === "retry" ? result.adresse || prev?.adresse : prev?.adresse || result.adresse,
+      codePostal: source === "retry" ? result.codePostal || prev?.codePostal : prev?.codePostal || result.codePostal,
+      ville: source === "retry" ? result.ville || prev?.ville : prev?.ville || result.ville,
+      dateCreationSociete:
+        source === "retry"
+          ? result.dateCreationSociete || prev?.dateCreationSociete
+          : prev?.dateCreationSociete || result.dateCreationSociete,
+    }))
+    if (result.dateCreationSociete) {
+      setDateCreationSociete((prev) => (source === "retry" ? result.dateCreationSociete || prev : prev || result.dateCreationSociete || ""))
+    }
+  })
   const [emailDevis, setEmailDevis] = useState("")
   const [sendEmailLoading, setSendEmailLoading] = useState(false)
   const [sendEmailDone, setSendEmailDone] = useState(false)
@@ -301,7 +314,7 @@ function DevisPageContent() {
     }
     if (!tarif || Number(chiffreAffaires) < CA_MINIMUM) return
     if (jamaisAssure && !dateCreationSociete.trim()) {
-      alert("Veuillez renseigner la date de création de votre société (ou cliquez sur Remplir après avoir saisi votre SIRET).")
+      alert("Veuillez renseigner la date de création de votre société. Elle se remplit automatiquement avec un SIRET complet.")
       return
     }
     setLoading(true)
@@ -397,7 +410,7 @@ function DevisPageContent() {
         <div className="grid gap-3 sm:grid-cols-3 mb-8">
           {[
             ["Tarif indicatif immédiat", "Après saisie du SIRET, du CA et d'au moins une activité."],
-            ["SIRET pré-rempli", "Cliquez sur Remplir pour récupérer vos coordonnées d'entreprise."],
+            ["SIRET pré-rempli", "Les 14 chiffres récupèrent automatiquement les coordonnées de l'entreprise."],
             ["Reprise par email", `Après calcul du tarif, sauvegardez votre devis ${QUOTE_VALIDITY_DAYS} jours pour revenir plus tard.`],
           ].map(([title, body]) => (
             <div key={title} className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
@@ -432,57 +445,23 @@ function DevisPageContent() {
               />
               <button
                 type="button"
-                onClick={async () => {
-                  if (siret.length !== 14) return
-                  setSiretLoading(true)
-                  setSiretPrefill(null)
-                  setSiretError(null)
-                  try {
-                    const res = await fetch(`/api/siret?siret=${siret}`)
-                    const data = await readResponseJson<{
-                      error?: string
-                      raisonSociale?: string
-                      adresse?: string
-                      codePostal?: string
-                      ville?: string
-                      dateCreationSociete?: string
-                    }>(res)
-                    if (res.ok && data.raisonSociale) {
-                      setSiretPrefill({
-                        raisonSociale: data.raisonSociale,
-                        adresse: data.adresse,
-                        codePostal: data.codePostal,
-                        ville: data.ville,
-                        dateCreationSociete: data.dateCreationSociete,
-                      })
-                      if (data.dateCreationSociete) {
-                        setDateCreationSociete(data.dateCreationSociete)
-                      }
-                    } else {
-                      setSiretError(data.error || "Entreprise introuvable. Vérifiez le SIRET ou réessayez.")
-                    }
-                  } catch {
-                    setSiretError("Impossible de récupérer les données. Vérifiez le SIRET ou réessayez.")
-                  } finally {
-                    setSiretLoading(false)
-                  }
-                }}
-                disabled={siret.length !== 14 || siretLoading}
+                onClick={() => sirene.retry()}
+                disabled={siret.length !== 14 || sirene.loading}
                 className="bg-blue-600 text-white px-5 py-3.5 rounded-xl hover:bg-blue-700 disabled:bg-slate-300 font-semibold shrink-0 transition-all"
               >
-                {siretLoading ? "..." : "Remplir"}
+                {sirene.loading ? "..." : "Remplir"}
               </button>
             </div>
             <p className="text-sm text-[#171717] mt-2">
-              Saisissez votre SIRET puis cliquez sur Remplir pour pré-remplir vos coordonnées à l&apos;étape suivante.
+              Les 14 chiffres remplissent automatiquement les coordonnées. Remplir relance la recherche.
             </p>
-            {siretError && (
+            {sirene.error && (
               <p className="mt-3 text-sm text-red-600 font-medium">
-                {siretError}
+                {sirene.error}
               </p>
             )}
             <AdresseAutocomplete
-              show={!!siretError}
+              show={!!sirene.error}
               onPick={(a) => {
                 setSiretPrefill((prev) => ({
                   raisonSociale: prev?.raisonSociale,
@@ -491,7 +470,7 @@ function DevisPageContent() {
                   codePostal: a.codePostal,
                   ville: a.ville,
                 }))
-                setSiretError(null)
+                sirene.setError(null)
               }}
             />
             {siretPrefill?.raisonSociale && (

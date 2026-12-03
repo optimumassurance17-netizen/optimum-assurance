@@ -34,6 +34,13 @@ test.describe("Assurance titre", () => {
       })
     })
 
+    await page.route("**/api/siret**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ raisonSociale: "Holding Auto SAS" }),
+      })
+    })
     await page.route("**/api/auth/register", async (route) => {
       const body = route.request().postDataJSON() as { automatic?: boolean; email?: string }
       expect(body.automatic).toBe(true)
@@ -50,6 +57,8 @@ test.describe("Assurance titre", () => {
 
     await expect(page.getByRole("heading", { name: "Assurance titre immobilière" })).toBeVisible()
 
+    await page.getByLabel(/^SIRET/i).fill("73282932000074")
+    await expect(page.getByLabel(/Société \/ structure/i)).toHaveValue("Holding Auto SAS")
     await page.getByLabel(/E-mail de contact/i).fill("marie.dupont@example.com")
     await page.getByLabel(/Téléphone/i).fill("0612345678")
     await page.getByLabel(/Nom et prénom \/ interlocuteur/i).fill("Marie Dupont")

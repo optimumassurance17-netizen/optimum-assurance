@@ -26,6 +26,7 @@ import { DevoirConseil } from "@/components/DevoirConseil"
 import { ClientSpaceCreationPanel } from "@/components/ClientSpaceCreationPanel"
 import { AdresseAutocomplete } from "@/components/AdresseAutocomplete"
 import { inputFieldBg, inputTextDark } from "@/lib/form-input-styles"
+import { useClientSireneAutofill } from "@/lib/client-sirene"
 import { readResponseJson } from "@/lib/read-response-json"
 import {
   trackConversion,
@@ -154,8 +155,17 @@ export function FormulaireDevisDommageOuvrage() {
   const [submitted, setSubmitted] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [devoirConseilAccepte, setDevoirConseilAccepte] = useState(false)
-  const [siretLoading, setSiretLoading] = useState(false)
-  const [siretError, setSiretError] = useState<string | null>(null)
+  const sirene = useClientSireneAutofill(data.siret || "", (result, source) => {
+    const preferIncoming = (current: string | undefined, incoming: string) =>
+      source === "retry" ? incoming || current : current || incoming
+    setData((current) => ({
+      ...current,
+      raisonSociale: preferIncoming(current.raisonSociale, result.raisonSociale),
+      adresse: preferIncoming(current.adresse, result.adresse),
+      codePostal: preferIncoming(current.codePostal, result.codePostal),
+      ville: preferIncoming(current.ville, result.ville),
+    }))
+  })
   const [eligibleOnlineDo, setEligibleOnlineDo] = useState(false)
   const [trackingContext, setTrackingContext] = useState<ConversionTrackingContext | null>(null)
   const [draftReady, setDraftReady] = useState(false)
@@ -486,53 +496,26 @@ export function FormulaireDevisDommageOuvrage() {
                     />
                     <button
                       type="button"
-                      onClick={async () => {
-                        const s = (data.siret || "").replace(/\s/g, "")
-                        if (s.length !== 14) return
-                        setSiretLoading(true)
-                        setSiretError(null)
-                        try {
-                          const res = await fetch(`/api/siret?siret=${s}`)
-                          const d = await readResponseJson<{
-                            error?: string
-                            raisonSociale?: string
-                            adresse?: string
-                            codePostal?: string
-                            ville?: string
-                          }>(res)
-                          if (res.ok && d.raisonSociale) {
-                            update("raisonSociale", d.raisonSociale)
-                            update("adresse", d.adresse || "")
-                            update("codePostal", d.codePostal || "")
-                            update("ville", d.ville || "")
-                          } else {
-                            setSiretError(d.error || "Entreprise introuvable. Vérifiez le SIRET.")
-                          }
-                        } catch {
-                          setSiretError("Impossible de récupérer les données. Réessayez.")
-                        } finally {
-                          setSiretLoading(false)
-                        }
-                      }}
-                      disabled={(data.siret || "").replace(/\s/g, "").length !== 14 || siretLoading}
+                      onClick={() => sirene.retry()}
+                      disabled={(data.siret || "").replace(/\s/g, "").length !== 14 || sirene.loading}
                       className="bg-[#2563eb] text-white px-5 py-3.5 rounded-xl hover:bg-[#1d4ed8] disabled:bg-[#d4d4d4] font-semibold shrink-0 transition-all"
                     >
-                      {siretLoading ? "..." : "Remplir"}
+                      {sirene.loading ? "..." : "Remplir"}
                     </button>
                   </div>
                   <p className="text-xs text-[#171717] mt-1">
-                    Saisissez votre SIRET puis cliquez sur Remplir pour pré-remplir vos coordonnées.
+                    Les 14 chiffres remplissent automatiquement la raison sociale et l&apos;adresse.
                   </p>
-                  {siretError && (
-                    <p className="mt-2 text-sm text-red-600 font-medium">{siretError}</p>
+                  {sirene.error && (
+                    <p className="mt-2 text-sm text-red-600 font-medium">{sirene.error}</p>
                   )}
                   <AdresseAutocomplete
-                    show={!!siretError}
+                    show={!!sirene.error}
                     onPick={(a) => {
                       update("adresse", a.adresse)
                       update("codePostal", a.codePostal)
                       update("ville", a.ville)
-                      setSiretError(null)
+                      sirene.setError(null)
                     }}
                   />
                 </div>

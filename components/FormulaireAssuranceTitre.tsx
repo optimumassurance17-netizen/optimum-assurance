@@ -18,6 +18,7 @@ import {
 } from "@/lib/assurance-titre-types"
 import { DevoirConseil } from "@/components/DevoirConseil"
 import { inputFieldBg, inputTextDark } from "@/lib/form-input-styles"
+import { useClientSireneAutofill } from "@/lib/client-sirene"
 import { readResponseJson } from "@/lib/read-response-json"
 import {
   hasConversionTrackingContext,
@@ -63,6 +64,14 @@ export function FormulaireAssuranceTitre() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [trackingContext, setTrackingContext] = useState<ConversionTrackingContext | null>(null)
   const [storageReady, setStorageReady] = useState(false)
+  const sirene = useClientSireneAutofill(data.siret || "", (result, source) => {
+    if (!result.raisonSociale) return
+    setData((current) => ({
+      ...current,
+      raisonSociale:
+        source === "retry" ? result.raisonSociale : current.raisonSociale || result.raisonSociale,
+    }))
+  })
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -370,6 +379,12 @@ export function FormulaireAssuranceTitre() {
               className={`${inputClass} font-mono`}
               placeholder="12345678900012"
             />
+            <p className="mt-1 text-xs text-slate-600">
+              {sirene.loading
+                ? "Recherche de la société..."
+                : "Les 14 chiffres remplissent automatiquement la société. L'adresse du bien reste à saisir."}
+            </p>
+            {sirene.error ? <p className="mt-2 text-sm font-medium text-red-600">{sirene.error}</p> : null}
           </div>
         </div>
       </section>

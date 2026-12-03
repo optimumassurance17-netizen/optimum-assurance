@@ -44,6 +44,12 @@ export function ClientSpaceCreationPanel({
     status === "authenticated" && sessionEmail.length > 0 && sessionEmail === normalizedEmail.toLowerCase()
 
   useEffect(() => {
+    if (!sameSession) return
+    router.push(redirectTo)
+    router.refresh()
+  }, [redirectTo, router, sameSession])
+
+  useEffect(() => {
     if (status === "loading" || !normalizedEmail) return
     if (sameSession || status === "authenticated") return
     if (started.current) return
@@ -96,14 +102,7 @@ export function ClientSpaceCreationPanel({
       </p>
 
       {sameSession ? (
-        <div className="mt-5">
-          <Link
-            href={redirectTo}
-            className="inline-flex items-center rounded-xl bg-[#2563eb] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1d4ed8]"
-          >
-            Continuer dans mon espace
-          </Link>
-        </div>
+        <p className="mt-5 text-sm font-semibold text-slate-900">Ouverture de votre espace...</p>
       ) : status === "authenticated" ? (
         <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           Votre session est ouverte avec <strong>{session?.user?.email}</strong>. Pour rattacher cette demande,
