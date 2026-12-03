@@ -49,10 +49,13 @@ assert(route.includes('docType === "schedule"'), "la route échéancier est trai
 assert(route.includes("scheduleBytes"), "un échec de génération est repris avant de répondre")
 assert(route.includes('attachment; filename='), "l'échéancier est téléchargé, pas seulement affiché")
 assert(route.includes("application/pdf"), "la réponse échéancier est un PDF")
+assert(!route.includes("userId: null"), "une reprise d'échéancier garde la périodicité du client")
+assert(route.includes("premium <= 0"), "une prime absente ne fabrique pas un échéancier à zéro")
 
 const dossier = readFileSync(new URL("../app/api/documents/[id]/echeancier/route.ts", import.meta.url), "utf8")
 assert(dossier.includes("generateQuarterlyScheduleInsurancePdf"), "le dossier décennale génère l'échéancier")
 assert(dossier.includes('attachment; filename='), "l'échéancier du dossier se télécharge")
+assert(!dossier.includes('orderBy: { createdAt: "desc" }'), "la prime d'un autre contrat du client n'est pas reprise")
 
 const list = readFileSync(new URL("../app/api/documents/list/route.ts", import.meta.url), "utf8")
 assert(list.includes("/echeancier"), "la liste client propose l'échéancier du contrat décennale")
@@ -60,6 +63,17 @@ assert(list.includes("isDecennaleContractData"), "l'échéancier du dossier ne s
 const gestion = readFileSync(new URL("../app/gestion/clients/[id]/page.tsx", import.meta.url), "utf8")
 assert(gestion.includes("DownloadPdfLink"), "la gestion télécharge le PDF au lieu d'ouvrir une page JSON")
 assert(list.includes("insuranceContractScheduleDownloadable"), "la liste reprend les contrats décennale acceptés")
+
+const download = readFileSync(new URL("../components/gestion/DownloadPdfLink.tsx", import.meta.url), "utf8")
+assert(download.includes("setTimeout"), "le fichier reste disponible le temps du téléchargement")
+assert(download.includes('signature !== "%PDF-"'), "un corps JSON n'est pas enregistré comme PDF")
+
+const clientPage = readFileSync(new URL("../app/espace-client/page.tsx", import.meta.url), "utf8")
+assert(clientPage.includes("isScheduleDownloadHref"), "l'espace client télécharge l'échéancier sans ouvrir de page JSON")
+const clientDocument = readFileSync(new URL("../app/espace-client/documents/[id]/page.tsx", import.meta.url), "utf8")
+assert(clientDocument.includes("isDecennaleContractData"), "le bouton n'apparaît pas sur un contrat dommage ouvrage")
+const contractLinks = readFileSync(new URL("../components/insurance/InsuranceContractPdfLinks.tsx", import.meta.url), "utf8")
+assert(contractLinks.includes("DownloadPdfLink"), "le lien du contrat télécharge le PDF")
 
 console.log("Échéancier décennale : OK")
 }

@@ -27,6 +27,7 @@ import { clientDocumentDeleteLabels, isClientDeletableQuoteDocument } from "@/li
 import { frenchStatusLabel } from "@/lib/status-labels"
 import { AjoutActiviteClient } from "@/components/espace-client/AjoutActiviteClient"
 import { MandatPrelevementForm } from "@/components/espace-client/MandatPrelevementForm"
+import { DownloadPdfLink } from "@/components/gestion/DownloadPdfLink"
 
 interface DocumentItem {
   id: string
@@ -145,6 +146,10 @@ const typeIcons: Record<string, string> = {
   facture: "🧾",
   echeancier: "📆",
   fic: "🧾",
+}
+
+function isScheduleDownloadHref(href: string): boolean {
+  return href.includes("/echeancier") || href.endsWith("/pdf/schedule")
 }
 
 function getDocumentStatusBadge(doc: DocumentItem): { label: string; className: string } | null {
@@ -1595,21 +1600,13 @@ export default function EspaceClientPage() {
               {documents.map((doc) => {
                 const href = doc.href || `/espace-client/documents/${doc.id}`
                 const externalPdf = Boolean(doc.href)
+                const scheduleDownload = isScheduleDownloadHref(href)
                 const badge = getDocumentStatusBadge(doc)
                 const canDeleteQuote = isClientDeletableQuoteDocument(doc)
                 const deleteLabels = clientDocumentDeleteLabels(doc.type, doc.numero)
-                return (
-                <div
-                  key={doc.id}
-                  className="flex flex-col gap-3 rounded-xl border border-[#d4d4d4] bg-[#e4e4e4] p-4 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  {externalPdf ? (
-                  <a
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl transition-all hover:text-[#2563eb]"
-                  >
+                const rowClassName = "flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl text-left transition-all hover:text-[#2563eb]"
+                const rowBody = (
+                  <>
                     <div className="flex items-center gap-3">
                       <span className="text-2xl">{typeIcons[doc.type] || "📄"}</span>
                       <div>
@@ -1628,30 +1625,37 @@ export default function EspaceClientPage() {
                       </div>
                     </div>
                     <span className="text-[#2563eb] font-medium">{externalPdf ? "Télécharger" : "Voir →"}</span>
+                  </>
+                )
+                return (
+                <div
+                  key={doc.id}
+                  className="flex flex-col gap-3 rounded-xl border border-[#d4d4d4] bg-[#e4e4e4] p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  {scheduleDownload ? (
+                    <DownloadPdfLink
+                      href={href}
+                      className={rowClassName}
+                      onStart={() => setExportError(null)}
+                      onError={setExportError}
+                    >
+                      {rowBody}
+                    </DownloadPdfLink>
+                  ) : externalPdf ? (
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={rowClassName}
+                  >
+                    {rowBody}
                   </a>
                   ) : (
                   <Link
                     href={href}
-                    className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl transition-all hover:text-[#2563eb]"
+                    className={rowClassName}
                   >
-                    <div className="flex items-center gap-3">
-                      <span className="text-2xl">{typeIcons[doc.type] || "📄"}</span>
-                      <div>
-                        <p className="font-medium text-black">{typeLabels[doc.type] || doc.type}</p>
-                        <div className="mt-1 flex flex-wrap items-center gap-2">
-                          <p className="text-sm text-[#171717]">{doc.numero}</p>
-                          {badge ? (
-                            <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${badge.className}`}>
-                              {badge.label}
-                            </span>
-                          ) : null}
-                        </div>
-                        {doc.generated ? (
-                          <p className="text-xs text-[#2563eb]">Document généré automatiquement</p>
-                        ) : null}
-                      </div>
-                    </div>
-                    <span className="text-[#2563eb] font-medium">Voir →</span>
+                    {rowBody}
                   </Link>
                   )}
                   {canDeleteQuote ? (

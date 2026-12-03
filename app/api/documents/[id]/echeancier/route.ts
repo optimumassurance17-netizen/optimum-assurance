@@ -42,18 +42,14 @@ export async function GET(
     let prime = readSchedulePrime(data)
     if (!prime && document.numero) {
       const byNumber = await prisma.insuranceContract.findFirst({
-        where: { contractNumber: document.numero, premium: { gt: 0 } },
+        where: {
+          contractNumber: document.numero,
+          premium: { gt: 0 },
+          ...(document.userId ? { userId: document.userId } : {}),
+        },
         select: { premium: true },
       })
       if (byNumber) prime = byNumber.premium
-    }
-    if (!prime && document.userId) {
-      const byUser = await prisma.insuranceContract.findFirst({
-        where: { userId: document.userId, productType: "decennale", premium: { gt: 0 } },
-        orderBy: { createdAt: "desc" },
-        select: { premium: true },
-      })
-      if (byUser) prime = byUser.premium
     }
     if (!prime) {
       return NextResponse.json({ error: "Prime annuelle introuvable sur le contrat." }, { status: 409 })

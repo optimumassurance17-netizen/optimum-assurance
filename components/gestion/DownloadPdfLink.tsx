@@ -5,22 +5,26 @@ import { useState, type ReactNode } from "react"
 type Props = {
   href: string
   className?: string
+  /** `button` garde le cadre du bouton. Sinon le lien reste sans cadre, pour une ligne de tableau. */
+  appearance?: "plain" | "button"
   children: ReactNode
+  onStart?: () => void
   onError?: (message: string) => void
 }
 
 /** Enregistre le PDF. Une erreur JSON du serveur s'affiche dans la page, pas dans un nouvel onglet. */
-export function DownloadPdfLink({ href, className, children, onError }: Props) {
+export function DownloadPdfLink({ href, className, appearance = "plain", children, onStart, onError }: Props) {
   const [busy, setBusy] = useState(false)
 
   return (
     <button
       type="button"
       disabled={busy}
-      className={`cursor-pointer border-0 bg-transparent p-0 text-left disabled:opacity-60 ${className ?? ""}`}
+      className={`cursor-pointer text-left disabled:opacity-60 ${appearance === "button" ? "" : "border-0 bg-transparent p-0"} ${className ?? ""}`}
       onClick={() => {
         void (async () => {
           setBusy(true)
+          onStart?.()
           try {
             const response = await fetch(href, { credentials: "same-origin" })
             const contentType = response.headers.get("content-type") || ""
@@ -50,7 +54,8 @@ export function DownloadPdfLink({ href, className, children, onError }: Props) {
             document.body.appendChild(link)
             link.click()
             link.remove()
-            URL.revokeObjectURL(url)
+            // Révoquer tout de suite annule le téléchargement sur Firefox et Safari.
+            window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
           } catch {
             onError?.("Impossible de télécharger l'échéancier.")
           } finally {

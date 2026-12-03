@@ -36,11 +36,11 @@ async function scheduleBytes(contract: InsuranceContract): Promise<Uint8Array> {
     const anchor = ready.validFrom ?? ready.paidAt ?? ready.createdAt ?? new Date()
     const safeAnchor = anchor instanceof Date && !Number.isNaN(anchor.getTime()) ? anchor : new Date()
     const premium = Number(ready.premium)
+    if (!Number.isFinite(premium) || premium <= 0) throw error
     return generateQuarterlyScheduleInsurancePdf({
       ...ready,
       productType: ready.productType === "rc_fabriquant" ? "rc_fabriquant" : "decennale",
-      userId: null,
-      premium: Number.isFinite(premium) && premium > 0 ? premium : 0,
+      premium,
       clientName: ready.clientName || "Assuré",
       address: ready.address || "Adresse non renseignée",
       contractNumber: ready.contractNumber || "contrat",

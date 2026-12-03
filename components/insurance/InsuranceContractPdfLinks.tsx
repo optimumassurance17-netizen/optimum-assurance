@@ -1,6 +1,8 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
+import { DownloadPdfLink } from "@/components/gestion/DownloadPdfLink"
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import {
   insuranceProductHasBundledQuotePolicy,
@@ -29,6 +31,7 @@ export function InsuranceContractPdfLinks({
   productType,
   className,
 }: Props) {
+  const [scheduleError, setScheduleError] = useState<string | null>(null)
   const base = `/api/contracts/${contractId}/pdf`
   const isActive = status === CONTRACT_STATUS.active
   const certificateAvailable = isActive
@@ -58,9 +61,18 @@ export function InsuranceContractPdfLinks({
         </>
       )}
       {showQuarterlySchedule ? (
-        <a href={`${base}/schedule`} className={linkClass}>
+        <DownloadPdfLink
+          href={`${base}/schedule`}
+          className={linkClass}
+          onError={setScheduleError}
+        >
           Télécharger l&apos;échéancier
-        </a>
+        </DownloadPdfLink>
+      ) : null}
+      {scheduleError ? (
+        <p role="alert" className="w-full text-sm text-red-700">
+          {scheduleError}
+        </p>
       ) : null}
       {certificateAvailable ? (
         <>

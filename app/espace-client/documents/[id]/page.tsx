@@ -16,6 +16,8 @@ import { isQuoteExpired, QUOTE_EXPIRED_ERROR } from "@/lib/quote-validity"
 import { SupprimerDevisButton } from "@/components/espace-client/SupprimerDevisButton"
 import { ReprisePasseExplication } from "@/components/espace-client/ReprisePasseExplication"
 import { documentShowsReprisePasse, reprisePasseDateLabel } from "@/lib/decennale-reprise-passe"
+import { isDecennaleContractData } from "@/lib/decennale-contract-data"
+import { DownloadPdfLink } from "@/components/gestion/DownloadPdfLink"
 
 const DevisTemplate = dynamic(() => import("@/components/documents/DevisTemplate").then((m) => m.DevisTemplate), { ssr: false })
 const DevisDoTemplate = dynamic(() => import("@/components/documents/DevisDoTemplate").then((m) => m.DevisDoTemplate), { ssr: false })
@@ -447,13 +449,17 @@ export default function DocumentPage() {
                 }}
               />
             ) : null}
-            {document.type === "contrat" ? (
-              <a
+            {document.type === "contrat" &&
+            document.status !== "resilie" &&
+            isDecennaleContractData(JSON.stringify(document.data)) ? (
+              <DownloadPdfLink
                 href={`/api/documents/${document.id}/echeancier`}
-                className="bg-white text-[#2563eb] border border-[#2563eb] px-6 py-2 rounded-xl hover:bg-[#eff6ff] font-medium inline-flex items-center"
+                appearance="button"
+                className="bg-white text-[#2563eb] border border-[#2563eb] px-6 py-2 rounded-xl font-medium hover:bg-[#eff6ff]"
+                onError={(message) => setToast({ message, type: "error" })}
               >
                 Télécharger l&apos;échéancier
-              </a>
+              </DownloadPdfLink>
             ) : null}
             {document.type === "attestation" || document.type === "attestation_nominative" ? (
               <a
