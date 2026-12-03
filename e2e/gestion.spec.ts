@@ -1232,7 +1232,10 @@ test.describe("Gestion CRM — devis émis", () => {
     await expect(undatedRow.getByText("Expiré", { exact: true })).toHaveCount(0)
     await expect(expiredRow.getByRole("link", { name: "Voir" })).toHaveAttribute("href", "/gestion/documents/devis_expire")
     await expect(expiredRow.getByRole("link", { name: "Client" })).toHaveAttribute("href", "/gestion/clients/client_expire")
-    await expect(section.locator("tbody tr td.font-mono").first()).toHaveText("DEV-EXPIRE")
+    const quoteNumbers = section.locator("tbody tr td.font-mono")
+    await expect(quoteNumbers.nth(0)).toHaveText("DO-SANS-DATE")
+    await expect(quoteNumbers.nth(1)).toHaveText("DEV-EXPIRE")
+    await expect(quoteNumbers.nth(2)).toHaveText("DEV-RECENT")
 
     const contractRow = page.locator("#contrats tr", { hasText: "CTR-ANCIEN" })
     await expect(contractRow.getByText("Valide", { exact: true })).toBeVisible()
@@ -1473,7 +1476,7 @@ test.describe("Gestion CRM — factures en retard", () => {
 })
 
 test.describe("Gestion CRM — nouvelles demandes", () => {
-  test("Les demandes de devis à traiter sont regroupées, la plus récente en premier", async ({ page }) => {
+  test("Les demandes de devis à traiter sont regroupées dans l'ordre de souscription", async ({ page }) => {
     await mockGestionAuth(page)
     await page.route("**/api/gestion/dashboard", async (route) => {
       await route.fulfill({
@@ -1567,19 +1570,19 @@ test.describe("Gestion CRM — nouvelles demandes", () => {
     await expect(section.getByText("3 demandes de devis sont à traiter.")).toBeVisible()
     const rows = section.locator("tbody tr")
     await expect(rows).toHaveCount(3)
-    await expect(rows.nth(0)).toContainText("Décennale")
-    await expect(rows.nth(0)).toContainText("Atelier Recent")
-    await expect(rows.nth(0).getByRole("link", { name: "Client" })).toHaveAttribute("href", "/gestion/clients/client_recent")
-    await expect(rows.nth(0).getByRole("link", { name: "Voir" })).toHaveAttribute("href", "#lead-decennale-lead_recent")
+    await expect(rows.nth(0)).toContainText("Dommage ouvrage")
+    await expect(rows.nth(0)).toContainText("Chantier DO")
+    await expect(rows.nth(0).getByRole("link", { name: "Voir" })).toHaveAttribute("href", "#demande-do-do_lead_01")
     await expect(rows.nth(1)).toContainText("RC fabriquant")
     await expect(rows.nth(1)).toContainText("Atelier RC")
-    await expect(rows.nth(2)).toContainText("Dommage ouvrage")
-    await expect(rows.nth(2)).toContainText("Chantier DO")
-    await expect(rows.nth(2).getByRole("link", { name: "Voir" })).toHaveAttribute("href", "#demande-do-do_lead_01")
+    await expect(rows.nth(2)).toContainText("Décennale")
+    await expect(rows.nth(2)).toContainText("Atelier Recent")
+    await expect(rows.nth(2).getByRole("link", { name: "Client" })).toHaveAttribute("href", "/gestion/clients/client_recent")
+    await expect(rows.nth(2).getByRole("link", { name: "Voir" })).toHaveAttribute("href", "#lead-decennale-lead_recent")
     await expect(section.getByText("Atelier Expire")).toHaveCount(0)
     await expect(section.getByText("Atelier Refusé")).toHaveCount(0)
 
-    await rows.nth(2).getByRole("link", { name: "Voir" }).click()
+    await rows.nth(0).getByRole("link", { name: "Voir" }).click()
     await expect(page.locator("#demande-do-do_lead_01")).toBeVisible()
 
     await page.getByPlaceholder(/Rechercher/).fill("Atelier RC")
