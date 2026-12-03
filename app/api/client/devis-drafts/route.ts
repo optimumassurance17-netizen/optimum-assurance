@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 
 type DraftDataPayload = {
   raisonSociale?: unknown
@@ -90,7 +91,7 @@ export async function GET() {
       }
     })
 
-    return NextResponse.json({ drafts: response })
+    return NextResponse.json({ drafts: sortBySubscriptionOrder(response) })
   } catch (error) {
     console.error("Erreur liste devis drafts client:", error)
     return NextResponse.json(

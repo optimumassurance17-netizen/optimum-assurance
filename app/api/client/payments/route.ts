@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { collapseSettledCardLinkPayments, contractLifecyclePresentation, describeClientPayment } from "@/lib/client-echeances"
+import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 import { prisma } from "@/lib/prisma"
 
 export async function GET() {
@@ -85,9 +86,8 @@ export async function GET() {
           virementReference: described.virementReference,
         }
       }),
-    ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-
-    return NextResponse.json(merged)
+    ]
+    return NextResponse.json(sortBySubscriptionOrder(merged))
   } catch (error) {
     console.error("Erreur liste paiements:", error)
     return NextResponse.json(

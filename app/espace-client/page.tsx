@@ -1233,6 +1233,7 @@ export default function EspaceClientPage() {
                   }
                   const createdAt = new Date().toISOString()
                   setDocuments((prev) => [
+                    ...prev,
                     {
                       id: json.id!,
                       type: "attestation_nominative",
@@ -1240,7 +1241,6 @@ export default function EspaceClientPage() {
                       status: "valide",
                       createdAt,
                     },
-                    ...prev,
                   ])
                   setSummary((prev) =>
                     prev

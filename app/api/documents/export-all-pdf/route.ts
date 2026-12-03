@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma"
 import { DocumentsCombinedPDF } from "@/components/pdf/DocumentsCombinedPDF"
 import { stripSignatureBinaries } from "@/lib/esign/local-signature-fallback"
 import { qrCodePngDataUri } from "@/lib/qr-pdf"
+import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 
 type AssuranceFilter = "decennale" | "do" | "rc_fabriquant" | "assurance_titre"
 
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
     })
 
     const allowedTypes = DOC_TYPES_BY_ASSURANCE[assurance]
-    const filteredDocuments = documents.filter((doc) => allowedTypes.has(doc.type))
+    const filteredDocuments = sortBySubscriptionOrder(documents.filter((doc) => allowedTypes.has(doc.type)))
 
     if (filteredDocuments.length === 0) {
       const message =

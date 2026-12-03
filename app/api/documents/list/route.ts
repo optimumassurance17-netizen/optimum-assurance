@@ -7,6 +7,7 @@ import { insuranceContractScheduleDownloadable } from "@/lib/insurance-product"
 import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
 import { prisma } from "@/lib/prisma"
 import { LOCAL_SIGNED_DOCUMENT_TYPE } from "@/lib/esign/local-signature-fallback"
+import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 
 export async function GET() {
   try {
@@ -95,9 +96,7 @@ export async function GET() {
       ]
     })
 
-    const merged = [...dossierDocuments, ...generatedDocuments].sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    )
+    const merged = sortBySubscriptionOrder([...dossierDocuments, ...generatedDocuments])
 
     return NextResponse.json(merged)
   } catch (error) {

@@ -93,7 +93,7 @@ function createdTime(value: string): number {
   return Number.isFinite(time) ? time : 0
 }
 
-/** Demandes de devis encore à traiter, la plus récente en premier. */
+/** Demandes de devis encore à traiter, dans l'ordre de souscription. */
 export function selectNewDevisInbox(
   input: {
     users?: InboxUser[]
@@ -195,6 +195,6 @@ export function selectNewDevisInbox(
     })
   }
 
-  rows.sort((left, right) => createdTime(right.createdAt) - createdTime(left.createdAt))
+  rows.sort((left, right) => createdTime(left.createdAt) - createdTime(right.createdAt))
   return rows
 }

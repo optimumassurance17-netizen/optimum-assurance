@@ -110,6 +110,9 @@ jobs:
       - name: Vérification de l'échéancier décennale
         run: npm run test:echeancier-decennale
 
+      - name: Vérification de l'ordre de souscription
+        run: npm run test:ordre-souscription
+
       - name: Vérification robot publicitaire
         run: npm run test:ads-robot
 

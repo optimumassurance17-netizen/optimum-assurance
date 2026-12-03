@@ -52,6 +52,7 @@
     "test:paiement-mensuel": "tsx scripts/verify-paiement-mensuel.ts",
     "test:prelevement-sepa": "tsx scripts/verify-prelevement-sepa.ts",
     "test:echeancier-decennale": "tsx scripts/verify-echeancier-decennale.ts",
+    "test:ordre-souscription": "tsx scripts/verify-ordre-souscription.ts",
     "test:ads-robot": "tsx scripts/verify-ads-robot.ts",
     "test:factures": "tsx scripts/verify-facture-montants.ts",
     "test:signature-do": "tsx scripts/verify-signature-do.ts",

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 import { quoteStillValidSince } from "@/lib/quote-validity"
 import {
   DO_QUOTE_AFTER_SIGN_PATH,
@@ -72,7 +73,7 @@ export async function GET() {
       }
     })
 
-    return NextResponse.json({ items })
+    return NextResponse.json({ items: sortBySubscriptionOrder(items) })
   } catch (error) {
     console.error("Erreur liste signatures en attente client:", error)
     return NextResponse.json(

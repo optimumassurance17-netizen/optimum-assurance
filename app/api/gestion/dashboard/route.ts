@@ -20,6 +20,7 @@ import {
   sortRequestsByArrival,
 } from "@/lib/devis-do-lead"
 import { isDisplayedQuoteExpired } from "@/lib/quote-validity"
+import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 import { indicesParcoursDecennale } from "@/lib/parcours-decennale-lookup"
 import {
   emailParcours,
@@ -1224,11 +1225,13 @@ export async function GET() {
 
     return NextResponse.json({
       users: usersWithDoFlags,
-      documents: documents.map((doc) => ({
-        ...doc,
-        data: stripSignatureBinariesFromJsonString(doc.data),
-      })),
-      payments: collapseSettledCardLinkPayments(payments),
+      documents: sortBySubscriptionOrder(
+        documents.map((doc) => ({
+          ...doc,
+          data: stripSignatureBinariesFromJsonString(doc.data),
+        }))
+      ),
+      payments: sortBySubscriptionOrder(collapseSettledCardLinkPayments(payments)),
       avenantFees,
       devisDoLeads: sortRequestsByArrival(
         devisDoLeads.map((lead) => ({
@@ -1254,15 +1257,17 @@ export async function GET() {
       })),
       doStats,
       devisLeads: sortRequestsByArrival(devisLeadsWithSla),
-      devisDrafts,
-      pendingSignatures,
+      devisDrafts: sortBySubscriptionOrder(devisDrafts),
+      pendingSignatures: sortBySubscriptionOrder(pendingSignatures),
       sepaSubscriptions: sepaSubscriptionsRows,
       echeancesASuivre,
       insuranceContractsCount,
-      insuranceContracts: insuranceContractsList.map(({ storedDocuments, ...contract }) => ({
-        ...contract,
-        hasCertificate: storedDocuments.length > 0,
-      })),
+      insuranceContracts: sortBySubscriptionOrder(
+        insuranceContractsList.map(({ storedDocuments, ...contract }) => ({
+          ...contract,
+          hasCertificate: storedDocuments.length > 0,
+        }))
+      ),
       dashboardActions: dashboardActionsLimited,
       dashboardActionsSummary,
       conversionFunnel,

@@ -26,6 +26,7 @@ import { describeClientActivity } from "@/lib/admin-activity-label"
 import { DDA_AUDIT_ACTIONS } from "@/lib/dda-labels"
 import { DOCUMENT_REQUEST_ACTION, readStoredDocumentRequest } from "@/lib/document-request"
 import { sortRequestsByArrival } from "@/lib/devis-do-lead"
+import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 import { describeClientSignature } from "@/lib/signature-reminder"
 import {
   DOCUMENT_DEVIS_EDITION_ACTION,
@@ -147,12 +148,12 @@ export async function GET(
       prisma.document.findMany({
         where: { userId: id, type: { not: LOCAL_SIGNED_DOCUMENT_TYPE } },
         select: { id: true, type: true, numero: true, status: true, createdAt: true, data: true },
-        orderBy: { createdAt: "desc" },
+        orderBy: { createdAt: "asc" },
       }),
       prisma.payment.findMany({
         where: { userId: id },
         select: { id: true, amount: true, status: true, paidAt: true, createdAt: true, metadata: true, molliePaymentId: true },
-        orderBy: { createdAt: "desc" },
+        orderBy: { createdAt: "asc" },
       }),
       prisma.avenantFee.findMany({
         where: { userId: id },
@@ -198,7 +199,7 @@ export async function GET(
                 select: { id: true },
               },
             },
-            orderBy: { createdAt: "desc" },
+            orderBy: { createdAt: "asc" },
           }),
         []
       ),
@@ -323,7 +324,7 @@ export async function GET(
         if (document.type !== "contrat" || !isDecennaleContractData(document.data)) return false
         return extractStructuredActivities(parseJsonObject(document.data)).length > 0
       })
-    const paymentsForClient = collapseSettledCardLinkPayments(payments).map((payment) => {
+    const paymentsForClient = sortBySubscriptionOrder(collapseSettledCardLinkPayments(payments)).map((payment) => {
       const methodLabel = paymentMethodLabel(payment.metadata, payment.molliePaymentId)
       return {
         id: payment.id,
@@ -354,7 +355,7 @@ export async function GET(
             []
           )
     const editionDecisions = collectDocumentDevisEditionDecisions(editionLogs)
-    const documentsForClient = documents.map((document) => {
+    const documentsForClient = sortBySubscriptionOrder(documents.map((document) => {
       const edition = isPerDocumentDevisEditionType(document.type)
         ? describeDocumentDevisEdition({
             documentDecision: editionDecisions.get(document.id) ?? null,
@@ -374,7 +375,7 @@ export async function GET(
           document.status !== "resilie" &&
           isDecennaleContractData(document.data),
       }
-    })
+    }))
     const doLead = await withSchemaDriftFallback(
       () =>
         prisma.devisDommageOuvrageLead.findFirst({

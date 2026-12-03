@@ -5,6 +5,7 @@ import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-re
 import { prisma } from "@/lib/prisma"
 import type { InsuranceContractListItem } from "@/lib/insurance-contract-types"
 import { doQuotePaymentAllowed } from "@/lib/do-quote-signature-rules"
+import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 
 /**
  * Contrats plateforme (Prisma) liés à l'utilisateur connecté.
@@ -49,7 +50,7 @@ export async function GET() {
       quoteSigned: doQuotePaymentAllowed(c.productType, c.signedQuoteStorageKey),
     }))
 
-    return NextResponse.json({ contracts })
+    return NextResponse.json({ contracts: sortBySubscriptionOrder(contracts) })
   } catch (e) {
     console.error("insurance-contracts:", e)
     return NextResponse.json({ error: "Erreur" }, { status: 500 })

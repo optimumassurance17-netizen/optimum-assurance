@@ -140,6 +140,7 @@ import {
 import { describeClientPayment, echeanceFicheHref, pendingCardEcheanceId } from "@/lib/client-echeances"
 import { isDisplayedQuoteExpired } from "@/lib/quote-validity"
 import { selectNewDevisInbox } from "@/lib/new-devis-inbox"
+import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 
 function getRcFabLeadDraft(
   d: { id: string; statut?: string; notesInternes?: string | null },
@@ -1540,16 +1541,9 @@ export default function GestionPage() {
   }, [avenantContractChoices, avenantContractsLoading, avenantForm.contractNumero])
   const issuedQuotes = useMemo(() => {
     if (!data) return []
-    return data.documents
-      .filter((d) => d.type === "devis" || d.type === "devis_do")
-      .sort((a, b) => {
-        const aExpired = isDisplayedQuoteExpired(a.createdAt)
-        const bExpired = isDisplayedQuoteExpired(b.createdAt)
-        if (aExpired !== bExpired) return aExpired ? -1 : 1
-        const aTime = new Date(a.createdAt).getTime()
-        const bTime = new Date(b.createdAt).getTime()
-        return (Number.isNaN(bTime) ? 0 : bTime) - (Number.isNaN(aTime) ? 0 : aTime)
-      })
+    return sortBySubscriptionOrder(
+      data.documents.filter((d) => d.type === "devis" || d.type === "devis_do")
+    )
   }, [data])
   const filteredUsers = useMemo(() => (data ? filterUsersBySearch(data.users, searchQuery) : []), [data, searchQuery])
   const filteredPayments = useMemo(() => (data ? filterBySearch(data.payments, searchQuery) : []), [data, searchQuery])
