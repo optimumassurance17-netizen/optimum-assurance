@@ -15,6 +15,7 @@ import { prisma } from "@/lib/prisma"
 import { loadClientEcheances } from "@/lib/client-echeance-service"
 import { decennaleInstallmentReminder, nextSepaInstallmentNumber } from "@/lib/client-echeances"
 import { readPendingChargeLock } from "@/lib/gestion-card-link"
+import { settleCollectedSepaDebit } from "@/lib/mollie-paid-reconciliation"
 import { getMolliePublicBaseUrl } from "@/lib/mollie-public-base-url"
 import { enrollDecennaleContractsWithStoredIban } from "@/lib/sepa-enroll"
 
@@ -90,7 +91,13 @@ export async function GET(request: NextRequest) {
         const lock = await readPendingChargeLock(mollie, sub.sepaPendingPaymentId)
         if (lock === "skip") continue
         if (lock === "mark-paid") {
-          await onSepaTrimestrePaid(sub.id)
+          const settled = await settleCollectedSepaDebit(mollie, {
+            userId: sub.userId,
+            paymentId: sub.sepaPendingPaymentId,
+            email: sub.user.email,
+            raisonSociale: sub.user.raisonSociale || "",
+          })
+          if (settled === "unreadable") await onSepaTrimestrePaid(sub.id)
           continue
         }
         await prisma.sepaSubscription.update({

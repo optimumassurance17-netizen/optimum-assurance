@@ -9,8 +9,8 @@ import { prisma } from "@/lib/prisma"
 import { getNextNumero } from "@/lib/documents"
 import { sendEmail, EMAIL_TEMPLATES } from "@/lib/email"
 import {
+  claimCollectedSepaDebit,
   onSepaTrimestreFailed,
-  onSepaTrimestrePaid,
   setupSepaSubscriptionAfterT1Card,
 } from "@/lib/mollie-sepa"
 import { processInsuranceContractPaymentSuccess } from "@/lib/insurance-contract-service"
@@ -431,8 +431,9 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      let sepaJustRecorded = false
       if (metadata.type === "sepa_trimestre" && metadata.sepaSubscriptionId && !alreadyProcessed) {
-        await onSepaTrimestrePaid(metadata.sepaSubscriptionId)
+        sepaJustRecorded = await claimCollectedSepaDebit(metadata.sepaSubscriptionId, paymentId)
       }
 
       if (metadata.type === "echeance_carte" && !alreadyProcessed) {
@@ -473,7 +474,7 @@ export async function POST(request: NextRequest) {
 
         if (
           !alreadyProcessed &&
-          (metadata.type === "echeance_carte" || metadata.type === "sepa_trimestre")
+          (metadata.type === "echeance_carte" || (metadata.type === "sepa_trimestre" && sepaJustRecorded))
         ) {
           await sendEcheancePaidReceipt({
             email: user.email,

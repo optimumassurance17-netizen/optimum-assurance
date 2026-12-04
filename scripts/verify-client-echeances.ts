@@ -590,12 +590,16 @@ assert(openThird.send && openThird.label === "Échéance 3", "l'échéance suiva
 
 const reminderRoute = readFileSync(new URL("../app/api/cron/relance-echeance-10-jours/route.ts", import.meta.url), "utf8")
 const sepaCron = readFileSync(new URL("../app/api/cron/sepa-trimestriel/route.ts", import.meta.url), "utf8")
+const webhook = readFileSync(new URL("../app/api/mollie/webhook/route.ts", import.meta.url), "utf8")
 const impayeRoute = readFileSync(new URL("../app/api/gestion/documents/[id]/resend-impaye-email/route.ts", import.meta.url), "utf8")
 const contractReminder = readFileSync(new URL("../app/api/cron/rappel-paiements-contrats/route.ts", import.meta.url), "utf8")
 assert(reminderRoute.includes("decennaleInstallmentReminder"), "la relance à 10 jours vérifie le paiement")
 assert(reminderRoute.includes("skippedAlreadyPaid"), "une échéance payée est comptée à part")
 assert(sepaCron.includes("decennaleInstallmentReminder"), "le prélèvement SEPA vérifie le paiement")
+assert(sepaCron.includes("settleCollectedSepaDebit"), "un prélèvement déjà encaissé est enregistré sans être relancé")
 assert(sepaCron.includes("onSepaTrimestrePaid"), "une échéance déjà payée avance le calendrier au lieu d'être redébitée")
+assert(reconciliation.includes("settleCollectedSepaDebit"), "la fiche solde un prélèvement déjà passé à la banque")
+assert(webhook.includes("claimCollectedSepaDebit"), "le webhook et la relecture ne comptent pas deux fois le même prélèvement")
 assert(impayeRoute.includes("echeance?.paid"), "la relance impayé ne part pas si l'attestation est réglée")
 assert(contractReminder.includes("contract.paidAt"), "le rappel contrat ignore un dossier déjà payé")
 
