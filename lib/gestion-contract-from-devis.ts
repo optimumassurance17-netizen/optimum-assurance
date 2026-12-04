@@ -1,4 +1,5 @@
 import { PLAFOND_DECENNALE_MINIMUM_EUR } from "@/lib/garanties-data"
+import { periodeDecennale } from "@/lib/decennale-validite"
 import { FRANCHISE_DECENNALE_EUR } from "@/lib/tarification"
 
 /**
@@ -17,10 +18,7 @@ export function buildContractDataFromDevisForSignature(
   contractNumero: string,
   sourceDevis: { id: string; numero: string }
 ): Record<string, unknown> {
-  const now = new Date()
-  const dateEffet = now.toLocaleDateString("fr-FR")
-  const dateEffetIso = now.toISOString().split("T")[0]
-  const dateEcheance = new Date(now.getFullYear(), 11, 31).toLocaleDateString("fr-FR")
+  const { dateEffet, dateEffetIso, dateEcheance } = periodeDecennale()
 
   let activites: string[] = []
   let activitesNormalisees: string[] = []

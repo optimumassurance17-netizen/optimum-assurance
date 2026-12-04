@@ -43,6 +43,8 @@ import {
   getInsuranceProductLabel,
   insuranceProductHasSchedule,
 } from "@/lib/insurance-product"
+import { afficherValiditeDecennale } from "@/lib/decennale-validite"
+import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
 
 /** Contrat actif : PDF devis+CP en version « contrat » + mentions légales complémentaires. */
 function platformQuotePolicyBundleMode(c: InsuranceContract): "proposition" | "contrat" {
@@ -57,6 +59,13 @@ function contractToInsuranceData(c: InsuranceContract): InsuranceData {
   const exclusions = parseExclusionsJson(c.exclusionsJson)
   const vf = c.validFrom ?? c.paidAt ?? c.createdAt
   const vu = c.validUntil ?? c.createdAt
+  const decennale =
+    c.productType === "decennale"
+      ? afficherValiditeDecennale({
+          dateEffet: isoToFrenchDate(calendarDateInParis(vf)),
+          dateEcheance: c.validUntil ? isoToFrenchDate(calendarDateInParis(c.validUntil)) : "",
+        })
+      : null
   const optimizedExclusions = extractOptimizedExclusionLines({
     activityExclusions: exclusions,
   })
@@ -80,8 +89,8 @@ function contractToInsuranceData(c: InsuranceContract): InsuranceData {
     projectAddress: c.projectAddress ?? undefined,
     constructionNature: c.constructionNature ?? undefined,
     constructionCost: parseDoConstructionCost(activities) ?? undefined,
-    startDate: vf.toLocaleDateString("fr-FR"),
-    endDate: vu.toLocaleDateString("fr-FR"),
+    startDate: decennale?.dateEffet ?? vf.toLocaleDateString("fr-FR"),
+    endDate: decennale?.dateEcheance ?? vu.toLocaleDateString("fr-FR"),
     premium: c.premium,
     contractNumber: c.contractNumber,
     createdAt: c.createdAt.toISOString(),

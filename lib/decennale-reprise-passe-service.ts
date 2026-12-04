@@ -17,6 +17,7 @@ import {
   validateReprisePasseDate,
 } from "@/lib/decennale-reprise-passe"
 import { SITE_URL } from "@/lib/site-url"
+import { afficherValiditeDecennale } from "@/lib/decennale-validite"
 
 type CreatedDocument = {
   id: string
@@ -228,6 +229,12 @@ export async function authorizeDecennaleReprisePasse(input: {
       : todayIso > dateReprise
         ? todayIso
         : dateReprise
+  const validite = afficherValiditeDecennale({
+    dateEffet: dateRepriseLabel,
+    dateEcheance,
+    reprisePasse: true,
+    dateReprisePasse: dateReprise,
+  })
   const attestationPayload = {
     ...identity,
     activites,
@@ -239,8 +246,8 @@ export async function authorizeDecennaleReprisePasse(input: {
     chiffreAffaires: asPositiveNumber(contractData.chiffreAffaires) ?? undefined,
     franchise: montants.franchise,
     plafond: montants.plafond ?? undefined,
-    dateEffet: dateRepriseLabel,
-    dateEcheance,
+    dateEffet: validite.dateEffet,
+    dateEcheance: validite.dateEcheance,
     reprisePasse: true,
     dateReprisePasse: dateReprise,
     sourceContractNumero: contractDocument?.numero || platformContract?.contractNumber || null,

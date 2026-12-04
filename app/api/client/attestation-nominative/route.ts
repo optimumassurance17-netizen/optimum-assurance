@@ -7,6 +7,8 @@ import { parseActivitiesJson } from "@/lib/insurance-contract-activities"
 import { prisma } from "@/lib/prisma"
 import { buildOptimizedExclusionSummary, extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
 import { resolveDecennaleFranchisePlafond } from "@/lib/decennale-garanties-affichage"
+import { afficherValiditeDecennale } from "@/lib/decennale-validite"
+import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
 
 type CreateNominativeBody = {
   beneficiaireNom?: string
@@ -17,26 +19,6 @@ type CreateNominativeBody = {
 function cleanText(value: unknown, max: number): string {
   if (typeof value !== "string") return ""
   return value.replace(/\s+/g, " ").trim().slice(0, max)
-}
-
-function parseFlexibleDate(value: unknown): Date | null {
-  if (typeof value !== "string" || !value.trim()) return null
-  const raw = value.trim()
-  const parts = raw.split("/")
-  if (parts.length === 3) {
-    const day = Number(parts[0])
-    const month = Number(parts[1]) - 1
-    const year = Number(parts[2])
-    const fromFr = new Date(year, month, day)
-    return Number.isNaN(fromFr.getTime()) ? null : fromFr
-  }
-  const fallback = new Date(raw)
-  return Number.isNaN(fallback.getTime()) ? null : fallback
-}
-
-function toFrDate(date: Date | null): string {
-  if (!date) return new Date().toLocaleDateString("fr-FR")
-  return date.toLocaleDateString("fr-FR")
 }
 
 function verificationToken(): string {
@@ -163,12 +145,19 @@ export async function POST(request: NextRequest) {
 
     const montants = resolveDecennaleFranchisePlafond(sourceAttestationData ?? {})
     const numero = await getNextNumero("attestation_nominative")
-    const dateEffet = toFrDate(
-      parseFlexibleDate(sourceAttestationData?.dateEffet) ?? fallbackContract?.validFrom ?? null
-    )
-    const dateEcheance = toFrDate(
-      parseFlexibleDate(sourceAttestationData?.dateEcheance) ?? fallbackContract?.validUntil ?? null
-    )
+    const validite = afficherValiditeDecennale({
+      dateEffet:
+        (typeof sourceAttestationData?.dateEffet === "string" ? sourceAttestationData.dateEffet : "") ||
+        (fallbackContract?.validFrom ? isoToFrenchDate(calendarDateInParis(fallbackContract.validFrom)) : ""),
+      dateEcheance:
+        (typeof sourceAttestationData?.dateEcheance === "string" ? sourceAttestationData.dateEcheance : "") ||
+        (fallbackContract?.validUntil ? isoToFrenchDate(calendarDateInParis(fallbackContract.validUntil)) : ""),
+      reprisePasse: sourceAttestationData?.reprisePasse === true,
+      dateReprisePasse:
+        typeof sourceAttestationData?.dateReprisePasse === "string" ? sourceAttestationData.dateReprisePasse : "",
+    })
+    const dateEffet = validite.dateEffet
+    const dateEcheance = validite.dateEcheance
 
     const payload = {
       raisonSociale:

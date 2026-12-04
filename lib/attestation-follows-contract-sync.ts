@@ -7,6 +7,8 @@ import {
   type AttestationAlignRow,
   type ContractAttestationSnapshot,
 } from "@/lib/attestation-follows-contract"
+import { afficherValiditeDecennale } from "@/lib/decennale-validite"
+import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
 
 function parseData(raw: string | null | undefined): Record<string, unknown> {
   try {
@@ -61,7 +63,11 @@ export function snapshotFromInsuranceContract(contract: {
     }
   }
   if (contract.productType !== "decennale") return null
-  const format = (value: Date | null) => (value ? value.toLocaleDateString("fr-FR") : undefined)
+  const format = (value: Date | null) => (value ? isoToFrenchDate(calendarDateInParis(value)) : "")
+  const validite = afficherValiditeDecennale({
+    dateEffet: format(contract.validFrom),
+    dateEcheance: format(contract.validUntil),
+  })
   return {
     product: "decennale",
     contractNumber: contract.contractNumber,
@@ -72,8 +78,8 @@ export function snapshotFromInsuranceContract(contract: {
     activites: parseActivitiesJson(contract.activitiesJson),
     exclusions: parseExclusionsJson(contract.exclusionsJson),
     primeAnnuelle: contract.premium,
-    dateEffet: format(contract.validFrom),
-    dateEcheance: format(contract.validUntil),
+    dateEffet: validite.dateEffet === "—" ? undefined : validite.dateEffet,
+    dateEcheance: validite.dateEcheance === "—" ? undefined : validite.dateEcheance,
   }
 }
 

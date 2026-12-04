@@ -15,6 +15,7 @@ import { readAssuranceTitreCoverageDurationYears } from "@/lib/assurance-titre-c
 import { readRcFabDossierConfig, rcFabAttestationWindow } from "@/lib/rc-fabriquant-dossier-config"
 import { resolveManualRcPaymentStep, type ManualRcPaymentKind } from "@/lib/rc-manual-payment"
 import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
+import { finValiditeDecennale } from "@/lib/decennale-validite"
 
 export type CreateContractInput = {
   productType: "decennale" | "do"
@@ -462,7 +463,9 @@ export async function processInsuranceContractPaymentSuccess(
               validUntil: null,
               monthsStep: readRcFabDossierConfig(c.exclusionsJson, c.premium, c.contractNumber).monthsStep,
             }).validUntil
-          : addYears(paidAt, 1)
+          : c.productType === "decennale"
+            ? finValiditeDecennale(paidAt)
+            : addYears(paidAt, 1)
 
   const paymentWrite = await commitPaymentOrDuplicate(() =>
     prisma.$transaction(async (tx) => {

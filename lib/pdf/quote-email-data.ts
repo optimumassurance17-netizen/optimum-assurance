@@ -5,6 +5,7 @@ import type { InsuranceData } from "@/lib/pdf/types"
 import { PdfValidationError } from "@/lib/pdf/errors"
 import { buildOptimizedExclusionSummary } from "@/lib/optimized-exclusions"
 import { buildDoOperationLines } from "@/lib/do-operation-lines"
+import { periodeDecennale } from "@/lib/decennale-validite"
 
 function isoAddYears(iso: string, years: number): string {
   const d = new Date(iso)
@@ -48,6 +49,8 @@ export function insuranceDataFromDecennaleDevis(
 
   const siretRaw = d.siret
   const siret = typeof siretRaw === "string" ? siretRaw.replace(/\s/g, "") : ""
+  const createdAt = new Date(createdAtIso)
+  const periode = periodeDecennale(Number.isNaN(createdAt.getTime()) ? new Date() : createdAt)
 
   return {
     productType: "decennale",
@@ -58,8 +61,8 @@ export function insuranceDataFromDecennaleDevis(
     activityExclusions: optimizedExclusions.lines,
     premium: tarif.primeAnnuelle,
     createdAt: createdAtIso,
-    startDate: createdAtIso,
-    endDate: isoAddYears(createdAtIso, 1),
+    startDate: periode.dateEffet,
+    endDate: periode.dateEcheance,
   }
 }
 

@@ -15,6 +15,7 @@ import { decennaleGarantieRows } from "@/lib/decennale-garanties-affichage"
 import { DECENNALE_SOUS_TRAITANCE_ATTESTATION, decennaleCadreCompletLines } from "@/lib/conditions-particulieres"
 import { drawClausesPaginated } from "../shared/drawClauses"
 import { appendDecennaleActivityDetailsAnnex } from "./activityDetailsAnnex"
+import { afficherValiditeDecennale } from "@/lib/decennale-validite"
 
 /**
  * Attestation décennale — RC décennale, articles 1792, QR vérification.
@@ -168,8 +169,17 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
     )
     y -= 14
   }
+  const validite = afficherValiditeDecennale({ dateEffet: data.startDate, dateEcheance: data.endDate })
   drawFlow(
-    `Période de validité : du ${data.startDate} au ${data.endDate}.`,
+    `Période de validité : du ${validite.dateEffet} au ${validite.dateEcheance}.`,
+    font,
+    10,
+    13,
+    PDF_COLORS.text,
+    "Activités"
+  )
+  drawFlow(
+    "Renouvelable automatiquement du 01/01 au 31/12 des années suivantes.",
     font,
     10,
     13,

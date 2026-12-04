@@ -23,6 +23,7 @@ import { isQuoteExpired, quoteStillValidSince } from "@/lib/quote-validity"
 import { resolveUserActivitiesHierarchy } from "@/lib/activity-hierarchy"
 import { generateOptimizedExclusions } from "@/lib/optimized-exclusions"
 import { assertRecentDdaConsent } from "@/lib/dda-compliance"
+import { periodeDecennale } from "@/lib/decennale-validite"
 
 export const runtime = "nodejs"
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -195,10 +196,7 @@ export async function POST(request: NextRequest) {
     }
 
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
-    const now = new Date()
-    const dateEffet = now.toLocaleDateString("fr-FR")
-    const dateEffetIso = now.toISOString().split("T")[0]
-    const dateEcheance = new Date(now.getFullYear(), 11, 31).toLocaleDateString("fr-FR")
+    const { dateEffet, dateEffetIso, dateEcheance } = periodeDecennale()
 
     const baseContract = {
       numero: await getNextNumero("contrat"),

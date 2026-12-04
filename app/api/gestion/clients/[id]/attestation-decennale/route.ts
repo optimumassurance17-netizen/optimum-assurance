@@ -15,7 +15,8 @@ import {
   parseActivitiesJson,
   parseExclusionsJson,
 } from "@/lib/insurance-contract-activities"
-import { isoToFrenchDate } from "@/lib/decennale-reprise-passe"
+import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
+import { afficherValiditeDecennale } from "@/lib/decennale-validite"
 
 function generateVerificationToken(): string {
   return randomBytes(16).toString("hex")
@@ -43,11 +44,6 @@ function asPositiveNumber(value: unknown): number | null {
     if (Number.isFinite(parsed) && parsed >= 0) return parsed
   }
   return null
-}
-
-function formatDateFr(value: Date | null | undefined): string {
-  if (!value) return new Date().toLocaleDateString("fr-FR")
-  return value.toLocaleDateString("fr-FR")
 }
 
 /**
@@ -190,17 +186,28 @@ export async function POST(
       chiffreAffaires: asPositiveNumber(contractData.chiffreAffaires) ?? undefined,
       franchise: montants.franchise,
       plafond: montants.plafond ?? undefined,
-      dateEffet:
-        (/^\d{4}-\d{2}-\d{2}$/.test(asCleanString(contractData.dateReprisePasse))
-          ? isoToFrenchDate(asCleanString(contractData.dateReprisePasse))
-          : "") ||
-        asCleanString(contractData.dateEffet) ||
-        formatDateFr(latestDecennaleContract?.validFrom),
-      reprisePasse: contractData.reprisePasse === true,
-      dateReprisePasse: asCleanString(contractData.dateReprisePasse) || undefined,
-      dateEcheance:
-        asCleanString(contractData.dateEcheance) ||
-        formatDateFr(latestDecennaleContract?.validUntil),
+      ...(() => {
+        const validite = afficherValiditeDecennale({
+          dateEffet:
+            asCleanString(contractData.dateEffet) ||
+            (latestDecennaleContract?.validFrom
+              ? isoToFrenchDate(calendarDateInParis(latestDecennaleContract.validFrom))
+              : ""),
+          dateEcheance:
+            asCleanString(contractData.dateEcheance) ||
+            (latestDecennaleContract?.validUntil
+              ? isoToFrenchDate(calendarDateInParis(latestDecennaleContract.validUntil))
+              : ""),
+          reprisePasse: contractData.reprisePasse === true,
+          dateReprisePasse: asCleanString(contractData.dateReprisePasse) || undefined,
+        })
+        return {
+          dateEffet: validite.dateEffet,
+          dateEcheance: validite.dateEcheance,
+          reprisePasse: contractData.reprisePasse === true,
+          dateReprisePasse: asCleanString(contractData.dateReprisePasse) || undefined,
+        }
+      })(),
       sourceContractNumero:
         (activitiesFromDocument.length > 0 ? latestContractDocument?.numero : null) ||
         latestDecennaleContract?.contractNumber ||

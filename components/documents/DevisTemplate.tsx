@@ -13,6 +13,7 @@ import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
 import { SITE_URL } from "@/lib/site-url"
 import { DEVOIR_CONSEIL_TEXT } from "@/lib/devoir-conseil"
+import { periodeDecennale } from "@/lib/decennale-validite"
 import { DECENNALE_EXCLUSIONS_AND_DECHEANCE_CLAUSES } from "@/lib/decennale-legal-clauses"
 import { DocumentBrandHeader } from "@/components/documents/DocumentBrandHeader"
 import { ActivityDetailsBlock } from "@/components/documents/ActivityDetailsBlock"
@@ -62,9 +63,10 @@ export function DevisTemplate({ numero, data }: DevisTemplateProps) {
   const optimizedExclusions = extractOptimizedExclusionLines(data)
   const primeMensuelle =
     data.primeMensuelle ?? Math.round((data.primeAnnuelle / 12) * 100) / 100
-  const dateCreation = data.dateCreation || new Date().toLocaleDateString("fr-FR")
-  const dateEffet = new Date().toLocaleDateString("fr-FR")
-  const dateEcheance = new Date(new Date().getFullYear(), 11, 31).toLocaleDateString("fr-FR")
+  const periode = periodeDecennale()
+  const dateCreation = data.dateCreation || periode.dateEffet
+  const dateEffet = periode.dateEffet
+  const dateEcheance = periode.dateEcheance
 
   return (
     <div className="bg-white p-8 max-w-[210mm] mx-auto font-sans text-black print:p-0 text-sm">

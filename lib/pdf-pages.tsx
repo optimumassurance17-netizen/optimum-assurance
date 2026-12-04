@@ -10,6 +10,7 @@ import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
 import { decennaleGarantieRows } from "@/lib/decennale-garanties-affichage"
 import { formatEurosGroupes } from "@/lib/garanties-data"
+import { afficherValiditeDecennale } from "@/lib/decennale-validite"
 import { ActivitesDescriptifPages } from "@/components/pdf/ActivitesDescriptifPdf"
 import { DO_GARANTIES_LEGALES } from "@/lib/nomenclature-activites"
 import { DECENNALE_SOUS_TRAITANCE_ATTESTATION, decennaleCadreCompletLines, doCadreCompletLines, doConditionsParticulieresLines } from "@/lib/conditions-particulieres"
@@ -191,6 +192,7 @@ export function ContratPDFPage({
     dateEcheance?: string
   }
   const activities = extractStructuredActivities(d)
+  const validite = afficherValiditeDecennale(d)
   return (
     <>
     <Page size="A4" style={pdfTheme.page}>
@@ -208,7 +210,7 @@ export function ContratPDFPage({
       <View style={pdfTheme.section}>
         <Text style={pdfTheme.h3}>Article 3 - Période</Text>
         <Text style={pdfTheme.p}>
-          Du {d.dateEffet ?? "—"} au {d.dateEcheance ?? "—"}
+          Du {validite.dateEffet} au {validite.dateEcheance}
         </Text>
       </View>
       <View style={pdfTheme.section}>
@@ -267,6 +269,7 @@ export function AttestationPDFPage({
   const activities = extractStructuredActivities(d)
   const optimizedExclusions = extractOptimizedExclusionLines(d)
   const activityLines = activities.length > 0 ? activities : ["Activité déclarée au contrat"]
+  const validite = afficherValiditeDecennale(d)
   return (
     <>
     <Page size="A4" style={pdfTheme.page}>
@@ -295,12 +298,13 @@ export function AttestationPDFPage({
           </Text>
         )}
         <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold" }]}>{DECENNALE_SOUS_TRAITANCE_ATTESTATION}</Text>
-        {d.reprisePasse && d.dateEffet ? (
-          <Text style={pdfTheme.p}>Date de reprise du passé : {d.dateEffet}</Text>
+        {validite.reprise ? (
+          <Text style={pdfTheme.p}>Date de reprise du passé : {validite.reprise}</Text>
         ) : null}
         <Text style={pdfTheme.p}>
-          Période : du {d.dateEffet ?? "—"} au {d.dateEcheance ?? "—"}
+          Période de validité : du {validite.dateEffet} au {validite.dateEcheance}
         </Text>
+        <Text style={pdfTheme.p}>Renouvelable automatiquement du 01/01 au 31/12 des années suivantes.</Text>
         <Text style={pdfTheme.p}>Prime annuelle : {formatEurosGroupes(d.primeAnnuelle ?? 0)} TTC</Text>
         <DecennaleGarantiesPdf data={data} />
       </View>
@@ -368,6 +372,7 @@ export function AttestationNominativePDFPage({
     objetMission?: string
   }
   const activities = extractStructuredActivities(d)
+  const validite = afficherValiditeDecennale(d)
   return (
     <>
     <Page size="A4" style={pdfTheme.page}>
@@ -388,7 +393,7 @@ export function AttestationNominativePDFPage({
         </Text>
         <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold" }]}>{DECENNALE_SOUS_TRAITANCE_ATTESTATION}</Text>
         <Text style={pdfTheme.p}>
-          Période : du {d.dateEffet ?? "—"} au {d.dateEcheance ?? "—"}
+          Période de validité : du {validite.dateEffet} au {validite.dateEcheance}. Renouvelable automatiquement du 01/01 au 31/12 des années suivantes.
         </Text>
         <Text style={pdfTheme.p}>Prime annuelle : {formatEurosGroupes(d.primeAnnuelle ?? 0)} TTC</Text>
         <DecennaleGarantiesPdf data={data} />

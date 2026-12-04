@@ -10,6 +10,7 @@ import { DecennaleGarantiesTable } from "@/components/documents/DecennaleGaranti
 import { ConditionsParticulieresNotes } from "@/components/documents/ConditionsParticulieresNotes"
 import { DECENNALE_SOUS_TRAITANCE_ATTESTATION, decennaleCadreCompletLines } from "@/lib/conditions-particulieres"
 import { COMPANY_BRAND } from "@/lib/legal-branding"
+import { afficherValiditeDecennale } from "@/lib/decennale-validite"
 
 interface AttestationTemplateProps {
   numero: string
@@ -36,6 +37,7 @@ export function AttestationTemplate({ numero, verificationUrl, data }: Attestati
   const activities = extractStructuredActivities(data)
   const activityLines = activities.length > 0 ? activities : ["Activité déclarée au contrat"]
   const optimizedExclusions = extractOptimizedExclusionLines(data)
+  const validite = afficherValiditeDecennale(data)
   return (
     <div className="bg-white p-8 max-w-[210mm] mx-auto font-sans text-black print:p-0">
       <DocumentBrandHeader
@@ -87,10 +89,10 @@ export function AttestationTemplate({ numero, verificationUrl, data }: Attestati
           </>
         )}
         <p className="mb-2 font-semibold">{DECENNALE_SOUS_TRAITANCE_ATTESTATION}</p>
-        {data.reprisePasse && data.dateEffet ? (
-          <p className="mb-2">Date de reprise du passé : <strong>{data.dateEffet}</strong></p>
+        {validite.reprise ? (
+          <p className="mb-2">Date de reprise du passé : <strong>{validite.reprise}</strong></p>
         ) : null}
-        <p className="mb-2">Période de validité : du <strong>{data.dateEffet}</strong> au <strong>{data.dateEcheance}</strong></p>
+        <p className="mb-2">Période de validité : du <strong>{validite.dateEffet}</strong> au <strong>{validite.dateEcheance}</strong></p>
         <p className="mb-2 text-sm text-[#171717]">Renouvelable automatiquement du 01/01 au 31/12 des années suivantes.</p>
         <p>Prime annuelle : {data.primeAnnuelle.toLocaleString("fr-FR")} € TTC</p>
       </div>

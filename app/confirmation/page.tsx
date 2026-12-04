@@ -8,6 +8,7 @@ import { readResponseJson } from "@/lib/read-response-json"
 import { getSignedContractData, getSignedContractNumero } from "@/lib/signature-session-fields"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import { buildOptimizedExclusionSummary } from "@/lib/optimized-exclusions"
+import { periodeDecennale } from "@/lib/decennale-validite"
 
 async function sendConfirmationEmail(raisonSociale: string, email: string) {
   try {
@@ -132,9 +133,7 @@ export default function ConfirmationPage() {
                 const tarif = souscription.tarif as
                   | { primeAnnuelle?: number; primeMensuelle?: number; franchise?: number; plafond?: number }
                   | undefined
-                const now = new Date()
-                const dateEffet = now.toLocaleDateString("fr-FR")
-                const dateEcheance = new Date(now.getFullYear(), 11, 31).toLocaleDateString("fr-FR")
+                const { dateEffet, dateEcheance } = periodeDecennale()
                 const paiementOpts = (() => {
                   try {
                     const s = sessionStorage.getItem(STORAGE_KEYS.paiementOptions)
