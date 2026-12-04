@@ -12,10 +12,12 @@ import {
   isLocalFallbackContract,
   isRebuildableDecennaleContract,
   readContractObject,
+  safeLogMessage,
 } from "@/lib/esign/local-signature-fallback"
 import { renderPendingDecennalePdf } from "@/lib/esign/render-pending-decennale-pdf"
 import { LocalSignatureError } from "@/lib/esign/local-signature-error"
 import { completeDoQuoteSignature } from "@/lib/esign/complete-do-quote-signature"
+import { storeLocalSignedPdf } from "@/lib/esign/store-signed-pdf"
 import { isDoQuoteSignatureData } from "@/lib/do-quote-signature-rules"
 
 export { LocalSignatureError } from "@/lib/esign/local-signature-error"
@@ -99,7 +101,13 @@ export async function completeRebuiltDecennaleSignature(input: {
   if (!raw || !isRebuildableDecennaleContract(raw)) {
     throw new LocalSignatureError("Ce dossier ne peut pas être signé sans le stockage.", 409)
   }
-  const original = await renderPendingDecennalePdf(raw, input.pending.contractNumero)
+  let original: Uint8Array
+  try {
+    original = await renderPendingDecennalePdf(raw, input.pending.contractNumero)
+  } catch (error) {
+    console.error("[signature] reconstruction PDF", safeLogMessage(error))
+    throw new LocalSignatureError("Le contrat n'a pas pu être préparé pour la signature.", 422)
+  }
   return completeDecennaleSignatureFromPdf({ ...input, originalPdf: original })
 }
 
@@ -126,10 +134,23 @@ export async function completeDecennaleSignatureFromPdf(input: {
   }
 
   const documentHash = sha256Hex(signedBytes)
+  const signedPdfBase64 = Buffer.from(signedBytes).toString("base64")
+  const signedPdfDocumentId = await storeLocalSignedPdf({
+    userId: input.pending.userId,
+    signatureRequestId: input.pending.signatureRequestId,
+    pdfBase64: signedPdfBase64,
+    extra: {
+      documentHash,
+      signedAt: signedAtIso,
+      signerEmail: input.email,
+    },
+  })
   const nextData: Record<string, unknown> = { ...raw }
   delete nextData[FALLBACK_PDF_KEY]
+  delete nextData[LOCAL_SIGNED_PDF_KEY]
   nextData.signatureProvider = LOCAL_SIGNATURE_PROVIDER
-  nextData[LOCAL_SIGNED_PDF_KEY] = Buffer.from(signedBytes).toString("base64")
+  nextData.signatureRequestId = input.pending.signatureRequestId
+  if (signedPdfDocumentId) nextData.signedPdfDocumentId = signedPdfDocumentId
   nextData.localSignatureAudit = {
     provider: LOCAL_SIGNATURE_PROVIDER,
     email: input.email,

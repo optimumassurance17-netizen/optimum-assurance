@@ -12,6 +12,7 @@ import {
   decodeStoredPdfBase64,
   stripSignatureBinaries,
 } from "@/lib/esign/local-signature-fallback"
+import { loadLocalSignedPdf } from "@/lib/esign/store-signed-pdf"
 import { pdfBytesResponse } from "@/lib/esign/pdf-bytes-response"
 import { qrCodePngDataUri } from "@/lib/qr-pdf"
 import { SITE_URL } from "@/lib/site-url"
@@ -48,10 +49,15 @@ export async function GET(
     }
 
     if (document.type === "contrat") {
+      const safeNumero = document.numero.replace(/[^A-Za-z0-9._-]/g, "") || "contrat"
       const signedBytes = decodeStoredPdfBase64(data[LOCAL_SIGNED_PDF_KEY], MAX_LOCAL_SIGNED_PDF_BYTES)
       if (signedBytes) {
-        const safeNumero = document.numero.replace(/[^A-Za-z0-9._-]/g, "") || "contrat"
         return pdfBytesResponse(signedBytes, `${safeNumero}.pdf`, "attachment")
+      }
+      const archiveId = typeof data.signedPdfDocumentId === "string" ? data.signedPdfDocumentId.trim() : ""
+      if (archiveId) {
+        const archived = await loadLocalSignedPdf(archiveId)
+        if (archived) return pdfBytesResponse(archived, `${safeNumero}.pdf`, "attachment")
       }
     }
 

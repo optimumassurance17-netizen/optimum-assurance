@@ -9,6 +9,7 @@ import { getClientIp, getUserAgent } from "@/lib/esign/get-request-meta"
 import {
   isLocalSignableContract,
   isRebuildableDecennaleContract,
+  clientFacingSignatureFailure,
   readContractObject,
   safeLogMessage,
 } from "@/lib/esign/local-signature-fallback"
@@ -18,6 +19,7 @@ import { prisma } from "@/lib/prisma"
 import { isQuoteExpired, QUOTE_EXPIRED_ERROR } from "@/lib/quote-validity"
 
 export const runtime = "nodejs"
+export const maxDuration = 60
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -52,13 +54,7 @@ async function rebuiltDecennaleResponse(
     }
     console.error("[api/sign] signature reconstruite", safeLogMessage(error))
     await recordSignatureFailure({ pending, email: emailNorm, stage: "reconstruite", error })
-    return NextResponse.json(
-      {
-        error:
-          "La finalisation du contrat a échoué. Vous pouvez réessayer, ou contacter le support avec votre e-mail.",
-      },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: clientFacingSignatureFailure(error) }, { status: 500 })
   }
 }
 
@@ -142,12 +138,7 @@ export async function POST(request: NextRequest) {
       }
       console.error("[api/sign] signature locale", safeLogMessage(error))
       await recordSignatureFailure({ pending, email: emailNorm, stage: "locale", error })
-      return NextResponse.json(
-        {
-          error: "La finalisation du contrat a échoué. Vous pouvez réessayer, ou contacter le support avec votre e-mail.",
-        },
-        { status: 500 }
-      )
+      return NextResponse.json({ error: clientFacingSignatureFailure(error) }, { status: 500 })
     }
   }
 

@@ -1,7 +1,7 @@
 /**
  * Signature locale, sans Supabase.
  * Le PDF non signé reste dans PendingSignature.contractData (TEXT), sans migration.
- * Le PDF signé est recopié dans le contrat ou dans une pièce d'archive, puis retiré de toute réponse JSON.
+ * Le PDF signé est rangé dans une pièce d'archive, puis retiré de toute réponse JSON.
  */
 
 export const LOCAL_SIGNATURE_PROVIDER = "local" as const
@@ -58,6 +58,13 @@ export function isSupabaseConnectivityError(error: unknown): boolean {
 export function safeLogMessage(error: unknown): string {
   const message = collectErrorTexts(error).join(" — ") || "erreur"
   return message.replace(SECRET_RE, "[secret]").replace(/[A-Za-z0-9+/=]{80,}/g, "[blob]").slice(0, 180)
+}
+
+/** Message affiché au signataire. La cause courte reste lisible sur une capture d'écran. */
+export function clientFacingSignatureFailure(error: unknown): string {
+  const cause = safeLogMessage(error).replace(/\s+/g, " ").trim()
+  const detail = cause && cause !== "erreur" ? ` Détail : ${cause}` : ""
+  return `La finalisation du contrat a échoué.${detail} Vous pouvez réessayer, ou contacter le support avec votre e-mail.`
 }
 
 export function readContractObject(raw: string | null | undefined): Record<string, unknown> | null {
