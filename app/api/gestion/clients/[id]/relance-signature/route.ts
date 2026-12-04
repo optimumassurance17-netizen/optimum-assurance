@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { isAdmin } from "@/lib/admin"
+import { loadPendingSignatureExcerptByRequest } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
 import { sendPendingSignatureReminder } from "@/lib/signature-reminder-send"
 
@@ -39,9 +40,10 @@ export async function POST(
       return NextResponse.json({ error: "Client introuvable" }, { status: 404 })
     }
 
-    const pending = await prisma.pendingSignature.findFirst({
-      where: { userId: user.id, signatureRequestId },
-    })
+    const pending = await loadPendingSignatureExcerptByRequest(signatureRequestId)
+    if (pending && pending.userId !== user.id) {
+      return NextResponse.json({ error: "Aucune signature en attente pour cette fiche." }, { status: 404 })
+    }
     if (!pending) {
       return NextResponse.json({ error: "Aucune signature en attente pour cette fiche." }, { status: 404 })
     }

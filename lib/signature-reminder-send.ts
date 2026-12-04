@@ -1,4 +1,3 @@
-import type { PendingSignature } from "@/lib/prisma-client"
 import { prisma } from "@/lib/prisma"
 import { EMAIL_NOT_SENT_MESSAGE, EMAIL_TEMPLATES, sendEmail } from "@/lib/email"
 import { logAdminActivity } from "@/lib/admin-activity"
@@ -14,7 +13,13 @@ export type SignatureReminderSendResult =
 
 /** Renvoie le lien de signature déjà ouvert. Ne crée pas de nouvelle demande. */
 export async function sendPendingSignatureReminder(input: {
-  pending: PendingSignature
+  pending: {
+    userId: string
+    createdAt: Date
+    signatureRequestId: string
+    contractNumero: string
+    contractData: string
+  }
   adminEmail: string
 }): Promise<SignatureReminderSendResult> {
   if (isQuoteExpired(input.pending.createdAt)) {

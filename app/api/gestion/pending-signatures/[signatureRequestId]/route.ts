@@ -28,6 +28,7 @@ export async function DELETE(
 
     const pending = await prisma.pendingSignature.findUnique({
       where: { signatureRequestId },
+      select: { userId: true },
     })
     if (!pending) {
       return NextResponse.json(
