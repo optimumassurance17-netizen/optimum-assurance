@@ -1,18 +1,16 @@
 import type { PendingSignature } from "@/lib/prisma-client"
 import { prisma } from "@/lib/prisma"
-import { getNextNumero } from "@/lib/documents"
 import { logContractAction } from "@/lib/insurance-contract-service"
 import { applySignatureToPdf } from "@/lib/esign/apply-signature-to-pdf"
 import { sha256Hex } from "@/lib/esign/hash-pdf"
 import {
   FALLBACK_PDF_KEY,
   LOCAL_DOCUMENT_KEY_PREFIX,
-  LOCAL_SIGNED_DOCUMENT_TYPE,
-  LOCAL_SIGNED_PDF_KEY,
   MAX_LOCAL_SIGNED_PDF_BYTES,
   decodeStoredPdfBase64,
   readContractObject,
 } from "@/lib/esign/local-signature-fallback"
+import { storeLocalSignedPdf } from "@/lib/esign/store-signed-pdf"
 import { LocalSignatureError } from "@/lib/esign/local-signature-error"
 import {
   DO_QUOTE_AFTER_SIGN_PATH,
@@ -55,30 +53,28 @@ export async function completeDoQuoteSignature(
 
   const documentHash = sha256Hex(signedBytes)
   const signedPdfBase64 = Buffer.from(signedBytes).toString("base64")
-  const archive = await prisma.document.create({
-    data: {
-      userId: input.pending.userId,
-      type: LOCAL_SIGNED_DOCUMENT_TYPE,
-      numero: await getNextNumero(LOCAL_SIGNED_DOCUMENT_TYPE),
-      data: JSON.stringify({
-        [LOCAL_SIGNED_PDF_KEY]: signedPdfBase64,
-        signatureRequestId: input.pending.signatureRequestId,
-        insuranceContractId: contractId,
-        documentHash,
-        signedAt: signedAtIso,
-        signerEmail: input.email,
-      }),
-      status: "valide",
+  const archiveId = await storeLocalSignedPdf({
+    userId: input.pending.userId,
+    signatureRequestId: input.pending.signatureRequestId,
+    pdfBase64: signedPdfBase64,
+    extra: {
+      insuranceContractId: contractId,
+      documentHash,
+      signedAt: signedAtIso,
+      signerEmail: input.email,
     },
   })
-  const signedKey = `${LOCAL_DOCUMENT_KEY_PREFIX}${archive.id}`
+  if (!archiveId) {
+    throw new LocalSignatureError("Le PDF signé n'a pas pu être enregistré. Réessayez.", 422)
+  }
+  const signedKey = `${LOCAL_DOCUMENT_KEY_PREFIX}${archiveId}`
 
   const updated = await prisma.insuranceContract.updateMany({
     where: { id: contractId, productType: "do" },
     data: { signedQuoteStorageKey: signedKey },
   })
   if (updated.count !== 1) {
-    await prisma.document.delete({ where: { id: archive.id } }).catch(() => undefined)
+    await prisma.document.delete({ where: { id: archiveId } }).catch(() => undefined)
     throw new LocalSignatureError("Le devis à signer est introuvable.", 404)
   }
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { isDecennaleContractExcerpt } from "../lib/decennale-contract-data"
 import { decennaleRowsToRemove } from "../lib/decennale-contract-replacement-rules"
 
 const older = { id: "old", createdAt: new Date("2026-01-01T00:00:00.000Z") }
@@ -22,7 +23,19 @@ const doCreate = readFileSync("app/api/contracts/create/route.ts", "utf8")
 
 assert.match(replacement, /productType: "decennale"/)
 assert.match(replacement, /type: "contrat"/)
-assert.match(replacement, /isDecennaleContractData/)
+assert.match(replacement, /isDecennaleContractExcerpt/)
+assert.match(replacement, /left\(data, 4000\)/)
+assert.doesNotMatch(replacement, /data: true/)
+assert.equal(
+  isDecennaleContractExcerpt('{"raisonSociale":"Atelier","localSignedPdfBase64":"AAAA'),
+  true,
+  "un extrait coupé avant le PDF reste un contrat décennale"
+)
+assert.equal(
+  isDecennaleContractExcerpt('{"customUploadedDevisFlow":true,"productType":"rc_fabriquant"}'),
+  false
+)
+assert.equal(isDecennaleContractExcerpt('{"productType":"do","raisonSociale":"Chantier"}'), false)
 assert.match(replacement, /decennale_contract_replaced/)
 assert.match(service, /productType === "decennale" && input\.userId/)
 assert.match(service, /keepInsuranceContractId: c\.id/)

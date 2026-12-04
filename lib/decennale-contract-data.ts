@@ -45,6 +45,36 @@ export function isDecennaleContractData(raw: string | null | undefined): boolean
   return inferDocumentProduct(data) === "decennale"
 }
 
+const BINARY_JSON_KEYS = ['"localSignedPdfBase64"', '"fallbackPdfBase64"'] as const
+
+/**
+ * Même règle que le JSON complet, à partir du début du dossier.
+ * Le PDF signé n'est pas relu : il peut peser plusieurs mégaoctets et faire échouer la signature.
+ */
+export function isDecennaleContractExcerpt(excerpt: string): boolean {
+  let head = excerpt
+  let cut = -1
+  for (const key of BINARY_JSON_KEYS) {
+    const at = head.indexOf(key)
+    if (at >= 0 && (cut < 0 || at < cut)) cut = at
+  }
+  if (cut >= 0) head = head.slice(0, cut).replace(/,\s*$/, "")
+  const trimmed = head.trim()
+  const json = trimmed.endsWith("}") ? trimmed : `${trimmed.replace(/,\s*$/, "")}}`
+  const parsed = parseJsonObject(json)
+  if (Object.keys(parsed).length > 0) return isDecennaleContractData(json)
+  if (/"customUploadedDevisFlow"\s*:\s*true/.test(excerpt)) return false
+  if (/"productType"\s*:\s*"(do|rc_fabriquant|assurance_titre)"/.test(excerpt)) return false
+  if (
+    /"insuranceProduct"\s*:\s*"(do|dommage-ouvrage|dommage_ouvrage|rc_fabriquant|rc-fabriquant|assurance_titre|assurance-titre)"/.test(
+      excerpt
+    )
+  ) {
+    return false
+  }
+  return true
+}
+
 export function isDecennalePendingSignatureData(raw: string | null | undefined): boolean {
   const data = parseJsonObject(raw)
   if (data.customUploadedDevisFlow === true) return false

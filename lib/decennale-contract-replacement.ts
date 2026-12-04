@@ -1,5 +1,5 @@
 import { logAdminActivity } from "@/lib/admin-activity"
-import { isDecennaleContractData } from "@/lib/decennale-contract-data"
+import { isDecennaleContractExcerpt } from "@/lib/decennale-contract-data"
 import { decennaleRowsToRemove } from "@/lib/decennale-contract-replacement-rules"
 import { prisma } from "@/lib/prisma"
 
@@ -93,11 +93,19 @@ async function collapseSignedContracts(userId: string | undefined, preferredKeep
 
   const removedIds: string[] = []
   for (const group of duplicateUsers) {
-    const documents = await prisma.document.findMany({
-      where: { userId: group.userId, type: "contrat" },
-      select: { id: true, userId: true, numero: true, status: true, data: true, createdAt: true },
-    })
-    const decennale = documents.filter((document) => isDecennaleContractData(document.data))
+    const documents = await prisma.$queryRaw<
+      Array<{ id: string; userId: string; numero: string; status: string; createdAt: Date; excerpt: string }>
+    >`
+      SELECT id, "userId", numero, status, "createdAt", left(data, 4000) AS excerpt
+      FROM "Document"
+      WHERE "userId" = ${group.userId} AND type = 'contrat'
+    `
+    const decennale = documents
+      .filter((document) => isDecennaleContractExcerpt(document.excerpt ?? ""))
+      .map((document) => ({
+        ...document,
+        createdAt: document.createdAt instanceof Date ? document.createdAt : new Date(document.createdAt),
+      }))
     const removeIds = decennaleRowsToRemove(
       decennale,
       group.userId === userId ? preferredKeepId : undefined
