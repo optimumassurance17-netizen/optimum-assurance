@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
+import { loadContratExcerpts, loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { decideDecennaleReprise } from "@/lib/decennale-reprise"
 import { isDecennaleContractData, isDecennalePendingSignatureData, parseJsonObject } from "@/lib/decennale-contract-data"
 import {
@@ -40,18 +41,8 @@ export async function GET() {
     const userId = session.user.id
     const email = session.user.email?.trim().toLowerCase() || ""
     const [pendingRows, contrats, payments, sepa, user, doContract, drafts] = await Promise.all([
-      prisma.pendingSignature.findMany({
-        where: { userId, createdAt: { gt: quoteStillValidSince() } },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-        select: { signatureRequestId: true, contractData: true },
-      }),
-      prisma.document.findMany({
-        where: { userId, type: "contrat" },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-        select: { numero: true, data: true, createdAt: true },
-      }),
+      loadPendingSignatureExcerpts(userId, { since: quoteStillValidSince() }),
+      loadContratExcerpts(userId),
       prisma.payment.findMany({
         where: { userId, status: "paid" },
         select: { metadata: true, createdAt: true },

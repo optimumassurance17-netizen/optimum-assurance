@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
-import { prisma } from "@/lib/prisma"
+import { loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 import { quoteStillValidSince } from "@/lib/quote-validity"
 import {
@@ -37,17 +37,7 @@ export async function GET() {
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
     }
 
-    const rows = await prisma.pendingSignature.findMany({
-      where: { userId: session.user.id, createdAt: { gt: quoteStillValidSince() } },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-      select: {
-        signatureRequestId: true,
-        contractNumero: true,
-        contractData: true,
-        createdAt: true,
-      },
-    })
+    const rows = await loadPendingSignatureExcerpts(session.user.id, { since: quoteStillValidSince() })
 
     const items = rows.map((row) => {
       let parsed: PendingContractData = {}

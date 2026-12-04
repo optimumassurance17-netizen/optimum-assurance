@@ -39,14 +39,51 @@ export function inferDocumentProduct(data: Record<string, unknown>): InsuranceDo
   return "decennale"
 }
 
-export function isDecennaleContractData(raw: string | null | undefined): boolean {
-  const data = parseJsonObject(raw)
+const BINARY_JSON_KEYS = ['"localSignedPdfBase64"', '"fallbackPdfBase64"'] as const
+
+/**
+ * Le PDF signé est en fin de dossier et peut peser plusieurs mégaoctets.
+ * On ne garde que le début, là où sont la prime, les activités et le produit.
+ */
+export function closeContractExcerpt(raw: string | null | undefined): string {
+  if (!raw?.trim()) return ""
+  let cut = -1
+  for (const key of BINARY_JSON_KEYS) {
+    const at = raw.indexOf(key)
+    if (at > 0 && (cut < 0 || at < cut)) cut = at
+  }
+  const head = (cut > 0 ? raw.slice(0, cut) : raw).trim().replace(/,\s*$/, "")
+  if (!head) return ""
+  return head.endsWith("}") ? head : `${head}}`
+}
+
+export function parseContractExcerpt(raw: string | null | undefined): Record<string, unknown> | null {
+  const closed = closeContractExcerpt(raw)
+  if (!closed) return null
+  try {
+    const parsed = JSON.parse(closed) as unknown
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null
+    const record = parsed as Record<string, unknown>
+    if (Object.keys(record).length === 0) return null
+    return record
+  } catch {
+    return null
+  }
+}
+
+function isDecennaleRecord(data: Record<string, unknown>): boolean {
   if (data.customUploadedDevisFlow === true) return false
   return inferDocumentProduct(data) === "decennale"
 }
 
+export function isDecennaleContractData(raw: string | null | undefined): boolean {
+  const data = parseContractExcerpt(raw)
+  if (!data) return false
+  return isDecennaleRecord(data)
+}
+
 export function isDecennalePendingSignatureData(raw: string | null | undefined): boolean {
-  const data = parseJsonObject(raw)
-  if (data.customUploadedDevisFlow === true) return false
-  return inferDocumentProduct(data) === "decennale"
+  const data = parseContractExcerpt(raw)
+  if (!data) return false
+  return isDecennaleRecord(data)
 }

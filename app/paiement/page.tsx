@@ -14,6 +14,7 @@ import { readResponseJson } from "@/lib/read-response-json"
 import { trackConversion } from "@/lib/conversion-tracking"
 import { safeRepriseHref } from "@/lib/decennale-reprise"
 import { primeMensuelle } from "@/lib/premium"
+import { slimStoredSignature } from "@/lib/signature-session-storage"
 
 /** Échéancier mensuel : 1er mois + frais (CB), puis prélèvements SEPA mensuels en reconduction automatique. */
 function calculerEcheancierMensuel(primeAnnuelle: number) {
@@ -93,7 +94,13 @@ export default function PaiementPage() {
       }>(res)
       if (json.reason === "deja_paye") return "paid"
       if (!res.ok || !json.available || !json.signaturePayload) return "missing"
-      sessionStorage.setItem(STORAGE_KEYS.signature, JSON.stringify(json.signaturePayload))
+      const slim = slimStoredSignature(json.signaturePayload)
+      try {
+        sessionStorage.setItem(STORAGE_KEYS.signature, JSON.stringify(slim))
+      } catch {
+        // Le paiement continue avec le dossier déjà lu.
+      }
+      stored = JSON.stringify(slim)
       return "ready"
     }
 
@@ -104,7 +111,9 @@ export default function PaiementPage() {
           router.replace("/espace-client")
           return
         }
-        if (hydrated === "ready") stored = sessionStorage.getItem(STORAGE_KEYS.signature)
+        if (hydrated === "ready") {
+          stored = sessionStorage.getItem(STORAGE_KEYS.signature) || stored
+        }
       }
       if (!stored) {
         if (sessionStatus !== "authenticated") {
@@ -287,7 +296,11 @@ export default function PaiementPage() {
             </div>
             <div className="flex justify-between">
               <dt className="text-black">Activités</dt>
-              <dd className="text-black text-right">{data.activites?.join(", ") || "—"}</dd>
+              <dd className="text-black text-right">
+                {Array.isArray(data.activites)
+                  ? data.activites.filter((item) => typeof item === "string" && item.trim()).join(", ") || "—"
+                  : "—"}
+              </dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-black">Prime annuelle</dt>

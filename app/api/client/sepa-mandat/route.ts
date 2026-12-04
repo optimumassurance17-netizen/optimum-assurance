@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth"
 import { createMollieClient } from "@mollie/api-client"
 import { authOptions } from "@/lib/auth"
 import { installmentFromPaymentMetadata } from "@/lib/client-echeances"
+import { loadContratExcerpts, loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { isDecennaleContractData, isDecennalePendingSignatureData, parseJsonObject } from "@/lib/decennale-contract-data"
 import { isDecennaleAttestationType } from "@/lib/decennale-impaye"
 import { hasCurrentDecennaleFirstPayment } from "@/lib/decennale-payment-progress"
@@ -55,12 +56,7 @@ export async function POST(request: NextRequest) {
         where: { id: userId },
         select: { email: true, raisonSociale: true },
       }),
-      prisma.document.findMany({
-        where: { userId, type: "contrat", status: { not: "resilie" } },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-        select: { data: true, createdAt: true, numero: true },
-      }),
+      loadContratExcerpts(userId),
       prisma.payment.findMany({
         where: { userId, status: "paid" },
         select: { metadata: true, paidAt: true, createdAt: true },
@@ -82,17 +78,13 @@ export async function POST(request: NextRequest) {
         select: { type: true },
         take: 20,
       }),
-      prisma.pendingSignature.findMany({
-        where: { userId },
-        select: { contractData: true },
-        take: 20,
-      }),
+      loadPendingSignatureExcerpts(userId),
     ])
     if (!user?.email) {
       return NextResponse.json({ error: "Compte introuvable" }, { status: 404 })
     }
 
-    const contrat = contrats.find((row) => isDecennaleContractData(row.data))
+    const contrat = contrats.find((row) => row.status !== "resilie" && isDecennaleContractData(row.data))
     if (!contrat) {
       return NextResponse.json({ error: "Aucun contrat décennale en cours." }, { status: 409 })
     }

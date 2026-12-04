@@ -1,4 +1,5 @@
 import { logAdminActivity } from "@/lib/admin-activity"
+import { loadContratExcerpts } from "@/lib/client-dossier-excerpt"
 import { isDecennaleContractData } from "@/lib/decennale-contract-data"
 import { decennaleRowsToRemove } from "@/lib/decennale-contract-replacement-rules"
 import { prisma } from "@/lib/prisma"
@@ -93,10 +94,7 @@ async function collapseSignedContracts(userId: string | undefined, preferredKeep
 
   const removedIds: string[] = []
   for (const group of duplicateUsers) {
-    const documents = await prisma.document.findMany({
-      where: { userId: group.userId, type: "contrat" },
-      select: { id: true, userId: true, numero: true, status: true, data: true, createdAt: true },
-    })
+    const documents = await loadContratExcerpts(group.userId, 200)
     const decennale = documents.filter((document) => isDecennaleContractData(document.data))
     const removeIds = decennaleRowsToRemove(
       decennale,

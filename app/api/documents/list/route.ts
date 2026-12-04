@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
+import { loadContratExcerpts } from "@/lib/client-dossier-excerpt"
 import { clientDocumentTypeForStoredPdf } from "@/lib/contract-client-documents"
 import { isDecennaleContractData } from "@/lib/decennale-contract-data"
 import { insuranceContractScheduleDownloadable } from "@/lib/insurance-product"
@@ -18,12 +19,13 @@ export async function GET() {
 
     await collapseDecennaleContractDuplicates({ userId: session.user.id })
 
-    const [documents, contracts] = await Promise.all([
+    const [documents, contrats, contracts] = await Promise.all([
       prisma.document.findMany({
         where: { userId: session.user.id, type: { not: LOCAL_SIGNED_DOCUMENT_TYPE } },
-        select: { id: true, type: true, numero: true, status: true, createdAt: true, data: true },
+        select: { id: true, type: true, numero: true, status: true, createdAt: true },
         orderBy: { createdAt: "desc" },
       }),
+      loadContratExcerpts(session.user.id, 50),
       prisma.insuranceContract.findMany({
         where: { userId: session.user.id },
         select: {
@@ -77,13 +79,17 @@ export async function GET() {
       return [...materialized, ...virtual]
     })
 
+    const decennaleNumeros = new Set(
+      contrats
+        .filter((row) => row.status !== "resilie" && isDecennaleContractData(row.data))
+        .map((row) => row.numero)
+    )
     const dossierDocuments = documents.flatMap((doc) => {
-      const { data, ...publicDoc } = doc
-      if (doc.type !== "contrat" || doc.status === "resilie" || !isDecennaleContractData(data)) {
-        return [publicDoc]
+      if (doc.type !== "contrat" || doc.status === "resilie" || !decennaleNumeros.has(doc.numero)) {
+        return [doc]
       }
       return [
-        publicDoc,
+        doc,
         {
           id: `echeancier:${doc.id}`,
           type: "echeancier",

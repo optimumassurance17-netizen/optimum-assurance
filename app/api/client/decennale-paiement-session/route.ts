@@ -5,6 +5,7 @@ import {
   hasCurrentDecennaleFirstPayment,
   isSepaSubscriptionForCurrentDecennale,
 } from "@/lib/decennale-payment-progress"
+import { loadContratExcerpts } from "@/lib/client-dossier-excerpt"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
 import { prisma } from "@/lib/prisma"
 import { buildSignatureSessionFromContrat } from "@/lib/decennale-session-from-contrat"
@@ -22,12 +23,7 @@ export async function GET() {
 
     const userId = session.user.id
 
-    const contrats = await prisma.document.findMany({
-      where: { userId, type: "contrat" },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-      select: { numero: true, data: true, createdAt: true },
-    })
+    const contrats = await loadContratExcerpts(userId)
     const contrat = contrats.find((row) => isDecennaleContractData(row.data))
     if (!contrat) {
       return NextResponse.json({ available: false, reason: "pas_de_contrat_decennale" })

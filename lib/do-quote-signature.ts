@@ -1,3 +1,4 @@
+import { loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
 import { SITE_URL } from "@/lib/site-url"
 import { prepareDoContractForPdf } from "@/lib/do-attestation-source"
@@ -56,10 +57,7 @@ export async function openDoQuoteSignature(contractId: string): Promise<OpenDoQu
 
   const email = contract.user?.email?.trim().toLowerCase() || ""
   const clientLabel = contract.user?.raisonSociale?.trim() || contract.clientName.trim()
-  const existingRows = await prisma.pendingSignature.findMany({
-    where: { userId: contract.userId },
-    select: { signatureRequestId: true, contractData: true },
-  })
+  const existingRows = await loadPendingSignatureExcerpts(contract.userId, { limit: 50 })
   for (const row of existingRows) {
     const data = readContractObject(row.contractData)
     if (isDoQuoteSignatureData(data) && data.insuranceContractId === contract.id) {

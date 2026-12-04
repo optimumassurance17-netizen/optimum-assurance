@@ -16,6 +16,7 @@ import { readResponseJson } from "@/lib/read-response-json"
 import { trackConversion } from "@/lib/conversion-tracking"
 import { safeRepriseHref } from "@/lib/decennale-reprise"
 import { primeMensuelle } from "@/lib/premium"
+import { slimStoredSignature } from "@/lib/signature-session-storage"
 
 /** Paiement mensuel : 1er mois + frais en CB, puis prélèvements SEPA mensuels automatiques. */
 const PERIODICITE: PeriodicitePrelevement = "mensuel"
@@ -32,34 +33,50 @@ export default function MandatSepaPage() {
   const [titulaire, setTitulaire] = useState("")
   const [accepteSepa, setAccepteSepa] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (typeof window === "undefined") return
     trackConversion("mandat_sepa_started", { product: "decennale", source: "mandat-sepa" })
 
-    const mandatStored = sessionStorage.getItem(STORAGE_KEYS.mandatSepa)
-    const stored = sessionStorage.getItem(STORAGE_KEYS.signature)
-
-    const applyStored = (raw: string) => {
-      const parsed = JSON.parse(raw) as SouscriptionData
+    const applyPayload = (payload: SouscriptionData) => {
+      const slim = slimStoredSignature(payload as SouscriptionData & Record<string, unknown>)
+      try {
+        sessionStorage.setItem(STORAGE_KEYS.signature, JSON.stringify(slim))
+      } catch {
+        // Le formulaire s'affiche même si le navigateur refuse d'enregistrer le dossier.
+      }
+      const mandatStored = sessionStorage.getItem(STORAGE_KEYS.mandatSepa)
+      const holder =
+        typeof slim.representantLegal === "string" && slim.representantLegal.trim()
+          ? slim.representantLegal
+          : typeof slim.raisonSociale === "string"
+            ? slim.raisonSociale
+            : ""
       queueMicrotask(() => {
-        setData(parsed)
-        setTitulaire(parsed.representantLegal || parsed.raisonSociale)
-        if (mandatStored) {
-          const m = JSON.parse(mandatStored) as { iban?: string; titulaireCompte?: string }
-          if (m.iban) setIban(m.iban)
-          if (m.titulaireCompte) setTitulaire(m.titulaireCompte)
+        setLoadError(null)
+        setData(slim)
+        setTitulaire(holder)
+        if (!mandatStored) return
+        try {
+          const saved = JSON.parse(mandatStored) as { iban?: string; titulaireCompte?: string }
+          if (saved.iban) setIban(saved.iban)
+          if (saved.titulaireCompte) setTitulaire(saved.titulaireCompte)
+        } catch {
+          sessionStorage.removeItem(STORAGE_KEYS.mandatSepa)
         }
       })
     }
 
+    const stored = sessionStorage.getItem(STORAGE_KEYS.signature)
     if (stored) {
       try {
-        applyStored(stored)
+        applyPayload(JSON.parse(stored) as SouscriptionData)
+        return
       } catch {
-        router.replace("/devis")
+        sessionStorage.removeItem(STORAGE_KEYS.signature)
       }
-      return
     }
 
     if (sessionStatus === "loading") return
@@ -76,43 +93,50 @@ export default function MandatSepaPage() {
         const json = await readResponseJson<{
           available?: boolean
           reason?: string
-          signaturePayload?: SouscriptionData & {
-            signedContractNumero?: string
-            signedContractData?: Record<string, unknown>
-            yousignContractNumero?: string
-            yousignContractData?: Record<string, unknown>
-          }
+          signaturePayload?: SouscriptionData
         }>(res)
         if (cancelled) return
-        if (!res.ok || !json.available || !json.signaturePayload) {
-          if (json.reason === "deja_paye") {
-            router.replace("/espace-client")
-            return
-          }
-          try {
-            const reprise = await fetch("/api/client/decennale-reprise")
-            const body = await readResponseJson<{ href?: string }>(reprise)
-            router.replace(reprise.ok ? safeRepriseHref(body.href, "/mandat-sepa") : "/espace-client")
-          } catch {
-            router.replace("/espace-client")
-          }
+        if (res.ok && json.available && json.signaturePayload) {
+          applyPayload(json.signaturePayload)
           return
         }
-        sessionStorage.setItem(STORAGE_KEYS.signature, JSON.stringify(json.signaturePayload))
-        applyStored(sessionStorage.getItem(STORAGE_KEYS.signature) || "")
+        if (json.reason === "deja_paye") {
+          router.replace("/espace-client")
+          return
+        }
+        try {
+          const reprise = await fetch("/api/client/decennale-reprise")
+          const body = await readResponseJson<{ href?: string }>(reprise)
+          if (cancelled) return
+          if (
+            reprise.ok &&
+            body.href &&
+            body.href !== "/mandat-sepa" &&
+            body.href !== "/paiement"
+          ) {
+            router.replace(safeRepriseHref(body.href, "/mandat-sepa"))
+            return
+          }
+        } catch {
+          // On reste sur la page et on explique l'échec.
+        }
+        setLoadError("Le mandat SEPA n'a pas pu être ouvert. Réessayez.")
       } catch {
-        if (!cancelled) router.replace("/espace-client")
+        if (!cancelled) setLoadError("Le mandat SEPA n'a pas pu être ouvert. Réessayez.")
       }
     })()
 
     return () => {
       cancelled = true
     }
-  }, [router, sessionStatus])
+  }, [router, sessionStatus, attempt])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!data?.tarif) return
+    if (!data?.tarif) {
+      setError("Le montant du contrat est introuvable. Réessayez depuis votre espace client.")
+      return
+    }
 
     const ibanClean = normalizeIban(iban)
     const ibanErr = getIbanValidationMessage(ibanClean)
@@ -149,8 +173,32 @@ export default function MandatSepaPage() {
 
   if (!data) {
     return (
-      <main className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <p className="text-[#171717]">Chargement...</p>
+      <main className="min-h-screen bg-slate-50">
+        <Header />
+        <div className="max-w-2xl mx-auto px-6 py-16">
+          {loadError ? (
+            <>
+              <h1 className="text-3xl font-semibold mb-4 text-black">IBAN et mandat SEPA</h1>
+              <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm">
+                {loadError}
+              </div>
+              <button
+                type="button"
+                onClick={() => setAttempt((current) => current + 1)}
+                className="mt-6 w-full bg-[#2563eb] text-white py-4 rounded-xl hover:bg-[#1d4ed8] transition font-medium"
+              >
+                Réessayer
+              </button>
+              <p className="text-center text-sm text-[#171717] mt-6">
+                <Link href="/espace-client" className="text-[#2563eb] hover:underline">
+                  Retour à l&apos;espace client
+                </Link>
+              </p>
+            </>
+          ) : (
+            <p className="text-[#171717] text-center">Chargement...</p>
+          )}
+        </div>
       </main>
     )
   }
