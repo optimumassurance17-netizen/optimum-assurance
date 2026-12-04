@@ -173,7 +173,14 @@ export default async function DommageOuvragePage({
 
         <div className="bg-[#fafafa] rounded-2xl border border-[#e5e5e5] p-6 mb-10">
           <h2 className="text-xl font-bold text-[#0a0a0a] mb-4">Guides utiles pour votre projet</h2>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Link
+              href="/guides/fonctionnement-dommage-ouvrage"
+              className="rounded-xl border border-[#e5e5e5] bg-white p-4 hover:border-[#2563eb]/40 hover:bg-[#eff6ff] transition-all"
+            >
+              <p className="font-semibold text-[#0a0a0a]">Comment ça fonctionne</p>
+              <p className="mt-1 text-sm text-[#171717]">Préfinancement des réparations et délais de l&apos;assureur.</p>
+            </Link>
             <Link
               href="/guides/obligation-dommage-ouvrage"
               className="rounded-xl border border-[#e5e5e5] bg-white p-4 hover:border-[#2563eb]/40 hover:bg-[#eff6ff] transition-all"

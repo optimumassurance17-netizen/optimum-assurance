@@ -32,6 +32,20 @@ export default function FAQPage() {
         </p>
         <div className="grid gap-3 sm:grid-cols-2 mb-8">
           <Link
+            href="/guides/fonctionnement-assurance-decennale"
+            className="rounded-xl border border-slate-200 bg-white p-4 hover:border-[#2563eb]/40 hover:bg-slate-50 transition-all"
+          >
+            <p className="font-semibold text-[#0a0a0a]">Comment fonctionne la décennale</p>
+            <p className="mt-1 text-sm text-[#171717]">Réception, garanties d&apos;un an, de deux ans et de dix ans.</p>
+          </Link>
+          <Link
+            href="/guides/fonctionnement-dommage-ouvrage"
+            className="rounded-xl border border-slate-200 bg-white p-4 hover:border-[#2563eb]/40 hover:bg-slate-50 transition-all"
+          >
+            <p className="font-semibold text-[#0a0a0a]">Comment fonctionne la dommage ouvrage</p>
+            <p className="mt-1 text-sm text-[#171717]">Préfinancement des réparations et délais de l&apos;assureur.</p>
+          </Link>
+          <Link
             href="/guides/obligation-decennale"
             className="rounded-xl border border-slate-200 bg-white p-4 hover:border-[#2563eb]/40 hover:bg-slate-50 transition-all"
           >

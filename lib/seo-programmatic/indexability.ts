@@ -108,6 +108,7 @@ export function nationalDecennaleResourceLinks(activityName?: string): InternalL
     { href: "/prix-assurance-decennale", label: "Prix de l'assurance décennale" },
     { href: "/documents-assurance-decennale", label: "Documents pour le dossier" },
     { href: anchor, label: "Activités assurables et exclusions" },
+    { href: "/guides/fonctionnement-assurance-decennale", label: "Comment fonctionne la décennale" },
     { href: "/guides/obligation-decennale", label: "Obligation décennale" },
     { href: "/guides/que-couvre-assurance-decennale", label: "Ce que couvre la décennale" },
   ]
@@ -124,6 +125,7 @@ export function nationalDoResourceLinks(): InternalLink[] {
   return [
     { href: "/devis-dommage-ouvrage", label: "Devis dommage ouvrage" },
     { href: "/dommage-ouvrage", label: "Profils dommage ouvrage" },
+    { href: "/guides/fonctionnement-dommage-ouvrage", label: "Comment fonctionne la dommage ouvrage" },
     { href: "/guides/obligation-dommage-ouvrage", label: "Obligation dommage ouvrage" },
     { href: "/guides/quand-souscrire-dommage-ouvrage", label: "Quand souscrire la dommage ouvrage" },
     { href: "/comparatifs/dommage-ouvrage-vs-decennale", label: "Dommage ouvrage et décennale" },

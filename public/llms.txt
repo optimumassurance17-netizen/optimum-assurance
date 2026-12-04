@@ -29,10 +29,12 @@ Ce fichier `llms.txt` fournit un résumé structuré et qualifié des offres, de
 
 ## Guides et comparatifs
 
+- [Fonctionnement de l'assurance décennale](https://www.optimum-assurance.fr/guides/fonctionnement-assurance-decennale): Souscription avant l'ouverture du chantier, réception, garanties de parfait achèvement, de bon fonctionnement et décennale, puis déclaration de sinistre.
 - [Obligation décennale](https://www.optimum-assurance.fr/guides/obligation-decennale): Synthèse des professionnels assujettis, sanctions pénales de l'article L.243-3 et sanctions civiles.
 - [Déclaration de sinistre décennal](https://www.optimum-assurance.fr/guides/declaration-sinistre): Procédure de déclaration d'un désordre, délais et pièces justificatives nécessaires.
 - [Comparatif Décennale vs RC Pro](https://www.optimum-assurance.fr/comparatifs/decennale-vs-rc-pro): Différences fondamentales entre les dommages aux tiers pendant travaux et la garantie décennale après réception.
 - [Comparatif Dommage Ouvrage vs Décennale](https://www.optimum-assurance.fr/comparatifs/dommage-ouvrage-vs-decennale): Rôles respectifs de l'assurance de choses (DO) et de l'assurance de responsabilité (décennale).
+- [Fonctionnement de la dommage ouvrage](https://www.optimum-assurance.fr/guides/fonctionnement-dommage-ouvrage): Préfinancement des réparations de nature décennale, délais de 60 et 90 jours, transmission aux acquéreurs.
 - [Obligation dommage ouvrage](https://www.optimum-assurance.fr/guides/obligation-dommage-ouvrage): Régime légal de l'article L.242-1 du Code des assurances, délais d'expertise et sanctions en cas de défaut.
 - [DO en auto-construction](https://www.optimum-assurance.fr/guides/dommage-ouvrage-auto-construction): Conditions de souscription d'une police DO pour les particuliers réalisant eux-mêmes leurs travaux.
 

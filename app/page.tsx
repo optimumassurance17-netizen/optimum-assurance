@@ -700,8 +700,20 @@ export default function Home() {
         <div className="max-w-6xl mx-auto">
           <h2 className="text-2xl font-bold text-slate-900 mb-2 text-center">Guides décennale et dommage ouvrage</h2>
           <p className="text-[#171717] text-center mb-8 max-w-xl mx-auto">
-            Couverture, attestation, prix, différence avec la dommage ouvrage, pièces du dossier.
+            Le fonctionnement de chaque assurance, puis la couverture, l&apos;attestation, le prix et les pièces du dossier.
           </p>
+          <div className="grid gap-4 md:grid-cols-2 mb-8">
+            <Link href="/guides/fonctionnement-assurance-decennale" className="p-5 bg-blue-50 rounded-xl border border-blue-100 hover:border-blue-600/40 transition-all group">
+              <p className="text-xs font-bold uppercase tracking-wide text-blue-700 mb-2">Décennale</p>
+              <p className="font-semibold text-slate-900 group-hover:text-blue-600">Comment fonctionne l&apos;assurance décennale ?</p>
+              <p className="text-sm text-[#171717] mt-1">Réception, garanties d&apos;un an, de deux ans et de dix ans, puis déclaration de sinistre.</p>
+            </Link>
+            <Link href="/guides/fonctionnement-dommage-ouvrage" className="p-5 bg-blue-50 rounded-xl border border-blue-100 hover:border-blue-600/40 transition-all group">
+              <p className="text-xs font-bold uppercase tracking-wide text-blue-700 mb-2">Dommage ouvrage</p>
+              <p className="font-semibold text-slate-900 group-hover:text-blue-600">Comment fonctionne l&apos;assurance dommage ouvrage ?</p>
+              <p className="text-sm text-[#171717] mt-1">Préfinancement des réparations, délais de l&apos;assureur et transmission à l&apos;acquéreur.</p>
+            </Link>
+          </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {GUIDES_SEO.map((guide) => (
               <Link key={guide.slug} href={`/guides/${guide.slug}`} className="p-5 bg-[var(--background)] rounded-xl border border-[#e5e5e5] hover:border-blue-600/40 hover:bg-blue-50 transition-all group">

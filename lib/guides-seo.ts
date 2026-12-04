@@ -59,6 +59,121 @@ export const GUIDES_SEO = [
   },
   {
     topic: "decennale",
+    slug: "fonctionnement-assurance-decennale",
+    title: "Comment fonctionne l'assurance décennale ?",
+    description:
+      "Souscription avant le chantier, réception, puis garanties d'un an, de deux ans et de dix ans. Comment fonctionne l'assurance décennale.",
+    h1: "Comment fonctionne l'assurance décennale ?",
+    shortAnswer:
+      "L'entreprise la souscrit avant l'ouverture du chantier. À la réception, trois délais partent : un an pour réparer les défauts signalés, deux ans pour les équipements dissociables, dix ans pour les dommages qui menacent la solidité ou l'usage de l'ouvrage. L'assurance paie cette responsabilité de dix ans, pour les activités déclarées.",
+    datePublished: "2026-12-04T01:00:00+00:00",
+    dateModified: "2026-12-04T01:00:00+00:00",
+    content: [
+      {
+        type: "p",
+        text: "L'assurance décennale n'attend pas qu'un client prouve une faute. Elle couvre la responsabilité que la loi fait peser sur le constructeur après la réception. Ce guide suit le parcours réel : qui souscrit, à quel moment, ce qui est garanti, ce qui ne l'est pas, et comment un sinistre se déclare. Le contrat signé et les activités déclarées restent la référence en cas de désordre.",
+      },
+      {
+        type: "h2",
+        text: "Qui doit la souscrire",
+      },
+      {
+        type: "p",
+        text: "La loi Spinetta du 4 janvier 1978 vise le constructeur lié au maître d'ouvrage par un contrat d'entreprise : artisan, société de bâtiment, architecte, maître d'œuvre, bureau d'études, vendeur après achèvement ou promoteur. Le professionnel doit être assuré avant d'ouvrir le chantier. Le sous-traitant n'a pas le même contrat direct avec le maître d'ouvrage : la loi ne lui impose pas la même obligation, mais le donneur d'ordre exige souvent une assurance adaptée.",
+      },
+      {
+        type: "h2",
+        text: "Avant l'ouverture du chantier",
+      },
+      {
+        type: "p",
+        text: "L'ouverture du chantier doit avoir lieu pendant la période de validité du contrat. L'attestation se remet avec le devis et la facture. Elle indique l'entreprise, l'assureur, les dates et les activités couvertes. Un métier absent de cette liste n'est pas garanti, même si l'entreprise a une attestation pour un autre lot.",
+      },
+      {
+        type: "p",
+        text: "Une fois le chantier ouvert sous contrat, la garantie de cet ouvrage continue pendant dix ans à compter de la réception, y compris si le contrat annuel n'est pas reconduit ensuite. Cela ne couvre pas les chantiers ouverts après la fin du contrat : il faut alors une nouvelle attestation.",
+      },
+      {
+        type: "h2",
+        text: "La réception fait partir les délais",
+      },
+      {
+        type: "p",
+        text: "La réception est l'acte par lequel le maître d'ouvrage accepte l'ouvrage, avec ou sans réserves. Le procès-verbal en fixe la date. Le délai de dix ans court à compter du lendemain de cette réception. Un défaut visible non noté dans les réserves est en principe accepté. Un désordre caché à cette date peut encore relever d'une garantie, selon sa nature.",
+      },
+      {
+        type: "h2",
+        text: "Trois garanties, trois durées",
+      },
+      {
+        type: "p",
+        text: "Après la réception, le maître d'ouvrage ne met pas la même garantie en jeu pour une fissure de structure et pour un robinet qui fuit. Les trois régimes partent le même jour, mais ils ne visent pas les mêmes désordres.",
+      },
+      {
+        type: "ol",
+        items: [
+          "Garantie de parfait achèvement, un an. L'entrepreneur répare les défauts signalés au procès-verbal et ceux qui apparaissent pendant l'année. Ce n'est pas l'assurance décennale qui les prend en premier : c'est l'entreprise, après une mise en demeure écrite si elle n'intervient pas.",
+          "Garantie de bon fonctionnement, deux ans. Elle vise les éléments d'équipement dissociables, ceux que l'on peut enlever sans abîmer le gros œuvre, comme un ballon d'eau chaude. Le carrelage, la peinture ou une moquette ne sont pas, à eux seuls, des équipements destinés à fonctionner.",
+          "Garantie décennale, dix ans. Elle vise les dommages qui compromettent la solidité de l'ouvrage, ou qui le rendent impropre à sa destination. Elle comprend aussi les éléments d'équipement indissociables, comme une canalisation encastrée ou un chauffage central, et les dommages qui viennent d'un vice du sol.",
+        ],
+      },
+      {
+        type: "h2",
+        text: "Ce que l'assurance paie",
+      },
+      {
+        type: "p",
+        text: "La responsabilité décennale est présumée. Le maître d'ouvrage n'a pas à démontrer une faute : il décrit un dommage grave apparu dans les dix ans. Le constructeur ne s'en exonère que par une cause étrangère. L'assurance obligatoire prend en charge cette responsabilité, dans la limite des activités souscrites, des plafonds et des franchises du contrat. Chez Optimum Assurance, la franchise décennale est de 1 000 € par sinistre. Le plafond est de 3 000 000 € au minimum, ou de deux fois le chiffre d'affaires lorsqu'il est plus élevé.",
+      },
+      {
+        type: "h2",
+        text: "Ce qu'elle ne remplace pas",
+      },
+      {
+        type: "ul",
+        items: [
+          "L'usure normale, le défaut d'entretien et un dommage causé volontairement.",
+          "Un désordre purement esthétique, sans atteinte à la solidité ni à l'usage.",
+          "Les dommages aux tiers pendant le chantier, qui relèvent de la responsabilité civile exploitation ou professionnelle.",
+          "Un lot qui n'est pas écrit sur l'attestation.",
+          "La dommage ouvrage du client : elle préfinance les réparations du maître d'ouvrage, elle ne dispense pas l'entreprise d'être assurée.",
+        ],
+      },
+      {
+        type: "h2",
+        text: "Comment un sinistre se déroule",
+      },
+      {
+        type: "ol",
+        items: [
+          "Le maître d'ouvrage, ou son assureur dommage ouvrage, signale le désordre. L'entreprise accuse réception et transmet le dossier, sans reconnaître seule sa responsabilité.",
+          "L'entreprise déclare le sinistre à son assureur dans le délai du contrat. Chez Optimum, ce délai est de cinq jours ouvrés après la réception de l'avis.",
+          "Le dossier comprend l'avis, les photos, le devis, les factures, le procès-verbal de réception et les échanges avec les autres intervenants.",
+          "L'assureur instruit la garantie. L'entreprise ne promet pas de travaux correctifs sans cet échange.",
+        ],
+      },
+      {
+        type: "h2",
+        text: "Le parcours chez Optimum Assurance",
+      },
+      {
+        type: "ol",
+        items: [
+          "Le devis en ligne part de l'activité et du chiffre d'affaires. Le tarif affiché est indicatif tant que le dossier n'est pas accepté. La cotisation minimale est de 600 € par an.",
+          "La souscription reprend l'entreprise, le SIRET et les activités réellement exercées.",
+          "Le contrat se signe électroniquement. Le mandat SEPA est signé avant le premier paiement.",
+          "Le premier mois et les frais de gestion de 60 € se règlent par carte. Les mois suivants sont prélevés.",
+          "L'attestation est mise dans l'espace client après le paiement, le contrôle du dossier et l'acceptation du risque. Elle porte un QR code de vérification.",
+        ],
+      },
+      {
+        type: "p",
+        text: "Le maître d'ouvrage, lui, souscrit la dommage ouvrage avant l'ouverture du chantier. Les deux assurances se lisent ensemble : l'une couvre la responsabilité de l'entreprise, l'autre permet au propriétaire d'être indemnisé sans attendre le débat sur les responsabilités.",
+      },
+    ],
+  },
+  {
+    topic: "decennale",
     slug: "obligation-decennale",
     title: "L'obligation d'assurance décennale pour les professionnels du BTP",
     description:
@@ -222,6 +337,147 @@ export const GUIDES_SEO = [
       {
         type: "p",
         text: "Oui, il est préférable d'accuser réception du signalement et d'indiquer que le dossier est transmis à votre assureur. En revanche, évitez de reconnaître formellement votre responsabilité ou de promettre des travaux correctifs sans coordination avec l'assureur, afin de ne pas compliquer la gestion du sinistre.",
+      },
+    ],
+  },
+  {
+    topic: "dommage-ouvrage",
+    slug: "fonctionnement-dommage-ouvrage",
+    title: "Comment fonctionne l'assurance dommage ouvrage ?",
+    description:
+      "Le fonctionnement de la dommage ouvrage : souscription avant les travaux, préfinancement des réparations, délais de l'assureur et transmission à l'acquéreur.",
+    h1: "Comment fonctionne l'assurance dommage ouvrage ?",
+    shortAnswer:
+      "Le maître d'ouvrage la souscrit avant l'ouverture du chantier. Elle paie les réparations de nature décennale sans attendre de désigner un responsable. L'assureur se prononce en principe sous 60 jours et présente une offre d'indemnité sous 90 jours, puis se retourne vers les constructeurs et leurs assureurs.",
+    datePublished: "2026-12-04T01:00:00+00:00",
+    dateModified: "2026-12-04T01:00:00+00:00",
+    content: [
+      {
+        type: "p",
+        text: "La dommage ouvrage ne remplace pas l'assurance décennale des entreprises. Elle protège celui qui fait construire : particulier, vendeur, promoteur, mandataire du propriétaire ou syndic. Son rôle est de financer vite les réparations graves, puis de laisser l'assureur chercher les responsables. Ce guide décrit cet enchaînement. Le contrat souscrit précise les ouvrages, le montant et les exclusions.",
+      },
+      {
+        type: "h2",
+        text: "Qui la souscrit, et quand",
+      },
+      {
+        type: "p",
+        text: "L'article L. 242-1 du Code des assurances impose cette assurance avant l'ouverture des travaux de construction, d'extension ou de rénovation importante : structure, fondations, gros œuvre, ou ravalement destiné à l'étanchéité. Le maître d'ouvrage demande en même temps les attestations décennales des entreprises, avec des activités cohérentes avec les lots.",
+      },
+      {
+        type: "p",
+        text: "L'absence d'assurance obligatoire est un délit puni de six mois d'emprisonnement et de 75 000 € d'amende, ou de l'une de ces deux peines. Cette sanction ne vise pas la personne qui construit un logement pour l'occuper elle-même, ou le faire occuper par son conjoint, ses ascendants, ses descendants ou ceux de son conjoint. Elle ne vise pas non plus les personnes morales de droit public. Une banque peut malgré tout refuser le financement, et une entreprise peut refuser d'ouvrir le chantier.",
+      },
+      {
+        type: "h2",
+        text: "Ce qu'elle paie",
+      },
+      {
+        type: "p",
+        text: "Elle couvre le paiement des réparations des dommages relevant de la garantie décennale : ceux qui compromettent la solidité de l'ouvrage, ou qui le rendent impropre à sa destination. Elle vise aussi les éléments d'équipement indissociables du clos, du couvert, des fondations, de l'ossature ou de la viabilité, lorsqu'on ne peut pas les déposer sans abîmer la construction. L'indemnité sert à remettre l'ouvrage en état. Aucune franchise légale ne reste à la charge de l'assuré sur cette garantie obligatoire.",
+      },
+      {
+        type: "h2",
+        text: "Ce qu'elle ne paie pas",
+      },
+      {
+        type: "ul",
+        items: [
+          "Le fait intentionnel ou le dol du souscripteur ou de l'assuré.",
+          "L'usure normale, le défaut d'entretien et l'usage anormal.",
+          "Une cause étrangère : force majeure, fait d'un tiers ou faute du maître d'ouvrage.",
+          "Un équipement dissociable, qui relève de la garantie de bon fonctionnement de deux ans.",
+          "Un défaut seulement esthétique, sans atteinte à la solidité ni à l'usage.",
+        ],
+      },
+      {
+        type: "h2",
+        text: "À partir de quand elle intervient",
+      },
+      {
+        type: "p",
+        text: "La garantie joue pleinement après la garantie de parfait achèvement, donc un an après la réception. Pendant cette première année, c'est l'entrepreneur qui répare les défauts signalés. La dommage ouvrage peut toutefois financer les réparations plus tôt dans deux cas.",
+      },
+      {
+        type: "ul",
+        items: [
+          "Avant la réception : le maître d'ouvrage met l'entrepreneur en demeure de terminer ou de réparer. S'il ne le fait pas et que le contrat est résilié pour inexécution, l'assurance peut prendre en charge les réparations.",
+          "Pendant l'année qui suit la réception : les désordres sont signalés à l'entrepreneur par mise en demeure. S'il ne répare pas, l'assurance peut financer les travaux.",
+        ],
+      },
+      {
+        type: "h2",
+        text: "Déclarer le sinistre",
+      },
+      {
+        type: "p",
+        text: "Dès la connaissance du dommage, la déclaration part dans le délai du contrat. Ce délai ne peut pas être inférieur à cinq jours ouvrés. Elle se fait par lettre recommandée, par envoi électronique recommandé ou contre récépissé. Le droit à indemnisation se prescrit aussi : la déclaration doit intervenir dans les deux ans de la survenance du dommage ou de sa connaissance. Après une vente, c'est l'acquéreur, bénéficiaire de l'assurance, qui saisit l'assureur.",
+      },
+      {
+        type: "p",
+        text: "La déclaration indique le contrat, le propriétaire, l'adresse, la date de réception ou de première occupation, la date de constatation et une description précise des désordres, avec photos et pièces utiles.",
+      },
+      {
+        type: "h2",
+        text: "Les délais de l'assureur",
+      },
+      {
+        type: "p",
+        text: "Les délais se comptent en jours calendaires à partir de la réception de la déclaration. S'ils s'achèvent un samedi, un dimanche ou un jour férié, ils sont reportés au jour ouvrable suivant.",
+      },
+      {
+        type: "ol",
+        items: [
+          "Dix jours pour réclamer les renseignements manquants, si la déclaration n'est pas complète.",
+          "Soixante jours, une fois la déclaration complète, pour faire expertiser les dommages, communiquer le rapport et dire si la garantie est acquise. En dessous de 1 800 €, l'expert n'est pas obligatoire et la réponse est due sous quinze jours.",
+          "Quatre-vingt-dix jours à compter de la réception de la déclaration pour présenter l'offre d'indemnité. En cas de difficulté exceptionnelle, un délai supplémentaire peut être proposé, avec l'accord écrit du maître d'ouvrage, sans dépasser cent trente-cinq jours.",
+          "Quinze jours pour verser l'indemnité après l'acceptation de l'offre. Si l'offre paraît insuffisante et que les travaux ne peuvent pas attendre, une avance d'au moins les trois quarts de l'offre peut être demandée.",
+        ],
+      },
+      {
+        type: "p",
+        text: "S'il estime que la garantie n'est pas due, il le notifie sous quinze jours à compter de la déclaration complète. Si l'assureur dépasse le délai de soixante jours pour se prononcer, le maître d'ouvrage peut, après l'en avoir informé par recommandé, engager les réparations. L'assureur ne peut plus contester la nature des désordres déclarés. Le retard peut majorer l'indemnité d'un intérêt égal au double du taux légal. Le même principe existe si l'offre d'indemnité ou son règlement arrive trop tard.",
+      },
+      {
+        type: "h2",
+        text: "Après le paiement",
+      },
+      {
+        type: "p",
+        text: "L'indemnité est destinée à la remise en état effective. L'assureur peut demander les justificatifs des travaux. Il exerce ensuite ses recours contre les constructeurs responsables et leurs assureurs décennaux. Le maître d'ouvrage n'a pas à attendre l'issue de ces recours pour faire réparer.",
+      },
+      {
+        type: "h2",
+        text: "En cas de revente",
+      },
+      {
+        type: "p",
+        text: "Pendant les dix ans qui suivent la réception, l'assurance se transmet aux propriétaires successifs. L'acte de vente mentionne son existence ou son absence, et l'attestation y est annexée. L'acquéreur doit connaître la date de réception : c'est elle qui fixe la fin de la garantie.",
+      },
+      {
+        type: "h2",
+        text: "Si aucun assureur n'accepte le chantier",
+      },
+      {
+        type: "p",
+        text: "Le maître d'ouvrage peut saisir le Bureau central de tarification. Celui-ci fixe le tarif de la dommage ouvrage auprès de l'assureur choisi. Ce recours ne dispense pas de constituer un dossier : permis, coût, plans, étude de sol lorsqu'elle existe, et attestations des entreprises.",
+      },
+      {
+        type: "h2",
+        text: "Le parcours chez Optimum Assurance",
+      },
+      {
+        type: "ol",
+        items: [
+          "La demande décrit l'opération, le profil du maître d'ouvrage, l'adresse et le coût prévisionnel. Il n'y a pas de tarif instantané : le prix ferme arrive après étude, en général sous 24 heures si le dossier est exploitable.",
+          "Le devis émis se signe électroniquement avant tout virement.",
+          "Le règlement est un virement unique du montant indiqué. L'attestation est délivrée après réception des fonds.",
+          "Les pièces techniques se déposent dans l'espace client. Une formule clos et couvert peut concentrer la garantie sur les lots structurels, lorsque le projet s'y prête.",
+        ],
+      },
+      {
+        type: "p",
+        text: "Sans dommage ouvrage, le propriétaire doit s'adresser directement aux entreprises ou à leurs assureurs. Les réparations attendent alors que les responsabilités soient tranchées. C'est précisément le délai que cette assurance est faite pour éviter.",
       },
     ],
   },

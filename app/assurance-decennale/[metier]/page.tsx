@@ -351,7 +351,14 @@ export default async function MetierPage({
 
         <div className="bg-[#fafafa] rounded-2xl border border-[#e5e5e5] p-6 mb-10">
           <h2 className="text-xl font-bold text-[#0a0a0a] mb-4">Guides utiles pour votre activité</h2>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Link
+              href="/guides/fonctionnement-assurance-decennale"
+              className="rounded-xl border border-[#e5e5e5] bg-white p-4 hover:border-blue-600/40 hover:bg-blue-50 transition-all"
+            >
+              <p className="font-semibold text-[#0a0a0a]">Comment ça fonctionne</p>
+              <p className="mt-1 text-sm text-[#171717]">Réception, délais d&apos;un an, de deux ans et de dix ans.</p>
+            </Link>
             <Link
               href="/guides/obligation-decennale"
               className="rounded-xl border border-[#e5e5e5] bg-white p-4 hover:border-blue-600/40 hover:bg-blue-50 transition-all"

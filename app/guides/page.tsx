@@ -62,7 +62,7 @@ export default function GuidesPage() {
           Guides assurance décennale et dommage ouvrage
         </h1>
         <p className="text-lg text-[#171717] mb-12">
-          Tout ce qu&apos;il faut savoir sur l&apos;assurance décennale BTP et l&apos;assurance dommage ouvrage pour maîtres d&apos;ouvrage.
+          Deux guides expliquent le fonctionnement de l&apos;assurance décennale et de la dommage ouvrage. Les autres précisent l&apos;obligation, le prix, l&apos;attestation et le dossier.
         </p>
 
         <div className="grid gap-4 sm:grid-cols-2 mb-12">

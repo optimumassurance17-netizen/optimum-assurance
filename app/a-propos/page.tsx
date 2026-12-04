@@ -114,6 +114,12 @@ export default function AProposPage() {
         <section className="mb-10 rounded-2xl border border-blue-100 bg-blue-50 p-6">
           <h2 className="mb-3 text-xl font-bold text-[#0a0a0a]">Sources utiles pour comprendre nos garanties</h2>
           <div className="grid gap-3 sm:grid-cols-2">
+            <Link href="/guides/fonctionnement-assurance-decennale" className="font-medium text-blue-700 hover:underline">
+              Comment fonctionne la décennale
+            </Link>
+            <Link href="/guides/fonctionnement-dommage-ouvrage" className="font-medium text-blue-700 hover:underline">
+              Comment fonctionne la dommage ouvrage
+            </Link>
             <Link href="/guides/obligation-decennale" className="font-medium text-blue-700 hover:underline">
               Guide obligation décennale
             </Link>

@@ -100,7 +100,15 @@ export default function DoVsDecennalePage() {
           </p>
           <p>
             Avant de démarrer les travaux, il faut vérifier les attestations des intervenants, rassembler les pièces
-            techniques et clarifier les garanties attendues pour le projet.
+            techniques et clarifier les garanties attendues pour le projet. Le détail du mécanisme est dans les guides{" "}
+            <Link href="/guides/fonctionnement-assurance-decennale" className="font-medium text-[#2563eb] hover:underline">
+              fonctionnement de la décennale
+            </Link>{" "}
+            et{" "}
+            <Link href="/guides/fonctionnement-dommage-ouvrage" className="font-medium text-[#2563eb] hover:underline">
+              fonctionnement de la dommage ouvrage
+            </Link>
+            .
           </p>
         </section>
 

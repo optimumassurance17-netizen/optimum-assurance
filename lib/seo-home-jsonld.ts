@@ -78,6 +78,8 @@ export function buildHomePageJsonLdGraph() {
     { name: "Souscription dommage ouvrage en ligne", path: "/souscription-dommage-ouvrage" },
     { name: "FAQ assurance décennale et dommage ouvrage", path: "/faq" },
     { name: "Guides assurance construction", path: "/guides" },
+    { name: "Fonctionnement de l'assurance décennale", path: "/guides/fonctionnement-assurance-decennale" },
+    { name: "Fonctionnement de la dommage ouvrage", path: "/guides/fonctionnement-dommage-ouvrage" },
     { name: "Guide obligation dommage ouvrage", path: "/guides/obligation-dommage-ouvrage" },
     { name: "Assurance décennale plombier", path: "/assurance-decennale/plombier" },
     { name: "Avis clients Optimum Assurance", path: "/avis" },

@@ -15,7 +15,17 @@ const defaultOgImage = { url: `${baseUrl}/opengraph-image`, width: 1200, height:
 function getRelatedGuides(slug: string) {
   const current = GUIDES_SEO.find((guide) => guide.slug === slug)
   if (!current) return []
-  return GUIDES_SEO.filter((guide) => guide.topic === current.topic && guide.slug !== slug).slice(0, 4)
+  const sameTopic = GUIDES_SEO.filter((guide) => guide.topic === current.topic && guide.slug !== slug)
+  const counterpartSlug =
+    slug === "fonctionnement-assurance-decennale"
+      ? "fonctionnement-dommage-ouvrage"
+      : slug === "fonctionnement-dommage-ouvrage"
+        ? "fonctionnement-assurance-decennale"
+        : null
+  const counterpart = counterpartSlug
+    ? GUIDES_SEO.find((guide) => guide.slug === counterpartSlug)
+    : undefined
+  return [...(counterpart ? [counterpart] : []), ...sameTopic].slice(0, 4)
 }
 
 export async function generateStaticParams() {
@@ -106,6 +116,21 @@ export default async function GuidePage({
                 <h2 key={i} className="text-xl font-bold text-[#0a0a0a] mt-8 mb-4">
                   {block.text}
                 </h2>
+              )
+            }
+            if (block.type === "ol" || block.type === "ul") {
+              const ListTag = block.type === "ol" ? "ol" : "ul"
+              return (
+                <ListTag
+                  key={i}
+                  className={`mb-4 space-y-2 pl-5 text-[#171717] leading-relaxed ${
+                    block.type === "ol" ? "list-decimal" : "list-disc"
+                  }`}
+                >
+                  {block.items.map((item, itemIndex) => (
+                    <li key={itemIndex}>{item}</li>
+                  ))}
+                </ListTag>
               )
             }
             return (

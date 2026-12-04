@@ -175,6 +175,12 @@ export default function DommageOuvrageHubPage() {
               Demander un devis dommage ouvrage
             </Link>
             <Link
+              href="/guides/fonctionnement-dommage-ouvrage"
+              className="inline-flex items-center justify-center rounded-2xl border-2 border-[#2563eb] px-6 py-3 font-semibold text-[#2563eb] transition-all hover:bg-[#eff6ff]"
+            >
+              Comment fonctionne la dommage ouvrage
+            </Link>
+            <Link
               href="/guides/obligation-dommage-ouvrage"
               className="inline-flex items-center justify-center rounded-2xl border-2 border-[#2563eb] px-6 py-3 font-semibold text-[#2563eb] transition-all hover:bg-[#eff6ff]"
             >

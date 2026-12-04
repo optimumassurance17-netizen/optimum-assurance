@@ -251,6 +251,12 @@ export default function AssuranceDecennaleIndexPage() {
             Dommage ouvrage
           </Link>
           <Link
+            href="/guides/fonctionnement-assurance-decennale"
+            className="inline-block border-2 border-[#2563eb] text-[#2563eb] px-8 py-4 rounded-2xl hover:bg-[#eff6ff] font-semibold transition-all"
+          >
+            Comment fonctionne la décennale
+          </Link>
+          <Link
             href="/guides/obligation-decennale"
             className="inline-block border-2 border-[#2563eb] text-[#2563eb] px-8 py-4 rounded-2xl hover:bg-[#eff6ff] font-semibold transition-all"
           >
