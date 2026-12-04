@@ -9,8 +9,14 @@ export function plafondDecennaleDepuisCa(chiffreAffaires: number): number {
   return Math.max(PLAFOND_DECENNALE_MINIMUM_EUR, ca * MULTIPLE_PLAFOND_DECENNALE)
 }
 
+/** Espace normal, pas l'espace fine de toLocaleString : Helvetica l'imprime comme une barre. */
+export function formatEurosGroupes(amount: number): string {
+  const grouped = Math.round(amount).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")
+  return `${grouped} €`
+}
+
 function montantEuros(amount: number): string {
-  return `${amount.toLocaleString("fr-FR")} €`
+  return formatEurosGroupes(amount)
 }
 
 /** Activité du devis dont le périmètre est exactement la liste transmise par le client. */

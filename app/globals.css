@@ -189,6 +189,7 @@ body:has(.gestion-app) select option {
 
   .document-sheet .garanties-table {
     width: 100% !important;
+    table-layout: fixed !important;
     page-break-inside: auto;
     break-inside: auto;
   }

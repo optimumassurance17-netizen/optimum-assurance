@@ -124,7 +124,7 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
     x = PDF_PAGE.marginX,
     maxWidth = PDF_PAGE.contentWidth
   ) => {
-    const lines = wrapLines(sanitizeForPdfLib(text), maxWidth, usedFont, size)
+    const lines = wrapLines(sanitizeForPdfLib(text.replace(/\u20AC/g, " EUR")), maxWidth, usedFont, size)
     for (const line of lines) {
       if (y < PDF_PAGE.marginBottom + lineHeight) continueAttestation(subtitle)
       drawTextPdf(page, line, { x, y, size, font: usedFont, color, maxWidth })
@@ -188,21 +188,56 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
     color: PDF_COLORS.text,
   })
   y -= 18
-  for (const row of decennaleGarantieRows({ activites: activities })) {
-    if (y < PDF_PAGE.marginBottom + 80) continueAttestation("Garanties")
-    drawFlow(
-      `${row.nom} — plafond ${row.plafond} — franchise ${row.franchise}`,
-      fontBold,
-      13,
-      16,
-      PDF_COLORS.text,
-      "Garanties"
-    )
-    drawFlow(row.description, font, 10, 13, PDF_COLORS.text, "Garanties")
-    for (const ouvrage of row.ouvrages ?? []) {
-      drawFlow(`— ${ouvrage}`, font, 10, 13, PDF_COLORS.text, "Garanties")
+  const nameWidth = PDF_PAGE.contentWidth * 0.46
+  const plafondWidth = PDF_PAGE.contentWidth * 0.3
+  const franchiseWidth = PDF_PAGE.contentWidth * 0.24
+  const xPlafond = PDF_PAGE.marginX + nameWidth
+  const xFranchise = xPlafond + plafondWidth
+  const innerWidth = (width: number) => width - 8
+  const linesOf = (text: string, usedFont: typeof font, size: number, width: number) =>
+    wrapLines(sanitizeForPdfLib(text), innerWidth(width), usedFont, size)
+  const paintLines = (
+    lines: string[],
+    x: number,
+    top: number,
+    usedFont: typeof font,
+    size: number,
+    lineHeight: number,
+    width: number,
+    align: "left" | "right"
+  ) => {
+    let lineY = top
+    for (const line of lines) {
+      const textWidth = usedFont.widthOfTextAtSize(line, size)
+      const drawX = align === "right" ? x + innerWidth(width) - textWidth : x
+      drawTextPdf(page, line, { x: drawX, y: lineY, size, font: usedFont, color: PDF_COLORS.text })
+      lineY -= lineHeight
     }
-    y -= 8
+    return lines.length * lineHeight
+  }
+  if (y < PDF_PAGE.marginBottom + 28) continueAttestation("Garanties")
+  paintLines(["Garantie"], PDF_PAGE.marginX, y, fontBold, 9, 12, nameWidth, "left")
+  paintLines(linesOf("Plafond", fontBold, 9, plafondWidth), xPlafond, y, fontBold, 9, 12, plafondWidth, "right")
+  paintLines(linesOf("Franchise", fontBold, 9, franchiseWidth), xFranchise, y, fontBold, 9, 12, franchiseWidth, "right")
+  y -= 16
+  for (const row of decennaleGarantieRows({ activites: activities })) {
+    const nameLines = linesOf(row.nom, fontBold, 9, nameWidth)
+    const descriptionLines = linesOf(row.description, font, 8, nameWidth)
+    const ouvrageLines = (row.ouvrages ?? []).flatMap((ouvrage) => linesOf(`- ${ouvrage}`, font, 8, nameWidth))
+    const leftHeight = (nameLines.length + descriptionLines.length + ouvrageLines.length) * 11
+    const plafondLines = linesOf(row.plafond.replace(/\u20AC/g, "EUR"), fontBold, 8, plafondWidth)
+    const franchiseLines = linesOf(row.franchise.replace(/\u20AC/g, "EUR"), fontBold, 8, franchiseWidth)
+    const rightHeight = Math.max(plafondLines.length, franchiseLines.length) * 11
+    const rowHeight = Math.max(leftHeight, rightHeight) + 8
+    if (y < PDF_PAGE.marginBottom + rowHeight) continueAttestation("Garanties")
+    const top = y
+    let leftY = top
+    leftY -= paintLines(nameLines, PDF_PAGE.marginX, leftY, fontBold, 9, 11, nameWidth, "left")
+    leftY -= paintLines(descriptionLines, PDF_PAGE.marginX, leftY, font, 8, 11, nameWidth, "left")
+    paintLines(ouvrageLines, PDF_PAGE.marginX, leftY, font, 8, 11, nameWidth, "left")
+    paintLines(plafondLines, xPlafond, top, fontBold, 8, 11, plafondWidth, "right")
+    paintLines(franchiseLines, xFranchise, top, fontBold, 8, 11, franchiseWidth, "right")
+    y -= rowHeight
   }
   {
     const continued = drawClausesPaginated({
@@ -272,23 +307,33 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
     color: PDF_COLORS.muted,
   })
   drawTextPdf(page, "TAMPON ASSUREUR", {
-    x: signatureX,
-    y: signatureTopY - 40,
-    size: 8,
+    x: PDF_PAGE.marginX,
+    y: signatureTopY,
+    size: 9,
     font: fontBold,
     color: PDF_COLORS.primary,
   })
-  drawWrappedText(
-    page,
-    "OPTIMUM COURTAGE — Par délégation ACCELERANT INSURANCE",
-    signatureX,
-    signatureTopY - 48,
-    180,
+  drawTextPdf(page, "OPTIMUM COURTAGE", {
+    x: PDF_PAGE.marginX,
+    y: signatureTopY - 14,
+    size: 8,
     font,
-    7,
-    10,
-    PDF_COLORS.muted
-  )
+    color: PDF_COLORS.muted,
+  })
+  drawTextPdf(page, "Par délégation", {
+    x: PDF_PAGE.marginX,
+    y: signatureTopY - 25,
+    size: 8,
+    font,
+    color: PDF_COLORS.muted,
+  })
+  drawTextPdf(page, "ACCELERANT INSURANCE", {
+    x: PDF_PAGE.marginX,
+    y: signatureTopY - 36,
+    size: 8,
+    font,
+    color: PDF_COLORS.muted,
+  })
 
   appendDecennaleActivityDetailsAnnex({
     pdfDoc,

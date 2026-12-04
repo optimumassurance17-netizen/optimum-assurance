@@ -9,6 +9,7 @@ import { pdfTheme, PdfBrandHeader } from "@/lib/pdf/react-pdf-brand"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
 import { decennaleGarantieRows } from "@/lib/decennale-garanties-affichage"
+import { formatEurosGroupes } from "@/lib/garanties-data"
 import { ActivitesDescriptifPages } from "@/components/pdf/ActivitesDescriptifPdf"
 import { DO_GARANTIES_LEGALES } from "@/lib/nomenclature-activites"
 import { DECENNALE_SOUS_TRAITANCE_ATTESTATION, decennaleCadreCompletLines, doCadreCompletLines, doConditionsParticulieresLines } from "@/lib/conditions-particulieres"
@@ -16,32 +17,64 @@ import { readDoDocumentAttestation } from "@/lib/do-attestation-facts"
 import { libelleLotsCouverts, normaliserLotsCouverts } from "@/lib/do-options-lots"
 import { factureDoLignes, presenterFactureDecennale } from "@/lib/facture-montants"
 
+const GARANTIE_COL = { nom: "42%", plafond: "36%", franchise: "22%" } as const
+const keepWord = (word: string) => [word]
+
 function DecennaleGarantiesPdf({ data }: { data: Record<string, unknown> }) {
   const rows = decennaleGarantieRows(data)
   return (
     <View style={{ marginTop: 10 }}>
       <Text style={[pdfTheme.h3, { fontSize: 14 }]}>Garanties, montants et franchise</Text>
       <View style={pdfTheme.tableCard}>
-        <View style={[pdfTheme.tableHeader, { flexDirection: "row" }]}>
-          <Text style={[pdfTheme.tableHeaderText, { width: "60%" }]}>Garantie</Text>
-          <Text style={[pdfTheme.tableHeaderText, { width: "22%", textAlign: "right" }]}>Plafond</Text>
-          <Text style={[pdfTheme.tableHeaderText, { width: "18%", textAlign: "right" }]}>Franchise</Text>
+        <View style={[pdfTheme.tableHeader, { flexDirection: "row", alignItems: "flex-end" }]}>
+          <View style={{ width: GARANTIE_COL.nom, paddingRight: 6 }}>
+            <Text style={pdfTheme.tableHeaderText}>Garantie</Text>
+          </View>
+          <View style={{ width: GARANTIE_COL.plafond, paddingRight: 4 }}>
+            <Text style={[pdfTheme.tableHeaderText, { width: "100%", textAlign: "right" }]} hyphenationCallback={keepWord}>
+              Plafond
+            </Text>
+          </View>
+          <View style={{ width: GARANTIE_COL.franchise }}>
+            <Text style={[pdfTheme.tableHeaderText, { width: "100%", textAlign: "right" }]} hyphenationCallback={keepWord}>
+              Franchise
+            </Text>
+          </View>
         </View>
         {rows.map((row, index) => (
-          <View key={row.nom} style={index === rows.length - 1 ? pdfTheme.rowLast : pdfTheme.row}>
-            <View style={{ width: "60%" }}>
-              <Text style={{ fontSize: 13, fontFamily: "Helvetica-Bold", color: "#0f172a" }}>{row.nom}</Text>
-              <Text style={{ fontSize: 9, color: "#475569", marginTop: 2 }}>{row.description}</Text>
+          <View
+            key={row.nom}
+            style={[index === rows.length - 1 ? pdfTheme.rowLast : pdfTheme.row, { alignItems: "flex-start" }]}
+          >
+            <View style={{ width: GARANTIE_COL.nom, paddingRight: 6 }}>
+              <Text style={{ fontSize: 11, fontFamily: "Helvetica-Bold", color: "#0f172a" }} hyphenationCallback={keepWord}>
+                {row.nom}
+              </Text>
+              <Text style={{ fontSize: 8, color: "#475569", marginTop: 2 }} hyphenationCallback={keepWord}>
+                {row.description}
+              </Text>
               {row.ouvrages?.map((ouvrage) => (
-                <Text key={ouvrage} style={{ fontSize: 9, color: "#0f172a", marginTop: 2 }}>
+                <Text key={ouvrage} style={{ fontSize: 8, color: "#0f172a", marginTop: 2 }}>
                   — {ouvrage}
                 </Text>
               ))}
             </View>
-            <Text style={{ width: "22%", fontSize: 12, textAlign: "right", fontFamily: "Helvetica-Bold", color: "#0f172a" }}>{row.plafond}</Text>
-            <Text style={{ width: "18%", fontSize: 12, textAlign: "right", fontFamily: "Helvetica-Bold", color: "#0f172a" }}>
+          <View style={{ width: GARANTIE_COL.plafond, paddingRight: 4 }}>
+            <Text
+              style={{ width: "100%", fontSize: 8, textAlign: "right", fontFamily: "Helvetica-Bold", color: "#0f172a" }}
+              hyphenationCallback={keepWord}
+            >
+              {row.plafond}
+            </Text>
+          </View>
+          <View style={{ width: GARANTIE_COL.franchise }}>
+            <Text
+              style={{ width: "100%", fontSize: 8, textAlign: "right", fontFamily: "Helvetica-Bold", color: "#0f172a" }}
+              hyphenationCallback={keepWord}
+            >
               {row.franchise}
             </Text>
+          </View>
           </View>
         ))}
       </View>
@@ -268,10 +301,10 @@ export function AttestationPDFPage({
         <Text style={pdfTheme.p}>
           Période : du {d.dateEffet ?? "—"} au {d.dateEcheance ?? "—"}
         </Text>
-        <Text style={pdfTheme.p}>Prime annuelle : {(d.primeAnnuelle ?? 0).toLocaleString("fr-FR")} € TTC</Text>
+        <Text style={pdfTheme.p}>Prime annuelle : {formatEurosGroupes(d.primeAnnuelle ?? 0)} TTC</Text>
         <DecennaleGarantiesPdf data={data} />
       </View>
-      <View style={{ flexDirection: "row", marginTop: 14 }}>
+      <View style={{ flexDirection: "row", marginTop: 14, alignItems: "flex-start" }}>
         <View
           style={{
             width: "46%",
@@ -289,7 +322,7 @@ export function AttestationPDFPage({
             OPTIMUM COURTAGE{"\n"}Par délégation{"\n"}ACCELERANT INSURANCE
           </Text>
         </View>
-        <View style={{ width: "46%", justifyContent: "flex-end" }}>
+        <View style={{ width: "46%", paddingTop: 8 }}>
           <Text style={{ fontSize: 9, fontFamily: "Helvetica-Bold", color: "#0f172a", marginBottom: 8 }}>
             Émission autorisée
           </Text>
@@ -357,7 +390,7 @@ export function AttestationNominativePDFPage({
         <Text style={pdfTheme.p}>
           Période : du {d.dateEffet ?? "—"} au {d.dateEcheance ?? "—"}
         </Text>
-        <Text style={pdfTheme.p}>Prime annuelle : {(d.primeAnnuelle ?? 0).toLocaleString("fr-FR")} € TTC</Text>
+        <Text style={pdfTheme.p}>Prime annuelle : {formatEurosGroupes(d.primeAnnuelle ?? 0)} TTC</Text>
         <DecennaleGarantiesPdf data={data} />
       </View>
 

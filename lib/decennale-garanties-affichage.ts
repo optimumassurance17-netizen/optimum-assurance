@@ -1,4 +1,5 @@
 import {
+  formatEurosGroupes,
   garantiesDecennale,
   mentionGarantieForteDecennale,
   ouvragesGarantisDecennale,
@@ -42,8 +43,8 @@ export function resolveDecennaleFranchisePlafond(data: {
   return {
     franchise,
     plafond,
-    franchiseLabel: `${franchise.toLocaleString("fr-FR")} €`,
-    plafondLabel: plafond != null ? `${plafond.toLocaleString("fr-FR")} €` : garantiesDecennale[0].plafond,
+    franchiseLabel: formatEurosGroupes(franchise),
+    plafondLabel: plafond != null ? formatEurosGroupes(plafond) : garantiesDecennale[0].plafond,
   }
 }
 

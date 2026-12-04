@@ -18,14 +18,14 @@ const pdfjs = require("pdf-parse/lib/pdf.js/v2.0.550/build/pdf.js") as {
       numPages: number
       getPage: (n: number) => Promise<{
         getTextContent: () => Promise<{
-          items: Array<{ str?: string; transform?: number[] }>
+          items: Array<{ str?: string; transform?: number[]; width?: number }>
         }>
       }>
     }>
   }
 }
 
-type TextItem = { page: number; str: string; x: number; y: number }
+type TextItem = { page: number; str: string; x: number; y: number; width: number }
 
 const FOOTER_Y = 70
 
@@ -53,10 +53,53 @@ async function readItems(bytes: Uint8Array): Promise<TextItem[]> {
     const content = await (await doc.getPage(page)).getTextContent()
     for (const item of content.items) {
       if (!item.str || !item.transform) continue
-      items.push({ page, str: item.str, x: item.transform[4], y: item.transform[5] })
+      items.push({
+        page,
+        str: item.str,
+        x: item.transform[4],
+        y: item.transform[5],
+        width: item.width ?? 0,
+      })
     }
   }
   return items
+}
+
+function rightEdge(item: TextItem): number {
+  return item.x + item.width
+}
+
+/** Le plafond et la franchise restent sous leurs titres, sur la même ligne de titres. */
+function assertGarantieColumns(items: TextItem[], label: string) {
+  const plafond = items.find((item) => item.str.trim() === "Plafond")
+  const franchise = items.find((item) => item.str.trim() === "Franchise")
+  assert.ok(plafond, `${label} : titre Plafond absent`)
+  assert.ok(franchise, `${label} : titre Franchise absent`)
+  assert.equal(plafond.page, franchise.page, `${label} : Plafond et Franchise ne sont pas sur la même ligne`)
+  assert.ok(Math.abs(plafond.y - franchise.y) < 3, `${label} : Plafond et Franchise ne sont pas alignés`)
+  assert.ok(plafond.x + 8 < franchise.x, `${label} : Plafond doit rester à gauche de Franchise`)
+
+  const cells = items.filter(
+    (item) =>
+      item.page === plafond.page &&
+      item.y < plafond.y - 2 &&
+      item.y > plafond.y - 180 &&
+      item.str.trim().length > 0 &&
+      item.str.trim().length < 48
+  )
+  const plafondCells = cells.filter((item) => Math.abs(rightEdge(item) - rightEdge(plafond)) < 6)
+  const franchiseCells = cells.filter((item) => Math.abs(rightEdge(item) - rightEdge(franchise)) < 6)
+  assert.ok(
+    plafondCells.length >= 3,
+    `${label} : les plafonds ne sont pas sous le titre (${plafondCells.map((item) => item.str).join(" | ")})`
+  )
+  assert.ok(
+    franchiseCells.length >= 3,
+    `${label} : les franchises ne sont pas sous le titre (${franchiseCells.map((item) => item.str).join(" | ")})`
+  )
+  for (const cell of plafondCells) {
+    assert.ok(cell.x + 4 < franchise.x, `${label} : « ${cell.str} » déborde sur la colonne Franchise`)
+  }
 }
 
 function assertLayout(items: TextItem[], activities: string[]) {
@@ -79,10 +122,15 @@ function assertLayout(items: TextItem[], activities: string[]) {
 
   const signature = items.find((item) => item.str.includes("Signature autorisée"))
   assert.ok(signature, "signature absente")
+  const stamp = items.find((item) => item.page === signature.page && item.str === "TAMPON ASSUREUR")
+  assert.ok(stamp, "tampon absent")
+  assert.ok(Math.abs(stamp.y - signature.y) < 3, "le tampon et la signature ne sont pas sur la même ligne")
+  assert.ok(stamp.x + 40 < signature.x, "le tampon doit rester à gauche de la signature")
   const stampBand = items.filter(
     (item) => item.page === signature.page && item.y <= signature.y + 2 && item.y >= PDF_PAGE.marginBottom
   )
-  const overlapping = stampBand.filter((item) => item.x < signature.x - 8)
+  const stampLabel = /TAMPON ASSUREUR|OPTIMUM COURTAGE|Par délégation|ACCELERANT/
+  const overlapping = stampBand.filter((item) => item.x < signature.x - 8 && !stampLabel.test(item.str))
   assert.deepEqual(
     overlapping.map((item) => item.str),
     [],
@@ -123,12 +171,15 @@ async function main() {
       ],
     }) as Parameters<typeof renderToBuffer>[0]
   )
-  const clientText = (await readItems(new Uint8Array(clientPdf))).map((item) => item.str).join(" ")
+  const clientItems = await readItems(new Uint8Array(clientPdf))
+  const clientText = clientItems.map((item) => item.str).join(" ")
   assert.match(clientText, /ATTESTATION/)
   assert.match(clientText, /Entreprise Impression Test/)
   assert.match(clientText, /Maçonnerie générale/)
   assert.match(clientText, /TAMPON ASSUREUR/)
   assert.doesNotMatch(clientText, /Métiers décennale|Imprimer \/ PDF|Espace client/)
+  assertGarantieColumns(await readItems(shortPdf), "attestation officielle")
+  assertGarantieColumns(clientItems, "attestation client")
 
   console.log("verify-decennale-certificate-layout: ok")
 }

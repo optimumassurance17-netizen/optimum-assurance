@@ -118,8 +118,8 @@ export function AttestationTemplate({ numero, verificationUrl, data }: Attestati
         </a>
       </p>
 
-      <div className="print-keep mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="rounded-full border-2 border-[#1e40af] p-4 text-center">
+      <div className="print-keep mb-8 grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
+        <div className="rounded-xl border-2 border-[#1e40af] p-4 text-center">
           <p className="text-[10px] font-bold tracking-wide text-[#1e40af]">
             TAMPON ASSUREUR
           </p>
@@ -131,7 +131,7 @@ export function AttestationTemplate({ numero, verificationUrl, data }: Attestati
             ACCELERANT INSURANCE
           </p>
         </div>
-        <div className="flex flex-col justify-end">
+        <div>
           <p className="text-xs font-semibold text-[#171717]">Signature autorisée</p>
           <div className="mt-3 border-t border-[#171717] pt-2">
             <p className="text-xs text-[#171717]">Service émission attestations</p>

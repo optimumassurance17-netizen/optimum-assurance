@@ -32,9 +32,9 @@ assert.equal(plafondDecennaleDepuisCa(1_500_000), 3_000_000)
 assert.equal(plafondDecennaleDepuisCa(2_000_000), 4_000_000)
 assert.equal(plafondDecennaleDepuisCa(Number.NaN), 3_000_000)
 
-assert.equal(garantiesDecennale[0].plafond, "3\u202f000\u202f000 €")
-assert.equal(garantiesDecennale[1].plafond, "3\u202f000\u202f000 €")
-assert.equal(garantiesDecennale[2].plafond, "1\u202f000\u202f000 €")
+assert.equal(garantiesDecennale[0].plafond, "3 000 000 €")
+assert.equal(garantiesDecennale[1].plafond, "3 000 000 €")
+assert.equal(garantiesDecennale[2].plafond, "1 000 000 €")
 assert.equal(garantiesDecennale[3].plafond, "Selon conditions contractuelles")
 
 const tarif = calculerTarif({
@@ -49,7 +49,7 @@ assert.equal(tarif.franchise, 1000)
 
 assert.equal(resolveDecennaleFranchisePlafond({ chiffreAffaires: 2_000_000 }).plafond, 4_000_000)
 assert.equal(resolveDecennaleFranchisePlafond({ plafond: 160_000, chiffreAffaires: 80_000 }).plafond, 160_000)
-assert.equal(resolveDecennaleFranchisePlafond({}).plafondLabel, "3\u202f000\u202f000 €")
+assert.equal(resolveDecennaleFranchisePlafond({}).plafondLabel, "3 000 000 €")
 
 const cadre = DECENNALE_CP_CADRE.join("\n")
 assert.match(cadre, /au moins 3\u202f000\u202f000 €/)

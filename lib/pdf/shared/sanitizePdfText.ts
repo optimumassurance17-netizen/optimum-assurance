@@ -11,6 +11,7 @@ export function sanitizeForPdfLib(text: string): string {
     .replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB]/g, '"')
     .replace(/[\u2013\u2014\u2015\u2212]/g, "-")
     .replace(/\u2026/g, "...")
+    .replace(/\u20AC/g, " EUR")
 
   let out = ""
   for (let i = 0; i < s.length; i++) {
