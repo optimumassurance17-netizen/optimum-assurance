@@ -137,7 +137,14 @@ import {
   ASSURANCE_TITRE_BIEN_LABELS,
   ASSURANCE_TITRE_OPERATION_LABELS,
 } from "@/lib/assurance-titre-types"
-import { describeClientPayment, echeanceFicheHref, pendingCardEcheanceId } from "@/lib/client-echeances"
+import {
+  cardLinkIsExpired,
+  describeClientPayment,
+  echeanceFicheHref,
+  paymentEcheanceLabel,
+  pendingCardEcheanceId,
+  readOpenCardTarget,
+} from "@/lib/client-echeances"
 import { isDisplayedQuoteExpired } from "@/lib/quote-validity"
 import { selectNewDevisInbox } from "@/lib/new-devis-inbox"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
@@ -760,6 +767,8 @@ export default function GestionPage() {
   const [dashboardLoadKey, setDashboardLoadKey] = useState(0)
   const [creatingLeadAccountId, setCreatingLeadAccountId] = useState<string | null>(null)
   const [sendingClientAccessId, setSendingClientAccessId] = useState<string | null>(null)
+  const [openingPaymentLinkId, setOpeningPaymentLinkId] = useState<string | null>(null)
+  const [createdPaymentLinks, setCreatedPaymentLinks] = useState<Record<string, string>>({})
   const customDevisPdfInputRef = useRef<HTMLInputElement>(null)
   const [customDevisUserFilter, setCustomDevisUserFilter] = useState("")
   const [customDevisUserId, setCustomDevisUserId] = useState("")
@@ -1045,6 +1054,70 @@ export default function GestionPage() {
       setToast({ message: err instanceof Error ? err.message : "Erreur création compte", type: "error" })
     } finally {
       setCreatingLeadAccountId(null)
+    }
+  }
+
+  const copyPaymentLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      setToast({ message: "Lien de paiement copié.", type: "success" })
+    } catch {
+      setToast({ message: `Lien de paiement : ${url}`, type: "warning" })
+    }
+  }
+
+  const openClientPaymentLink = async (userId: string) => {
+    setOpeningPaymentLinkId(userId)
+    try {
+      const res = await fetch(`/api/gestion/clients/${userId}`, { cache: "no-store" })
+      const fiche = await readResponseJson<{
+        error?: string
+        echeances?: { id: string; paid: boolean; label: string }[]
+      }>(res)
+      if (!res.ok) throw new Error(fiche.error || "Fiche client inaccessible.")
+      const next = fiche.echeances?.find((echeance) => !echeance.paid)
+      if (!next) {
+        setToast({ message: "Aucune échéance à régler sur cette fiche.", type: "warning" })
+        return
+      }
+      const pay = await fetch(`/api/gestion/clients/${userId}/echeances`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ echeanceId: next.id, action: "carte" }),
+      })
+      const body = await readResponseJson<{
+        error?: string
+        checkoutUrl?: string
+        emailSent?: boolean
+        sentTo?: string
+        reused?: boolean
+        alreadyPaid?: boolean
+      }>(pay)
+      if (!pay.ok && !body.checkoutUrl) {
+        throw new Error(body.error || "Impossible d'ouvrir le lien de paiement.")
+      }
+      if (body.checkoutUrl) {
+        setCreatedPaymentLinks((current) => ({ ...current, [userId]: body.checkoutUrl! }))
+      }
+      const detail = body.checkoutUrl ? ` Lien : ${body.checkoutUrl}` : ""
+      setToast({
+        message: body.alreadyPaid
+          ? "Cette échéance est déjà réglée."
+          : body.emailSent === false
+            ? `Email non envoyé.${detail}`
+            : body.reused
+              ? `Lien déjà ouvert, renvoyé à ${body.sentTo || "le client"}.${detail}`
+              : `Lien de paiement envoyé à ${body.sentTo || "le client"}.${detail}`,
+        type: body.emailSent === false ? "warning" : "success",
+      })
+      await reloadDashboard()
+    } catch (err) {
+      setToast({
+        message: err instanceof Error ? err.message : "Lien de paiement impossible.",
+        type: "error",
+      })
+    } finally {
+      setOpeningPaymentLinkId(null)
     }
   }
 
@@ -1546,6 +1619,33 @@ export default function GestionPage() {
     )
   }, [data])
   const filteredUsers = useMemo(() => (data ? filterUsersBySearch(data.users, searchQuery) : []), [data, searchQuery])
+  const paymentLinksByUser = useMemo(() => {
+    const grouped = new Map<string, { url: string; label: string }[]>()
+    if (!data) return grouped
+    const latest = new Map<string, { url: string; label: string; sentAt: string }>()
+    for (const payment of data.payments) {
+      if (payment.status !== "pending") continue
+      if (payment.molliePaymentId.startsWith("manuel_") || payment.molliePaymentId.startsWith("virement_")) continue
+      if (cardLinkIsExpired(payment.metadata)) continue
+      const target = readOpenCardTarget(payment.metadata)
+      if (!target?.checkoutUrl) continue
+      const key = `${payment.userId}:${target.echeanceId}`
+      const previous = latest.get(key)
+      if (previous && previous.sentAt > payment.createdAt) continue
+      latest.set(key, {
+        url: target.checkoutUrl,
+        label: paymentEcheanceLabel(payment.metadata) || "Paiement",
+        sentAt: payment.createdAt,
+      })
+    }
+    for (const [key, link] of latest) {
+      const userId = key.slice(0, key.indexOf(":"))
+      const rows = grouped.get(userId) ?? []
+      rows.push({ url: link.url, label: link.label })
+      grouped.set(userId, rows)
+    }
+    return grouped
+  }, [data])
   const filteredPayments = useMemo(() => (data ? filterBySearch(data.payments, searchQuery) : []), [data, searchQuery])
   const filteredAttestations = useMemo(() => filterBySearch(attestations, searchQuery), [attestations, searchQuery])
   const filteredContrats = useMemo(() => filterBySearch(contrats, searchQuery), [contrats, searchQuery])
@@ -4682,6 +4782,45 @@ export default function GestionPage() {
                             >
                               {sendingClientAccessId === u.id ? "Envoi accès..." : "Créer / renvoyer accès client"}
                             </button>
+                            {(() => {
+                              const links = paymentLinksByUser.get(u.id) ?? []
+                              const created = createdPaymentLinks[u.id]
+                              const visible = created && !links.some((link) => link.url === created)
+                                ? [...links, { url: created, label: "Paiement" }]
+                                : links
+                              if (visible.length > 0) {
+                                return visible.map((link) => (
+                                  <div key={link.url} className="max-w-[18rem]">
+                                    <p className="text-[11px] text-gray-300">{link.label}</p>
+                                    <a
+                                      href={link.url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="block break-all text-[11px] text-sky-300 underline"
+                                    >
+                                      {link.url}
+                                    </a>
+                                    <button
+                                      type="button"
+                                      onClick={() => void copyPaymentLink(link.url)}
+                                      className="text-[11px] font-medium text-emerald-300 hover:text-emerald-200"
+                                    >
+                                      Copier le lien
+                                    </button>
+                                  </div>
+                                ))
+                              }
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={openingPaymentLinkId === u.id}
+                                  onClick={() => void openClientPaymentLink(u.id)}
+                                  className="text-xs text-sky-300 hover:text-sky-200 font-medium disabled:opacity-50"
+                                >
+                                  {openingPaymentLinkId === u.id ? "Ouverture…" : "Envoyer le lien de paiement"}
+                                </button>
+                              )
+                            })()}
                             <DocumentRequestButton
                               userId={u.id}
                               disabled={!u.email?.trim()}

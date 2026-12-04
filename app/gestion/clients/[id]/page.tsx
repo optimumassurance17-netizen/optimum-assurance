@@ -522,6 +522,19 @@ export default function ClientDetailPage() {
 
   const { user, documents, payments, avenantFees } = data
   const echeances = data.echeances ?? []
+  const liensPaiement = echeances.filter(
+    (echeance): echeance is typeof echeance & { checkoutUrl: string } =>
+      echeance.cardLinkStatus === "open" && Boolean(echeance.checkoutUrl)
+  )
+  const prochaineEcheanceImpayee = echeances.find((echeance) => !echeance.paid) ?? null
+  const copyPaymentLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      setToast({ message: "Lien de paiement copié.", type: "success" })
+    } catch {
+      setToast({ message: `Lien de paiement : ${url}`, type: "warning" })
+    }
+  }
   const documentRequests = data.documentRequests ?? []
   const insuranceContracts = data.insuranceContracts ?? []
   const pendingDoQuote = describePendingDoQuote({
@@ -751,7 +764,7 @@ export default function ClientDetailPage() {
       }
       if (action === "carte" && body.checkoutUrl && body.emailSent === false) {
         setToast({
-          message: `Email non envoyé. Lien carte : ${body.checkoutUrl}`,
+          message: `Email non envoyé. Lien de paiement : ${body.checkoutUrl}`,
           type: "warning",
         })
         return
@@ -775,12 +788,13 @@ export default function ClientDetailPage() {
         })
         return
       }
+      const lien = body.checkoutUrl ? ` Lien : ${body.checkoutUrl}` : ""
       setToast({
         message: body.alreadyPaid
           ? "Échéance marquée comme réglée."
           : body.reused
-            ? `Lien déjà ouvert, renvoyé à ${body.sentTo || user.email}.`
-            : `Lien de paiement carte envoyé à ${body.sentTo || user.email}.`,
+            ? `Lien déjà ouvert, renvoyé à ${body.sentTo || user.email}.${lien}`
+            : `Lien de paiement envoyé à ${body.sentTo || user.email}.${lien}`,
         type: "success",
       })
     } catch (err) {
@@ -1127,6 +1141,49 @@ export default function ClientDetailPage() {
             >
               {coordonneesOuvertes ? "Masquer les coordonnées" : "Modifier les coordonnées"}
             </button>
+          </div>
+          <div className="mb-4 rounded-xl border border-sky-800/70 bg-sky-950/20 p-4">
+            <p className="text-sm font-medium text-white">Lien de paiement</p>
+            {liensPaiement.length > 0 ? (
+              <div className="mt-3 space-y-3">
+                {liensPaiement.map((echeance) => (
+                  <div key={echeance.id}>
+                    <p className="text-xs text-sky-100">{echeance.label}</p>
+                    <a
+                      href={echeance.checkoutUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1 block break-all text-sm text-sky-300 underline"
+                    >
+                      {echeance.checkoutUrl}
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void copyPaymentLink(echeance.checkoutUrl)}
+                      className="mt-1 text-xs font-medium text-emerald-300 hover:text-emerald-200"
+                    >
+                      Copier le lien
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : prochaineEcheanceImpayee ? (
+              <div className="mt-3">
+                <p className="text-xs text-gray-300">
+                  Aucun lien ouvert. Celui de {prochaineEcheanceImpayee.label.toLowerCase()} est envoyé au client et affiché ici.
+                </p>
+                <button
+                  type="button"
+                  disabled={echeanceBusy !== null}
+                  onClick={() => void handleEcheance(prochaineEcheanceImpayee.id, "carte")}
+                  className="mt-2 rounded-lg bg-[#2563eb] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1d4ed8] disabled:opacity-50"
+                >
+                  {echeanceBusy === `${prochaineEcheanceImpayee.id}:carte` ? "Ouverture…" : "Lien de paiement"}
+                </button>
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-gray-300">Aucune échéance à régler.</p>
+            )}
           </div>
           <div className="mb-4 rounded-xl border border-gray-700 bg-[#202020] p-4">
             <ClientQuickSearch
@@ -2750,7 +2807,30 @@ export default function ClientDetailPage() {
                                   ? "Lien envoyé"
                                   : "Règlement par carte bancaire"}
                             </button>
-                            {echeance.cardLinkStatus === "open" && echeance.cardLinkSentAt ? (
+                            {echeance.cardLinkStatus === "open" && echeance.checkoutUrl ? (
+                              <span className="flex min-w-[12rem] max-w-xs flex-col gap-1 self-center">
+                                <a
+                                  href={echeance.checkoutUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="break-all text-xs text-sky-300 underline"
+                                >
+                                  {echeance.checkoutUrl}
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => void copyPaymentLink(echeance.checkoutUrl!)}
+                                  className="self-start text-[11px] font-medium text-emerald-300 hover:text-emerald-200"
+                                >
+                                  Copier le lien
+                                </button>
+                                {echeance.cardLinkSentAt ? (
+                                  <span className="text-xs text-sky-200">
+                                    Envoyé le {new Date(echeance.cardLinkSentAt).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}
+                                  </span>
+                                ) : null}
+                              </span>
+                            ) : echeance.cardLinkStatus === "open" && echeance.cardLinkSentAt ? (
                               <span className="self-center text-xs text-sky-200">
                                 Envoyé le {new Date(echeance.cardLinkSentAt).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}
                               </span>
