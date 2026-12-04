@@ -56,6 +56,7 @@
     "test:ads-robot": "tsx scripts/verify-ads-robot.ts",
     "test:factures": "tsx scripts/verify-facture-montants.ts",
     "test:signature-do": "tsx scripts/verify-signature-do.ts",
+    "test:signature-robuste": "tsx scripts/verify-signature-robuste.ts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "e2e:seed-admin": "node scripts/seed-e2e-admin.mjs",

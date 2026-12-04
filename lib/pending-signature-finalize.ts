@@ -81,7 +81,12 @@ async function createDecennaleContractDocument(
   signatureRequestId: string
 ): Promise<{ id: string }> {
   const keptContract = async (id: string) => {
-    await collapseDecennaleContractDuplicates({ userId, keepDocumentId: id })
+    try {
+      await collapseDecennaleContractDuplicates({ userId, keepDocumentId: id })
+    } catch (error) {
+      // Le contrat signé existe déjà : un nettoyage raté ne doit pas faire échouer la signature.
+      console.warn("[pending-signature-finalize] anciens contrats non retirés:", error)
+    }
     return { id }
   }
 
@@ -349,7 +354,7 @@ export async function applyPendingFinalize(
       })
     }
 
-    await prisma.pendingSignature.delete({
+    await prisma.pendingSignature.deleteMany({
       where: { signatureRequestId: pending.signatureRequestId },
     })
     return { documentId: null }
@@ -424,7 +429,7 @@ export async function applyPendingFinalize(
     console.warn("[pending-signature-finalize] attestation non sinistralité non créée:", error)
   }
 
-  await prisma.pendingSignature.delete({
+  await prisma.pendingSignature.deleteMany({
     where: { signatureRequestId: pending.signatureRequestId },
   })
   return { documentId: created.id }
