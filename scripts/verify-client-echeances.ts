@@ -177,8 +177,9 @@ const moments = paidAttestationMoments([
 ])
 assert(attestationIdFromPaymentMetadata(JSON.stringify({ attestationId: "doc2" })) === "doc2", "le paiement identifie l'attestation")
 assert(moments.get("doc2")?.toISOString() === "2026-06-02T00:00:00.000Z", "la date de règlement de l'attestation est conservée")
-assert(paymentMethodLabel(null, "manuel_1") === "Règlement manuel", "un paiement manuel est identifié")
-assert(paymentMethodLabel(JSON.stringify({ type: "virement_externe" }), "virement_1") === "Virement", "un virement externe est identifié")
+assert(paymentMethodLabel(null, "manuel_1") === "Virement direct", "un règlement manuel est un virement direct du client")
+assert(paymentMethodLabel(JSON.stringify({ type: "echeance_manuelle" })) === "Virement direct", "une validation manuelle reste un virement direct")
+assert(paymentMethodLabel(JSON.stringify({ type: "virement_externe" }), "virement_1") === "Virement direct", "un virement externe est un virement direct")
 assert(
   paymentEcheanceLabel(JSON.stringify({ type: "virement_externe", label: "Échéance 2" })) === "Échéance 2",
   "le virement externe garde le nom de l'échéance"
@@ -329,7 +330,7 @@ const describedVirement = describeClientPayment({
   molliePaymentId: "virement_1",
   metadata: JSON.stringify({ type: "virement_externe", label: "Échéance 2", virementReference: "VIR 08/10" }),
 })
-assert(describedVirement.methodLabel === "Virement" && describedVirement.echeanceLabel === "Échéance 2", "l'historique client nomme le virement")
+assert(describedVirement.methodLabel === "Virement direct" && describedVirement.echeanceLabel === "Échéance 2", "l'historique client nomme le virement direct")
 assert(describedVirement.virementReference === "VIR 08/10" && describedVirement.statusLabel === "Payé", "l'historique client montre la référence")
 assert(
   clientPaymentStatusLabel("pending", "Prélèvement SEPA") === "En attente",
@@ -340,7 +341,7 @@ assert(
   "un contrat virement porte son produit"
 )
 assert(
-  contractLifecyclePresentation({ productType: "do", contractNumber: "DO-1", status: "pending" }).methodLabel === "Virement",
+  contractLifecyclePresentation({ productType: "do", contractNumber: "DO-1", status: "pending" }).methodLabel === "Virement direct",
   "un paiement de contrat est un virement"
 )
 
@@ -439,6 +440,7 @@ assert(clientPayments.includes("contractLifecyclePresentation"), "les virements 
 assert(!clientPayments.includes("checkoutUrl"), "l'historique client ne renvoie pas l'adresse de paiement")
 const reconciliation = readFileSync(new URL("../lib/mollie-paid-reconciliation.ts", import.meta.url), "utf8")
 assert(reconciliation.includes('remote.kind !== "paid"'), "seuls les paiements encaissés chez Mollie sont repris")
+assert(reconciliation.includes("isMollieChargeId"), "un virement direct saisi en gestion n'est pas relu chez Mollie")
 assert(reconciliation.includes("applyEcheancePaidEffects"), "une échéance encaissée chez Mollie est soldée")
 assert(!reconciliation.includes("payments.create") && !reconciliation.includes("paymentLinks.create"), "la vérification ne crée aucun paiement")
 assert(clientPayments.includes("reconcilePaidMolliePayments"), "l'historique client vérifie Mollie avant d'afficher les paiements")

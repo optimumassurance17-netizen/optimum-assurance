@@ -426,13 +426,19 @@ export function pendingCardEcheanceId(
   return readOpenCardTarget(payment.metadata)?.echeanceId ?? null
 }
 
-export function paymentMethodLabel(metadata: string | null | undefined, molliePaymentId?: string | null): string | null {
-  if (molliePaymentId?.startsWith("virement_")) return "Virement"
-  if (molliePaymentId?.startsWith("manuel_")) return "Règlement manuel"
+/** Virement arrivé sur le compte, saisi en gestion, sans encaissement Mollie. */
+export function isDirectClientWire(metadata: string | null | undefined, molliePaymentId?: string | null): boolean {
+  if (molliePaymentId?.startsWith("virement_") || molliePaymentId?.startsWith("manuel_")) return true
+  if (molliePaymentId?.startsWith("manual-do-") || molliePaymentId?.startsWith("manual-rc-")) return true
   const parsed = parseMetadataRecord(metadata)
   const type = typeof parsed?.type === "string" ? parsed.type : ""
-  if (type === "virement_externe") return "Virement"
-  if (type === "echeance_manuelle") return "Règlement manuel"
+  return type === "virement_externe" || type === "echeance_manuelle"
+}
+
+export function paymentMethodLabel(metadata: string | null | undefined, molliePaymentId?: string | null): string | null {
+  if (isDirectClientWire(metadata, molliePaymentId)) return "Virement direct"
+  const parsed = parseMetadataRecord(metadata)
+  const type = typeof parsed?.type === "string" ? parsed.type : ""
   if (type === "sepa_trimestre") return "Prélèvement SEPA"
   if (type === "echeance_carte" || type === "regularisation" || type === "decennale_premier_trimestre") return "Carte"
   return null
@@ -586,7 +592,7 @@ export function contractLifecyclePresentation(input: {
   status: string
 }): {
   echeanceLabel: string
-  methodLabel: "Virement"
+  methodLabel: "Virement direct"
   statusLabel: string
   virementReference: null
 } {
@@ -601,8 +607,8 @@ export function contractLifecyclePresentation(input: {
   const number = input.contractNumber?.trim()
   return {
     echeanceLabel: number ? `${product} ${number}` : product,
-    methodLabel: "Virement",
-    statusLabel: clientPaymentStatusLabel(input.status, "Virement"),
+    methodLabel: "Virement direct",
+    statusLabel: clientPaymentStatusLabel(input.status, "Virement direct"),
     virementReference: null,
   }
 }

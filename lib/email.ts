@@ -298,14 +298,14 @@ export const EMAIL_TEMPLATES = {
   ) => {
     const recu =
       mode === "virement"
-        ? `votre virement pour ${label.toLowerCase()}`
+        ? `votre virement direct pour ${label.toLowerCase()}`
         : `le paiement de ${label.toLowerCase()}`
     const safeRecu =
       mode === "virement"
-        ? `votre virement pour <strong>${escapeHtmlForEmail(label.toLowerCase())}</strong>`
+        ? `votre virement direct pour <strong>${escapeHtmlForEmail(label.toLowerCase())}</strong>`
         : `le paiement de <strong>${escapeHtmlForEmail(label.toLowerCase())}</strong>`
     return {
-      subject: `${mode === "virement" ? "Virement reçu" : "Paiement reçu"} — ${label} - Optimum Assurance`,
+      subject: `${mode === "virement" ? "Virement direct reçu" : "Paiement reçu"} — ${label} - Optimum Assurance`,
       text: `Bonjour ${raisonSociale},\n\nNous avons bien reçu ${recu}.\n\nMontant : ${montant.toLocaleString("fr-FR")} €\n\nCordialement,\nOptimum Assurance`,
       html: `<p>Bonjour ${escapeHtmlForEmail(raisonSociale)},</p><p>Nous avons bien reçu ${safeRecu}.</p><p><strong>Montant :</strong> ${montant.toLocaleString("fr-FR")} €</p><p>Cordialement,<br>Optimum Assurance</p>`,
     }

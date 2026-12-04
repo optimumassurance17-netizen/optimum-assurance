@@ -779,7 +779,7 @@ export default function ClientDetailPage() {
           setToast({ message: "Cette échéance est déjà réglée.", type: "success" })
           return
         }
-        const recorded = action === "virement" ? "Virement enregistré" : "Échéance marquée comme réglée"
+        const recorded = "Virement direct enregistré"
         setToast({
           message: body.emailSent === false
             ? body.warning || `${recorded}. Le reçu n'a pas pu être envoyé.`

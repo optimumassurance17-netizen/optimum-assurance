@@ -373,9 +373,7 @@ export async function POST(
           ok: true,
           emailSent: false,
           warning:
-            action === "virement"
-              ? "Virement enregistré, mais le reçu n'a pas pu être envoyé."
-              : "Échéance marquée comme réglée, mais le reçu n'a pas pu être envoyé.",
+            "Virement direct enregistré, mais le reçu n'a pas pu être envoyé.",
           echeances,
         })
       }
