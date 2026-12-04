@@ -91,6 +91,11 @@ const lignesMerule = decennaleGarantieRows({
   chiffreAffaires: 1_000_000,
 })
 assert.match(lignesMerule[0].description, new RegExp(MENTION_GARANTIE_FORTE_CHAMPIGNONS.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+const plomberie = ACTIVITE_CATALOGUE["Plomberie sanitaire"]
+const pompe = ACTIVITE_CATALOGUE["Pompe à chaleur"]
+assert.match(plomberie.description, /pompes à chaleur/)
+assert.ok(!plomberie.exclusions.some((item) => /pompe à chaleur/i.test(item)))
+assert.match(pompe.description, /pompes à chaleur/)
 assert.equal(lignesMerule[0].plafond.replace(/\s/g, " "), "3 000 000 €")
 const tarifMerule = calculerTarif({
   chiffreAffaires: 1_000_000,

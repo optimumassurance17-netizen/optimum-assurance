@@ -130,8 +130,8 @@ export const ACTIVITE_CATALOGUE: Record<string, ActiviteFiche> = {
     exclusions: ["Pose de capteurs solaires", "Voirie et génie civil de parking public", "Réseau public de distribution au-delà du raccordement", "Bornes simplement posées sans raccordement fixe"],
   },
   "Plomberie sanitaire": {
-    description: "Eau chaude et froide sanitaires, appareils, réseaux de fluide ou de gaz, distribution de chauffage par eau y compris les radiateurs, gouttières, descentes d'eaux pluviales et solins. Les tranchées de raccordement sont accessoires.",
-    exclusions: ["Appareils de production de chauffage (chaudière, pompe à chaleur, poêle)", "Installations de géothermie", "Pose de capteurs solaires intégrés"],
+    description: "Eau chaude et froide sanitaires, appareils, réseaux de fluide ou de gaz, distribution de chauffage par eau y compris les radiateurs, pose et raccordement de pompes à chaleur air-eau ou air-air, gouttières, descentes d'eaux pluviales et solins. Les tranchées de raccordement sont accessoires.",
+    exclusions: ["Chaudières et poêles", "Installations de géothermie", "Pose de capteurs solaires intégrés"],
   },
   "Chauffage central": {
     description: "Production et distribution de chauffage à eau chaude, radiateurs ou planchers, et eau chaude sanitaire associée.",
@@ -142,7 +142,7 @@ export const ACTIVITE_CATALOGUE: Record<string, ActiviteFiche> = {
     exclusions: ["Système de captage géothermique", "Pose de capteurs solaires intégrés", "Inserts, cheminées, fours et cheminées industriels", "Réseau gaz en voirie"],
   },
   "Pompe à chaleur": {
-    description: "Pose de pompes à chaleur air-eau ou air-air raccordées au bâtiment, unités extérieures comprises.",
+    description: "Pose et raccordement de pompes à chaleur air-eau ou air-air au bâtiment, unités extérieures comprises, y compris les liaisons hydrauliques ou aérauliques.",
     exclusions: ["Système de captage géothermique", "Pose de capteurs solaires intégrés", "Inserts et cheminées", "Piscines et leur chauffage"],
   },
   Climatisation: {

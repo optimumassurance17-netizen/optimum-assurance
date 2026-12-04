@@ -69,8 +69,8 @@ const CODE_DEFINITION_OVERRIDES: Record<string, string> = {
   "4.4": "Plâtrerie, cloisons, doublages et plafonds intérieurs concourant à la destination des locaux.",
   "4.7": "Travaux de peinture technique et finition de protection des supports.",
   "4.9": "Revêtements de sols durs, chapes et sols coulés.",
-  "5.1": "Installations de plomberie sanitaire, réseaux de distribution et évacuation.",
-  "5.2": "Installations de chauffage et réseaux thermiques bâtiment.",
+  "5.1": "Installations de plomberie sanitaire, réseaux de distribution et d'évacuation, et pompes à chaleur raccordées au bâtiment.",
+  "5.2": "Installations de chauffage, pompes à chaleur et réseaux thermiques du bâtiment.",
   "5.4": "Installations d'aéraulique, climatisation et conditionnement d'air.",
   "5.5": "Installations électriques et télécommunications intégrées au bâtiment.",
 }

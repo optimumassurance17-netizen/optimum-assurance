@@ -95,6 +95,9 @@ export const ACTIVITE_TO_NOMENCLATURE: Record<string, NomenclatureItem[]> = {
   Plomberie: [
     { code: "5.1", libelleOfficiel: "Plomberie", categorie: "lots-techniques" },
   ],
+  "Pompe à chaleur": [
+    { code: "5.2", libelleOfficiel: "Chauffages et installations thermiques", categorie: "lots-techniques" },
+  ],
   Chauffage: [
     { code: "5.2", libelleOfficiel: "Chauffages et installations thermiques", categorie: "lots-techniques" },
   ],
@@ -357,9 +360,15 @@ export const ACTIVITE_EXCLUSIONS: Record<string, string[]> = {
     "Ouvrages de télécommunications et de distribution d'énergie",
   ],
   Plomberie: [
-    "Installations d'appareils de production de chauffage",
+    "Chaudières et poêles",
     "Installations de géothermie",
     "Pose de capteurs solaires intégrés",
+  ],
+  "Pompe à chaleur": [
+    "Système de captage géothermique",
+    "Pose de capteurs solaires intégrés",
+    "Inserts et cheminées",
+    "Piscines et leur chauffage",
   ],
   Chauffage: [
     "Système de captage géothermique",

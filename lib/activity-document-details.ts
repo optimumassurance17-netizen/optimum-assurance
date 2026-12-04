@@ -73,9 +73,9 @@ const CODE_DEFINITIONS: Record<string, string> = {
   "4.11": "Isolation intérieure thermique et acoustique.",
   "4.12": "Isolation frigorifique des locaux, circuits et équipements.",
   "5.1":
-    "Plomberie : installation de production/distribution/évacuation d'eau et réseaux associés (hors production de chauffage, géothermie et capteurs solaires intégrés).",
+    "Plomberie : installation de production, distribution et évacuation d'eau, réseaux associés et pompes à chaleur air-eau ou air-air (hors chaudières, poêles, géothermie et capteurs solaires intégrés).",
   "5.2":
-    "Chauffages et installations thermiques, incluant production/distribution de chauffage et eau chaude sanitaire.",
+    "Chauffages et installations thermiques, incluant la production et la distribution de chauffage, les pompes à chaleur et l'eau chaude sanitaire.",
   "5.4":
     "Installations d'aéraulique, climatisation et conditionnement d'air (production, distribution, évacuation).",
   "5.5":
