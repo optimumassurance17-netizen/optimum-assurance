@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
+import { loadContratExcerpts } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
 import { calculerTarif } from "@/lib/tarification"
 import { asJsonObject } from "@/lib/json-object"
@@ -72,23 +73,30 @@ function parseBaselineFromDocument(doc: {
 }
 
 async function getUserBaseline(userId: string): Promise<Baseline | null> {
-  const docs = await prisma.document.findMany({
-    where: {
-      userId,
-      type: { in: ["contrat", "devis", "attestation"] },
-    },
-    select: {
-      id: true,
-      type: true,
-      numero: true,
-      data: true,
-      createdAt: true,
-    },
-    orderBy: { createdAt: "desc" },
-    take: 40,
-  })
+  const [contrats, docs] = await Promise.all([
+    loadContratExcerpts(userId, 20),
+    prisma.document.findMany({
+      where: {
+        userId,
+        type: { in: ["devis", "attestation"] },
+      },
+      select: {
+        id: true,
+        type: true,
+        numero: true,
+        data: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 40,
+    }),
+  ])
+  const sources = [
+    ...contrats.map((contrat) => ({ ...contrat, type: "contrat" as const })),
+    ...docs,
+  ].sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
 
-  for (const doc of docs) {
+  for (const doc of sources) {
     const baseline = parseBaselineFromDocument(doc)
     if (baseline) return baseline
   }

@@ -8,6 +8,7 @@ import { logAdminActivity } from "@/lib/admin-activity"
 import { syncContratAvenantDocumentsFromUser } from "@/lib/sync-user-document-identity"
 import { asJsonObject } from "@/lib/json-object"
 import { fetchUserDocumentReviews } from "@/lib/user-document-review"
+import { loadContratExcerpts, loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
 import { LOCAL_SIGNED_DOCUMENT_TYPE } from "@/lib/esign/local-signature-fallback"
@@ -143,13 +144,14 @@ export async function GET(
 
     await collapseDecennaleContractDuplicates({ userId: id })
 
-    const [documents, payments, avenantFees, notes, sinistres, userDocuments, insuranceContracts, devoirConseilLogs, devisAutonomy, rcFabriquantLeads] =
+    const [documentRows, contratExcerpts, payments, avenantFees, notes, sinistres, userDocuments, insuranceContracts, devoirConseilLogs, devisAutonomy, rcFabriquantLeads] =
       await Promise.all([
       prisma.document.findMany({
         where: { userId: id, type: { not: LOCAL_SIGNED_DOCUMENT_TYPE } },
-        select: { id: true, type: true, numero: true, status: true, createdAt: true, data: true },
+        select: { id: true, type: true, numero: true, status: true, createdAt: true },
         orderBy: { createdAt: "asc" },
       }),
+      loadContratExcerpts(id, 50),
       prisma.payment.findMany({
         where: { userId: id },
         select: { id: true, amount: true, status: true, paidAt: true, createdAt: true, metadata: true, molliePaymentId: true },
@@ -235,6 +237,11 @@ export async function GET(
     ])
 
     const contractById = new Map(insuranceContracts.map((c) => [c.id, c] as const))
+    const contratDataById = new Map(contratExcerpts.map((row) => [row.id, row.data]))
+    const documents = documentRows.map((row) => ({
+      ...row,
+      data: contratDataById.get(row.id) ?? "",
+    }))
     const documentById = new Map(documents.map((d) => [d.id, d] as const))
     const devoirConseilIds = devoirConseilLogs.map((row) => row.id)
     const insuranceContractIds = insuranceContracts.map((row) => row.id)
@@ -387,12 +394,7 @@ export async function GET(
     )
     const pendingSignatures = await withSchemaDriftFallback(
       () =>
-        prisma.pendingSignature.findMany({
-          where: { userId: id },
-          select: { signatureRequestId: true, contractNumero: true, contractData: true, createdAt: true },
-          orderBy: { createdAt: "desc" },
-          take: 10,
-        }),
+        loadPendingSignatureExcerpts(id, { limit: 10 }),
       []
     )
     const pendingIds = pendingSignatures.map((row) => row.signatureRequestId)

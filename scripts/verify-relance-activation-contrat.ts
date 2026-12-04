@@ -15,7 +15,7 @@ assert.ok(route.includes('contractDispatch: "automatic"'))
 assert.ok(route.includes('signatureDispatch: sendSignatureReminders ? "manual-confirmed" : "held"'))
 assert.ok(route.includes("for (const contract of approvedContracts)"))
 assert.equal(route.includes("for (const contract of sendSignatureReminders"), false)
-assert.ok(route.includes("sendSignatureReminders\n        ? prisma.pendingSignature.findMany"))
+assert.ok(route.includes("sendSignatureReminders\n        ? loadRecentPendingSignatureExcerpts"))
 
 const activation = vercel.crons.find((cron) => cron.path.includes("rappel-dossiers-incomplets"))
 assert.ok(activation, "le cron d'activation est planifié")

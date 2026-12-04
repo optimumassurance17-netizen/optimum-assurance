@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
 import { generateQuarterlyScheduleInsurancePdf, readSchedulePrime } from "@/lib/insurance-contract-schedule-pdf"
 import type { InsuranceContract } from "@/lib/prisma-client"
+import { loadDocumentExcerptById } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
 
 function parseAnchor(value: unknown, fallback: Date): Date {
@@ -30,7 +31,7 @@ export async function GET(
     }
 
     const { id } = await params
-    const document = await prisma.document.findFirst({ where: { id } })
+    const document = await loadDocumentExcerptById(id)
     if (!document || (document.userId !== session.user.id && !isAdmin(session))) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
     }

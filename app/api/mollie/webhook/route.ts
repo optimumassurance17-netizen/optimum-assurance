@@ -20,6 +20,7 @@ import { stringRecordFromMetadata } from "@/lib/client-echeances"
 import { applyEcheancePaidEffects } from "@/lib/client-echeance-service"
 import { sendEcheancePaidReceipt } from "@/lib/echeance-receipt"
 import { findStoredCardLinkForPayment, settleStoredCardLink } from "@/lib/gestion-card-link"
+import { loadDocumentExcerptById } from "@/lib/client-dossier-excerpt"
 import { readDoDocumentAttestation } from "@/lib/do-attestation-facts"
 import { normaliserLotsCouverts } from "@/lib/do-options-lots"
 import { factureDecennaleLignes, factureDoLignes } from "@/lib/facture-montants"
@@ -165,17 +166,14 @@ export async function POST(request: NextRequest) {
       }
 
       if (metadata.type === "devis_do" && metadata.documentId) {
-        const doc = await prisma.document.findUnique({
-          where: { id: metadata.documentId },
-          select: { userId: true, data: true, numero: true },
-        })
+        const doc = await loadDocumentExcerptById(metadata.documentId)
         if (doc) {
           user = await prisma.user.findUnique({
             where: { id: doc.userId },
             select: { id: true, email: true, raisonSociale: true, adresse: true, codePostal: true, ville: true },
           })
           if (user && !alreadyProcessed) {
-            const devisData = JSON.parse(doc.data) as {
+            const devisData = JSON.parse(doc.data || "{}") as {
               raisonSociale?: string
               adresseOperation?: string
               codePostal?: string

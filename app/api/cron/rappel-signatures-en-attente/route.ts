@@ -8,6 +8,7 @@ import { logAdminActivity } from "@/lib/admin-activity"
 import { sendOperationsAlert } from "@/lib/operations-alert"
 import { isReminderUnsubscribed } from "@/lib/reminder-unsubscribe"
 import { signatureReminderPayload } from "@/lib/signature-reminder"
+import { loadRecentPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { quoteStillValidSince } from "@/lib/quote-validity"
 
 const CLIENT_REMINDER_AFTER_HOURS = 24
@@ -39,10 +40,11 @@ export async function GET(request: NextRequest) {
     const dayKey = dayKeyUtc(now)
     const clientReminderThreshold = new Date(now.getTime() - CLIENT_REMINDER_AFTER_HOURS * 60 * 60 * 1000)
 
-    const pendingSignatures = await prisma.pendingSignature.findMany({
-      where: { createdAt: { lte: clientReminderThreshold, gt: quoteStillValidSince(now) } },
-      orderBy: { createdAt: "asc" },
-      take: MAX_PENDING_SIGNATURES,
+    const pendingSignatures = await loadRecentPendingSignatureExcerpts({
+      since: quoteStillValidSince(now),
+      until: clientReminderThreshold,
+      oldestFirst: true,
+      limit: MAX_PENDING_SIGNATURES,
     })
 
     if (pendingSignatures.length === 0) {

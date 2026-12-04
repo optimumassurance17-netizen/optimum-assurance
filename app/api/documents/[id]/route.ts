@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
+import { loadDocumentExcerptById } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
 import { extractClientIdentityFromRecord } from "@/lib/client-identity-extract"
 import { syncUserFromDocumentMergedData } from "@/lib/sync-user-document-identity"
@@ -46,9 +47,7 @@ export async function GET(
 
     const { id } = await params
 
-    const document = await prisma.document.findFirst({
-      where: { id, userId: session.user.id },
-    })
+    const document = await loadDocumentExcerptById(id, session.user.id)
 
     if (!document) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
@@ -68,7 +67,17 @@ export async function GET(
       documentId: document.id,
       userId: session.user.id,
     })
-    return NextResponse.json({ ...document, data, allowDevisEdition })
+    return NextResponse.json({
+      id: document.id,
+      userId: document.userId,
+      type: document.type,
+      numero: document.numero,
+      status: document.status,
+      verificationToken: document.verificationToken,
+      createdAt: document.createdAt,
+      data,
+      allowDevisEdition,
+    })
   } catch (error) {
     console.error("Erreur récupération document:", error)
     return NextResponse.json(

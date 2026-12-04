@@ -6,7 +6,8 @@ import { isAdmin } from "@/lib/admin"
 import { prisma } from "@/lib/prisma"
 import { normalizeRcFabriquantLeadStatut } from "@/lib/rc-fabriquant-lead-statuts"
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
-import { LOCAL_SIGNED_DOCUMENT_TYPE, stripSignatureBinariesFromJsonString } from "@/lib/esign/local-signature-fallback"
+import { stripSignatureBinariesFromJsonString } from "@/lib/esign/local-signature-fallback"
+import { loadDocumentExcerpts, loadRecentPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { loadEcheancesASuivre } from "@/lib/client-echeance-service"
 import { collapseSettledCardLinkPayments } from "@/lib/client-echeances"
 import { adminActivityClientHref, adminActivityLabel } from "@/lib/admin-activity-label"
@@ -409,12 +410,7 @@ export async function GET() {
         orderBy: { createdAt: "desc" },
         take: DASH_LIST_LIMIT,
       }),
-      prisma.document.findMany({
-        where: { type: { not: LOCAL_SIGNED_DOCUMENT_TYPE } },
-        include: { user: { select: { email: true, raisonSociale: true } } },
-        orderBy: { createdAt: "desc" },
-        take: DASH_LIST_LIMIT,
-      }),
+      loadDocumentExcerpts({ limit: DASH_LIST_LIMIT }),
       prisma.payment.findMany({
         include: { user: { select: { email: true, raisonSociale: true } } },
         orderBy: { createdAt: "desc" },
@@ -449,9 +445,17 @@ export async function GET() {
       withSchemaDriftFallback(
         () =>
           prisma.resiliationLog.findMany({
-            include: {
+            select: {
+              id: true,
+              adminEmail: true,
+              motif: true,
+              createdAt: true,
               document: {
-                include: { user: { select: { email: true, raisonSociale: true } } },
+                select: {
+                  type: true,
+                  numero: true,
+                  user: { select: { email: true, raisonSociale: true } },
+                },
               },
             },
             orderBy: { createdAt: "desc" },
@@ -471,9 +475,17 @@ export async function GET() {
         () =>
           prisma.resiliationRequest.findMany({
             where: { status: "pending" },
-            include: {
+            select: {
+              id: true,
+              motif: true,
+              createdAt: true,
               document: {
-                include: { user: { select: { email: true, raisonSociale: true } } },
+                select: {
+                  id: true,
+                  type: true,
+                  numero: true,
+                  user: { select: { email: true, raisonSociale: true } },
+                },
               },
             },
             orderBy: { createdAt: "asc" },
@@ -533,10 +545,7 @@ export async function GET() {
       ),
       withSchemaDriftFallback(
         () =>
-          prisma.pendingSignature.findMany({
-            orderBy: { createdAt: "desc" },
-            take: 25,
-          }),
+          loadRecentPendingSignatureExcerpts({ limit: 25 }),
         []
       ),
       withSchemaDriftFallback(

@@ -160,7 +160,11 @@ export default function SignaturePage() {
         signedContractData: result.contractData,
         dateSignature: new Date().toISOString(),
       }
-      sessionStorage.setItem(STORAGE_KEYS.signature, JSON.stringify(dataWithSignature))
+      try {
+        sessionStorage.setItem(STORAGE_KEYS.signature, JSON.stringify(dataWithSignature))
+      } catch {
+        // Le lien de signature suffit si le navigateur refuse le dossier.
+      }
       trackConversion("signature_completed", {
         product: "decennale",
         source: "signature-request-created",

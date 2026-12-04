@@ -1,4 +1,5 @@
 import type { MollieClient } from "@mollie/api-client"
+import { loadUncoveredContratExcerpts } from "@/lib/client-dossier-excerpt"
 import { installmentFromPaymentMetadata } from "@/lib/client-echeances"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
 import { registerDecennaleSepaMandate } from "@/lib/mollie-sepa"
@@ -30,16 +31,7 @@ export async function enrollDecennaleContractsWithStoredIban(
   })
   const coveredUsers = covered.flatMap((row) => (row.mollieMandateId?.trim() ? [row.userId] : []))
 
-  const documents = await prisma.document.findMany({
-    where: {
-      type: "contrat",
-      status: { not: "resilie" },
-      ...(coveredUsers.length ? { userId: { notIn: coveredUsers } } : {}),
-    },
-    select: { userId: true, data: true, createdAt: true },
-    orderBy: { createdAt: "asc" },
-    take: 2000,
-  })
+  const documents = await loadUncoveredContratExcerpts(coveredUsers, 2000)
 
   const contratByUser = new Map<string, { data: string; createdAt: Date }>()
   const oldestAt = new Map<string, number>()

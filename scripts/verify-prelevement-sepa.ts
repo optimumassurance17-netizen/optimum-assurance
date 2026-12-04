@@ -89,8 +89,11 @@ assert(sepaMandateIsUsable("mdt_1", null), "un mandat enregistré est conservé"
 assert(sepaMandateIsUsable("mdt_1", "Mandat invalid") === false, "un mandat invalide peut être remplacé")
 
 const enroll = readFileSync(new URL("../lib/sepa-enroll.ts", import.meta.url), "utf8")
-assert(enroll.includes('type: "contrat"'), "l'enrôlement part des contrats en cours")
-assert(enroll.includes("notIn: coveredUsers"), "un contrat qui a déjà un mandat n'est pas repris")
+const excerpts = readFileSync(new URL("../lib/client-dossier-excerpt.ts", import.meta.url), "utf8")
+assert(enroll.includes("loadUncoveredContratExcerpts"), "l'enrôlement part des contrats en cours")
+assert(excerpts.includes("type = 'contrat'"), "l'enrôlement ne lit que les contrats")
+assert(enroll.includes("loadUncoveredContratExcerpts(coveredUsers"), "un contrat qui a déjà un mandat n'est pas repris")
+assert(excerpts.includes('"userId" NOT IN'), "les clients déjà mandatés sont exclus de la lecture")
 
 const cron = readFileSync(new URL("../app/api/cron/sepa-trimestriel/route.ts", import.meta.url), "utf8")
 assert(cron.includes("createSepaTrimestrePayment"), "le cron crée le paiement Mollie")

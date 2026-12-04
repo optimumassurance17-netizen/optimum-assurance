@@ -1,3 +1,4 @@
+import { loadContratExcerptsForUsers, loadPendingSignatureExcerptsForUsers } from "@/lib/client-dossier-excerpt"
 import { isDecennaleContractData, isDecennalePendingSignatureData } from "@/lib/decennale-contract-data"
 import { Prisma } from "@/lib/prisma-client"
 import { prisma } from "@/lib/prisma"
@@ -30,12 +31,6 @@ export async function indicesParcoursDecennale(emails: string[]): Promise<Map<st
         take: 1,
         select: { id: true },
       },
-      documents: {
-        where: { type: "contrat" },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-        select: { data: true },
-      },
       insuranceContracts: {
         where: { productType: "decennale" },
         take: 1,
@@ -51,21 +46,22 @@ export async function indicesParcoursDecennale(emails: string[]): Promise<Map<st
     current.hasUserAccount = true
     current.hasPaidPayment = user.payments.length > 0
     current.hasDecennaleContract = user.insuranceContracts.length > 0
-    current.hasSignedContractDocument = user.documents.some((document) => isDecennaleContractData(document.data))
     indices.set(email, current)
     userIds.push(user.id)
   }
 
   if (userIds.length === 0) return indices
 
-  let signatures: { userId: string; contractData: string }[] = []
+  const userEmail = new Map(users.map((user) => [user.id, emailParcours(user.email)]))
   try {
-    signatures = await prisma.pendingSignature.findMany({
-      where: { userId: { in: userIds } },
-      select: { userId: true, contractData: true },
-      orderBy: { createdAt: "desc" },
-      take: Math.max(userIds.length * 5, 20),
-    })
+    const contrats = await loadContratExcerptsForUsers(userIds)
+    for (const contrat of contrats) {
+      if (!isDecennaleContractData(contrat.data)) continue
+      const email = userEmail.get(contrat.userId)
+      if (!email) continue
+      const current = indices.get(email)
+      if (current) current.hasSignedContractDocument = true
+    }
   } catch (error) {
     if (
       !(error instanceof Prisma.PrismaClientKnownRequestError) ||
@@ -74,7 +70,18 @@ export async function indicesParcoursDecennale(emails: string[]): Promise<Map<st
       throw error
     }
   }
-  const userEmail = new Map(users.map((user) => [user.id, emailParcours(user.email)]))
+
+  let signatures: { userId: string; contractData: string }[] = []
+  try {
+    signatures = await loadPendingSignatureExcerptsForUsers(userIds)
+  } catch (error) {
+    if (
+      !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+      (error.code !== "P2021" && error.code !== "P2022")
+    ) {
+      throw error
+    }
+  }
   for (const signature of signatures) {
     if (!isDecennalePendingSignatureData(signature.contractData)) continue
     const email = userEmail.get(signature.userId)

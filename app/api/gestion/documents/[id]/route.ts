@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { isAdmin } from "@/lib/admin"
+import { loadDocumentExcerptById } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
 import { logAdminActivity } from "@/lib/admin-activity"
 import { IDENTITY_DOC_KEYS, syncUserFromDocumentMergedData } from "@/lib/sync-user-document-identity"
@@ -49,10 +50,7 @@ export async function GET(
 
     const { id } = await params
 
-    const document = await prisma.document.findFirst({
-      where: { id },
-      include: { user: { select: { raisonSociale: true, email: true } } },
-    })
+    const document = await loadDocumentExcerptById(id)
 
     if (!document) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })

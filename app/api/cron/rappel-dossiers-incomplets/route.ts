@@ -8,6 +8,7 @@ import { sendOperationsAlert } from "@/lib/operations-alert"
 import { logAdminActivity } from "@/lib/admin-activity"
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import { isReminderUnsubscribed } from "@/lib/reminder-unsubscribe"
+import { loadRecentPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { getInsuranceProductLabelLower } from "@/lib/insurance-product"
 
 const CLIENT_REMINDER_AFTER_HOURS = 24
@@ -42,10 +43,10 @@ export async function GET(request: NextRequest) {
 
     const [pendingSignatures, approvedContracts] = await Promise.all([
       sendSignatureReminders
-        ? prisma.pendingSignature.findMany({
-            where: { createdAt: { lte: reminderThreshold } },
-            orderBy: { createdAt: "asc" },
-            take: MAX_PENDING_SIGNATURES,
+        ? loadRecentPendingSignatureExcerpts({
+            until: reminderThreshold,
+            oldestFirst: true,
+            limit: MAX_PENDING_SIGNATURES,
           })
         : Promise.resolve([]),
       prisma.insuranceContract.findMany({

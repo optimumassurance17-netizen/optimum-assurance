@@ -5,6 +5,7 @@ import { sendEmail, EMAIL_TEMPLATES } from "@/lib/email"
 import { logAdminActivity } from "@/lib/admin-activity"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
+import { loadContratExcerpts } from "@/lib/client-dossier-excerpt"
 import { isDecennaleContractData } from "@/lib/decennale-contract-data"
 import { resolveDecennaleFranchisePlafond } from "@/lib/decennale-garanties-affichage"
 import { parseActivitiesJson, parseExclusionsJson } from "@/lib/insurance-contract-activities"
@@ -112,12 +113,7 @@ export async function authorizeDecennaleReprisePasse(input: {
   }
 
   const [contractDocuments, platformContract, attestations, honneurDocuments] = await Promise.all([
-    prisma.document.findMany({
-      where: { userId: user.id, type: "contrat" },
-      select: { id: true, numero: true, data: true, status: true, createdAt: true },
-      take: 20,
-      orderBy: { createdAt: "desc" },
-    }),
+    loadContratExcerpts(user.id, 20),
     prisma.insuranceContract.findFirst({
       where: { userId: user.id, productType: "decennale" },
       select: {
@@ -305,11 +301,15 @@ export async function authorizeDecennaleReprisePasse(input: {
       })
 
   if (contractDocument) {
+    const stored = await prisma.document.findUnique({
+      where: { id: contractDocument.id },
+      select: { data: true },
+    })
     await prisma.document.update({
       where: { id: contractDocument.id },
       data: {
         data: JSON.stringify({
-          ...parseDocumentData(contractDocument.data),
+          ...parseDocumentData(stored?.data ?? contractDocument.data),
           reprisePasse: true,
           dateReprisePasse: dateReprise,
           dateEffet: dateRepriseLabel,

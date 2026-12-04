@@ -1,4 +1,5 @@
 import { plafondDecennaleDepuisCa } from "@/lib/garanties-data"
+import { loadContratExcerpts } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
 import { getNextNumero } from "@/lib/documents"
 import { sendEmail, EMAIL_TEMPLATES } from "@/lib/email"
@@ -46,13 +47,8 @@ function frenchDate(date = new Date()): string {
 }
 
 async function loadDecennaleContract(userId: string): Promise<ContractRow | null> {
-  const documents = await prisma.document.findMany({
-    where: { userId, type: "contrat", status: { not: "resilie" } },
-    select: { id: true, numero: true, status: true, data: true, createdAt: true },
-    orderBy: { createdAt: "desc" },
-    take: 20,
-  })
-  return documents.find((document) => isDecennaleContractData(document.data)) ?? null
+  const documents = await loadContratExcerpts(userId, 20)
+  return documents.find((document) => document.status !== "resilie" && isDecennaleContractData(document.data)) ?? null
 }
 
 function readContractFacts(document: ContractRow | null, platform: {
@@ -244,8 +240,16 @@ export async function ajouterActiviteClient(input: {
   ).lines
   const primeMensuelle = Math.round((quote.nouvellePrimeAnnuelle / 12) * 100) / 100
   const primeTrimestrielle = Math.round((quote.nouvellePrimeAnnuelle / 4) * 100) / 100
+  let storedData: Record<string, unknown> = facts.data
+  if (document) {
+    const stored = await prisma.document.findUnique({
+      where: { id: document.id },
+      select: { data: true },
+    })
+    if (stored?.data) storedData = parseJsonObject(stored.data)
+  }
   const nextData = {
-    ...facts.data,
+    ...storedData,
     activites,
     activitesNormalisees: hierarchy.guaranteedActivitiesFlat.length
       ? hierarchy.guaranteedActivitiesFlat

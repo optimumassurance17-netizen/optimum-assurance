@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth"
 import { renderToBuffer } from "@react-pdf/renderer"
 import React from "react"
 import { authOptions } from "@/lib/auth"
-import { prisma } from "@/lib/prisma"
+import { loadDocumentExcerpts } from "@/lib/client-dossier-excerpt"
 import { DocumentsCombinedPDF } from "@/components/pdf/DocumentsCombinedPDF"
 import { stripSignatureBinaries } from "@/lib/esign/local-signature-fallback"
 import { qrCodePngDataUri } from "@/lib/qr-pdf"
@@ -49,10 +49,7 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    const documents = await prisma.document.findMany({
-      where: { userId: session.user.id },
-      orderBy: { createdAt: "desc" },
-    })
+    const documents = await loadDocumentExcerpts({ userId: session.user.id, limit: 200 })
 
     const allowedTypes = DOC_TYPES_BY_ASSURANCE[assurance]
     const filteredDocuments = sortBySubscriptionOrder(documents.filter((doc) => allowedTypes.has(doc.type)))

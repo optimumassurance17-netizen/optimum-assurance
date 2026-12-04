@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth"
 import { createMollieClient, Locale, PaymentMethod } from "@mollie/api-client"
 import { getMolliePublicBaseUrl } from "@/lib/mollie-public-base-url"
 import { authOptions } from "@/lib/auth"
+import { loadDocumentExcerptById } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
 import {
   assertRecentDdaConsent,
@@ -37,10 +38,10 @@ export async function POST(
 
     const { id: documentId } = await params
 
-    const document = await prisma.document.findFirst({
-      where: { id: documentId, userId: session.user.id, type: "devis_do" },
-      include: { user: { select: { email: true, raisonSociale: true } } },
-    })
+    const document = await loadDocumentExcerptById(documentId, session.user.id)
+    if (document && document.type !== "devis_do") {
+      return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
+    }
 
     if (!document) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
@@ -49,7 +50,7 @@ export async function POST(
       return NextResponse.json({ error: QUOTE_EXPIRED_ERROR }, { status: 410 })
     }
 
-    const data = JSON.parse(document.data) as {
+    const data = JSON.parse(document.data || "{}") as {
       primeAnnuelle: number
       fraisGestion?: number
       fraisCourtage?: number
@@ -71,8 +72,9 @@ export async function POST(
       )
     }
 
-    const email = document.user.email?.trim()
-    if (!email) {
+    const account = document.user
+    const email = account?.email?.trim()
+    if (!account || !email) {
       return NextResponse.json(
         { error: "Email requis pour le paiement par virement (Mollie envoie les instructions)" },
         { status: 400 }
@@ -103,7 +105,7 @@ export async function POST(
 
     const besoins = buildDdaNeedsSummary({
       productType: produit,
-      clientName: document.user.raisonSociale || "Client dommage-ouvrage",
+      clientName: account.raisonSociale || "Client dommage-ouvrage",
       address: data.address,
       projectName: data.projectName || "Opération dommage-ouvrage",
       projectAddress: data.projectAddress,
@@ -128,7 +130,7 @@ export async function POST(
     const mollieClient = createMollieClient({ apiKey })
     const payment = await mollieClient.payments.create({
       amount: { currency: "EUR", value: String(amount.toFixed(2)) },
-      description: `Dommage ouvrage - Devis ${document.numero} - ${document.user.raisonSociale || email}`,
+      description: `Dommage ouvrage - Devis ${document.numero} - ${account.raisonSociale || email}`,
       redirectUrl: `${baseUrl}/confirmation`,
       webhookUrl: `${baseUrl}/api/mollie/webhook`,
       method: PaymentMethod.banktransfer,
@@ -141,7 +143,7 @@ export async function POST(
         documentNumero: document.numero,
         userId: session.user.id,
         email,
-        raisonSociale: document.user.raisonSociale || "",
+        raisonSociale: account.raisonSociale || "",
       },
     })
 

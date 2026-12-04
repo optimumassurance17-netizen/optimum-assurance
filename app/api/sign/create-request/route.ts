@@ -16,9 +16,10 @@ import {
   safeLogMessage,
   stripSignatureBinaries,
 } from "@/lib/esign/local-signature-fallback"
+import { loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { isDecennalePendingSignatureData } from "@/lib/decennale-contract-data"
 import { signatureResumePath } from "@/lib/signature-reminder"
-import { isQuoteExpired } from "@/lib/quote-validity"
+import { isQuoteExpired, quoteStillValidSince } from "@/lib/quote-validity"
 import { resolveUserActivitiesHierarchy } from "@/lib/activity-hierarchy"
 import { generateOptimizedExclusions } from "@/lib/optimized-exclusions"
 import { assertRecentDdaConsent } from "@/lib/dda-compliance"
@@ -161,9 +162,9 @@ export async function POST(request: NextRequest) {
         { status: 412 }
       )
     }
-    const existingRows = await prisma.pendingSignature.findMany({
-      where: { userId: session.user.id },
-      orderBy: { createdAt: "desc" },
+    const existingRows = await loadPendingSignatureExcerpts(session.user.id, {
+      since: quoteStillValidSince(),
+      limit: 20,
     })
     const activeRows = existingRows.filter((row) => !isQuoteExpired(row.createdAt))
     const reusable = activeRows.find((row) => {

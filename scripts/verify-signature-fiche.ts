@@ -202,7 +202,7 @@ assert(!fiche.includes("createSignRequest"), "la page ne crée pas de signature"
 const getRoute = readFileSync("app/api/gestion/clients/[id]/route.ts", "utf8")
 assert(getRoute.includes("describeClientSignature"), "le GET fiche calcule l'état de signature")
 assert(getRoute.includes("describeClientActivity"), "le GET fiche prépare les dernières actions")
-assert(getRoute.includes("pendingSignature.findMany"), "le GET lit les signatures déjà ouvertes")
+assert(getRoute.includes("loadPendingSignatureExcerpts"), "le GET lit les signatures déjà ouvertes")
 assert(getRoute.includes("siteUrl: SITE_URL"), "le lien copiable utilise l'adresse publique")
 
 const dashboardRoute = readFileSync("app/api/gestion/dashboard/route.ts", "utf8")

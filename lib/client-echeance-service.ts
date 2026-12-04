@@ -1,3 +1,4 @@
+import { loadContratExcerpts, loadContratExcerptsForUsers } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
 import { onSepaTrimestrePaid } from "@/lib/mollie-sepa"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
@@ -114,7 +115,7 @@ function echeancesFromLoadedRecords(input: {
 }
 
 export async function loadClientEcheances(userId: string): Promise<ClientEcheance[]> {
-  const [subscription, payments, fees, documents] = await Promise.all([
+  const [subscription, payments, fees, contrats, attestations] = await Promise.all([
     prisma.sepaSubscription.findUnique({ where: { userId } }),
     prisma.payment.findMany({
       where: { userId },
@@ -126,12 +127,24 @@ export async function loadClientEcheances(userId: string): Promise<ClientEcheanc
       select: { id: true, amount: true, status: true, paidAt: true, createdAt: true },
       orderBy: { createdAt: "desc" },
     }),
+    loadContratExcerpts(userId, 20),
     prisma.document.findMany({
-      where: { userId, type: { in: ["contrat", "attestation", "attestation_nominative"] } },
+      where: { userId, type: { in: ["attestation", "attestation_nominative"] } },
       select: { id: true, type: true, numero: true, status: true, data: true, createdAt: true },
       orderBy: { createdAt: "desc" },
     }),
   ])
+  const documents = [
+    ...contrats.map((contrat) => ({
+      id: contrat.id,
+      type: "contrat",
+      numero: contrat.numero,
+      status: contrat.status,
+      data: contrat.data,
+      createdAt: contrat.createdAt,
+    })),
+    ...attestations,
+  ]
 
   let contractPremium: number | null = null
   let contractCreatedAt: Date | null = null
@@ -205,7 +218,7 @@ export async function loadEcheancesASuivre(now = new Date()): Promise<EcheanceAS
     for (const row of suspendedDocs) pushUser(row.userId)
     if (userIds.length === 0) return []
 
-    const [users, subscriptions, payments, fees, documents] = await Promise.all([
+    const [users, subscriptions, payments, fees, contrats, attestations] = await Promise.all([
       prisma.user.findMany({
         where: { id: { in: userIds } },
         select: { id: true, email: true, raisonSociale: true },
@@ -230,11 +243,24 @@ export async function loadEcheancesASuivre(now = new Date()): Promise<EcheanceAS
         where: { userId: { in: userIds } },
         select: { userId: true, id: true, amount: true, status: true, paidAt: true, createdAt: true },
       }),
+      loadContratExcerptsForUsers(userIds),
       prisma.document.findMany({
-        where: { userId: { in: userIds }, type: { in: ["contrat", "attestation", "attestation_nominative"] } },
+        where: { userId: { in: userIds }, type: { in: ["attestation", "attestation_nominative"] } },
         select: { userId: true, id: true, type: true, numero: true, status: true, data: true, createdAt: true },
       }),
     ])
+    const documents = [
+      ...contrats.map((contrat) => ({
+        userId: contrat.userId,
+        id: contrat.id,
+        type: "contrat",
+        numero: contrat.numero,
+        status: contrat.status,
+        data: contrat.data,
+        createdAt: contrat.createdAt,
+      })),
+      ...attestations,
+    ]
 
     let contracts: { userId: string | null; premium: number; createdAt: Date }[] = []
     try {
