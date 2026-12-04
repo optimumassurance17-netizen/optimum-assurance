@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { collapseSettledCardLinkPayments, contractLifecyclePresentation, describeClientPayment } from "@/lib/client-echeances"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
+import { reconcilePaidMolliePayments } from "@/lib/mollie-paid-reconciliation"
 import { prisma } from "@/lib/prisma"
 
 export async function GET() {
@@ -10,6 +11,12 @@ export async function GET() {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
+    }
+
+    try {
+      await reconcilePaidMolliePayments(session.user.id)
+    } catch (error) {
+      console.warn("[client/payments] vérification Mollie", error)
     }
 
     const [payments, contractPayments] = await Promise.all([

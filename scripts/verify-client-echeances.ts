@@ -437,6 +437,18 @@ const clientPayments = readFileSync(new URL("../app/api/client/payments/route.ts
 assert(clientPayments.includes("describeClientPayment"), "l'historique client reprend l'échéance et le mode")
 assert(clientPayments.includes("contractLifecyclePresentation"), "les virements de contrat sont nommés")
 assert(!clientPayments.includes("checkoutUrl"), "l'historique client ne renvoie pas l'adresse de paiement")
+const reconciliation = readFileSync(new URL("../lib/mollie-paid-reconciliation.ts", import.meta.url), "utf8")
+assert(reconciliation.includes('remote.kind !== "paid"'), "seuls les paiements encaissés chez Mollie sont repris")
+assert(reconciliation.includes("applyEcheancePaidEffects"), "une échéance encaissée chez Mollie est soldée")
+assert(!reconciliation.includes("payments.create") && !reconciliation.includes("paymentLinks.create"), "la vérification ne crée aucun paiement")
+assert(clientPayments.includes("reconcilePaidMolliePayments"), "l'historique client vérifie Mollie avant d'afficher les paiements")
+assert(clientEcheance.includes("reconcilePaidMolliePayments"), "les échéances client vérifient Mollie avant l'affichage")
+const clientFiche = readFileSync(new URL("../app/api/gestion/clients/[id]/route.ts", import.meta.url), "utf8")
+assert(
+  clientFiche.indexOf("await reconcilePaidMolliePayments") > 0 &&
+    clientFiche.indexOf("await reconcilePaidMolliePayments") < clientFiche.indexOf("loadClientEcheances(id)"),
+  "la fiche gestion vérifie Mollie avant de calculer les échéances"
+)
 const dashboard = readFileSync(new URL("../app/api/gestion/dashboard/route.ts", import.meta.url), "utf8")
 assert(dashboard.includes("loadEcheancesASuivre"), "le tableau de bord charge les échéances à suivre")
 assert(!dashboard.includes("payments.create") && !dashboard.includes("paymentLinks.create"), "la liste à suivre n'appelle pas Mollie")

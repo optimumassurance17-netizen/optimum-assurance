@@ -19,6 +19,7 @@ import {
   normalizeForcedActivitiesInput,
 } from "@/lib/client-devis-autonomy"
 import { loadClientEcheances } from "@/lib/client-echeance-service"
+import { reconcilePaidMolliePayments } from "@/lib/mollie-paid-reconciliation"
 import { clientDeleteErrorMessage, deleteClientAccount } from "@/lib/client-account"
 import { purgeClientExternalResidue } from "@/lib/purge-client-residue"
 import { describeSepaReadiness } from "@/lib/sepa-readiness"
@@ -143,6 +144,11 @@ export async function GET(
     }
 
     await collapseDecennaleContractDuplicates({ userId: id })
+    try {
+      await reconcilePaidMolliePayments(id)
+    } catch (error) {
+      console.warn("[gestion/clients] vérification Mollie", error)
+    }
 
     const [documentRows, contratExcerpts, payments, avenantFees, notes, sinistres, userDocuments, insuranceContracts, devoirConseilLogs, devisAutonomy, rcFabriquantLeads] =
       await Promise.all([

@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { clientEcheanceStatusLabel, findClientEcheance, nextUnpaidEcheance } from "@/lib/client-echeances"
 import { loadClientEcheances } from "@/lib/client-echeance-service"
+import { reconcilePaidMolliePayments } from "@/lib/mollie-paid-reconciliation"
 import { createMollieClientFromEnv, echeanceCardMatch, resolveOpenCardLink } from "@/lib/open-card-link"
 import { prisma } from "@/lib/prisma"
 
@@ -32,6 +33,11 @@ export async function GET() {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
+    }
+    try {
+      await reconcilePaidMolliePayments(session.user.id)
+    } catch (error) {
+      console.warn("[client/prochaine-echeance] vérification Mollie", error)
     }
     const rows = await loadClientEcheances(session.user.id)
     const now = new Date()
