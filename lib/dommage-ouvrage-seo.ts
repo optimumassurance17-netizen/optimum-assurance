@@ -72,7 +72,7 @@ export const DO_SEO: readonly DoSeoEntry[] = [
       titre: "Constituer votre dossier de particulier maître d'ouvrage",
       paragraphes: [
         "Lorsque vous faites construire une maison individuelle par un maître d'œuvre, des artisans ou un architecte, l'assurance dommage ouvrage est obligatoire en vertu de la loi Spinetta (article L.242-1 du Code des assurances).",
-        "Cette assurance est une protection financière directe pour votre famille : en cas de fissure structurelle, d'effondrement partiel ou d'infiltration grave, l'assureur DO préfinance les travaux de réparation sous 90 à 105 jours, sans attendre les conclusions d'un procès entre les différents corps de métier.",
+        "Cette assurance est une protection financière directe pour votre famille : en cas de fissure structurelle, d'effondrement partiel ou d'infiltration grave, l'assureur DO préfinance les travaux de réparation, avec une offre d'indemnité due sous 90 jours, sans attendre les conclusions d'un procès entre les différents corps de métier.",
       ],
       documentsRequis: [
         "Copie de l'arrêté de permis de construire et récépissé de dépôt de la DROC",

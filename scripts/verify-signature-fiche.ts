@@ -166,7 +166,10 @@ assert(getRoute.includes("siteUrl: SITE_URL"), "le lien copiable utilise l'adres
 
 const dashboardRoute = readFileSync("app/api/gestion/dashboard/route.ts", "utf8")
 assert(dashboardRoute.includes("latestSignatureReminderByRequest"), "le tableau de bord date les relances")
-assert(dashboardRoute.includes("href: p.userId ? `/gestion/clients/${p.userId}`"), "l'action signature ouvre la fiche")
+assert(
+  dashboardRoute.includes('ficheSectionHref(p.userId, "#signature-contrat", "#signatures-attente")'),
+  "l'action signature ouvre la section signature de la fiche"
+)
 assert(!dashboardRoute.includes("createSignRequest"), "le tableau de bord ne crée pas de signature")
 
 const dashboardPage = readFileSync("app/gestion/page.tsx", "utf8")

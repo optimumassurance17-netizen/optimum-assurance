@@ -44,7 +44,7 @@ export const metadata = {
 const HUB_DO_FAQ = [
   {
     q: "Quelle est la différence entre assurance dommage ouvrage et assurance décennale ?",
-    r: "La dommage ouvrage est souscrite par le maître d'ouvrage (particulier, promoteur) pour préfinancer les réparations sous 90 à 105 jours sans recherche de responsabilité. L'assurance décennale est souscrite par les artisans et entreprises du BTP pour garantir leur propre responsabilité pendant 10 ans.",
+    r: "La dommage ouvrage est souscrite par le maître d'ouvrage (particulier, promoteur) pour préfinancer les réparations sans recherche de responsabilité : l'assureur se prononce en principe sous 60 jours et présente une offre d'indemnité sous 90 jours. L'assurance décennale est souscrite par les artisans et entreprises du BTP pour garantir leur propre responsabilité pendant 10 ans.",
   },
   {
     q: "L'assurance dommage ouvrage est-elle obligatoire pour un particulier ?",
