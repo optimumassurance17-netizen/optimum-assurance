@@ -68,7 +68,7 @@ const checks = [
     name: "home",
     path: "/",
     contentType: /text\/html/i,
-    mustContain: ["Votre assurance décennale", "Dommage Ouvrage"],
+    mustContain: ["Assurance décennale BTP en ligne", "Dommage Ouvrage"],
   },
   {
     name: "client-space",
