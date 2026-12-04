@@ -37,6 +37,7 @@ const GESTION_LISTE_IDS = new Set([
   "brouillons-devis",
   "signatures-attente",
   "paiements",
+  "paiements-a-venir",
   "attestations",
   "factures-en-retard",
   "nouvelles-demandes",
@@ -138,6 +139,7 @@ import {
   ASSURANCE_TITRE_OPERATION_LABELS,
 } from "@/lib/assurance-titre-types"
 import { describeClientPayment, echeanceFicheHref, pendingCardEcheanceId } from "@/lib/client-echeances"
+import type { PaiementsAVenirPayload } from "@/lib/paiements-a-venir"
 import { isDisplayedQuoteExpired } from "@/lib/quote-validity"
 import { selectNewDevisInbox } from "@/lib/new-devis-inbox"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
@@ -470,6 +472,7 @@ interface DashboardData {
     dueDate: string
     cardLinkStatus: "none" | "expired"
   }[]
+  paiementsAVenir?: PaiementsAVenirPayload
   insuranceContractsCount?: number
   insuranceContracts?: {
     id: string
@@ -611,6 +614,16 @@ const DASHBOARD_ROW_SEARCH_CAP = 80
 
 function takeDashboardRows<T>(rows: T[], narrowed: boolean): T[] {
   return rows.slice(0, narrowed ? DASHBOARD_ROW_SEARCH_CAP : DASHBOARD_ROW_PREVIEW)
+}
+
+function upcomingDelayLabel(dueDate: string, now = new Date()): { days: number; label: string } {
+  const due = new Date(dueDate)
+  if (Number.isNaN(due.getTime())) return { days: 0, label: "Date à confirmer" }
+  const start = (value: Date) => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate())
+  const days = Math.round((start(due) - start(now)) / 86_400_000)
+  if (days <= 0) return { days: 0, label: "Aujourd'hui" }
+  if (days === 1) return { days, label: "Demain" }
+  return { days, label: `Dans ${days} jours` }
 }
 
 const CLIENT_PICKER_LIMIT = 300
@@ -1589,6 +1602,29 @@ export default function GestionPage() {
   const visibleLateInvoices = useMemo(
     () => takeDashboardRows(filteredLateInvoices, listsNarrowed),
     [filteredLateInvoices, listsNarrowed]
+  )
+  const upcomingPayments = useMemo(() => {
+    const rows = data?.paiementsAVenir?.rows ?? []
+    return [...rows].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.clientLabel.localeCompare(b.clientLabel, "fr"))
+  }, [data])
+  const upcomingHorizonDays = data?.paiementsAVenir?.horizonDays ?? 90
+  const upcomingAmount = useMemo(
+    () => upcomingPayments.reduce((total, row) => total + row.amount, 0),
+    [upcomingPayments]
+  )
+  const filteredUpcomingPayments = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    if (!query) return upcomingPayments
+    return upcomingPayments.filter(
+      (row) =>
+        row.clientLabel.toLowerCase().includes(query) ||
+        row.label.toLowerCase().includes(query) ||
+        (row.detail ?? "").toLowerCase().includes(query)
+    )
+  }, [upcomingPayments, searchQuery])
+  const visibleUpcomingPayments = useMemo(
+    () => takeDashboardRows(filteredUpcomingPayments, listsNarrowed),
+    [filteredUpcomingPayments, listsNarrowed]
   )
   const newDevisInbox = useMemo(
     () =>
@@ -2935,6 +2971,13 @@ export default function GestionPage() {
                   Demandes DO
                 </a>
               )}
+              <a
+                href="#paiements-a-venir"
+                onClick={onListAnchor("paiements-a-venir")}
+                className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#1e3a5f] text-sky-100 border border-sky-800/80 hover:bg-[#254875]"
+              >
+                Paiements à venir
+              </a>
               <a
                 href="#paiements"
                 onClick={onListAnchor("paiements")}
@@ -4462,6 +4505,83 @@ export default function GestionPage() {
             ) : null}
           </>
         )}
+
+        <section id="paiements-a-venir" className="scroll-mt-24">
+          <h2 className="text-lg font-semibold text-white mb-2">Paiements à venir</h2>
+          <p className="text-sm text-gray-200 mb-3">
+            {upcomingPayments.length === 0
+              ? `Aucun paiement prévu dans les ${upcomingHorizonDays} prochains jours.`
+              : upcomingPayments.length === 1
+                ? `1 paiement prévu dans les ${upcomingHorizonDays} prochains jours · ${upcomingAmount.toLocaleString("fr-FR")} €.`
+                : `${upcomingPayments.length.toLocaleString("fr-FR")} paiements prévus dans les ${upcomingHorizonDays} prochains jours · ${upcomingAmount.toLocaleString("fr-FR")} €.`}
+          </p>
+          {upcomingPayments.length > 0 ? (
+            <>
+              <DashboardListNote
+                shown={visibleUpcomingPayments.length}
+                total={filteredUpcomingPayments.length}
+                subject="paiements à venir"
+              />
+              <div className="bg-[#252525] rounded-xl overflow-x-auto border border-gray-700 -mx-4 sm:mx-0 px-4 sm:px-0">
+                <table className="w-full text-sm min-w-[520px]">
+                  <thead>
+                    <tr className="border-b border-gray-700">
+                      <th className="text-left p-3 sm:p-4 font-medium">Date</th>
+                      <th className="text-left p-3 sm:p-4 font-medium">Client</th>
+                      <th className="text-left p-3 sm:p-4 font-medium">Paiement</th>
+                      <th className="text-left p-3 sm:p-4 font-medium">Montant</th>
+                      <th className="text-left p-3 sm:p-4 font-medium">Délai</th>
+                      <th className="text-left p-3 sm:p-4 font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredUpcomingPayments.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="p-4 text-gray-200">Aucun paiement pour cette recherche.</td>
+                      </tr>
+                    ) : (
+                      visibleUpcomingPayments.map((row) => {
+                        const due = new Date(row.dueDate)
+                        const dueLabel = Number.isNaN(due.getTime()) ? "—" : due.toLocaleDateString("fr-FR")
+                        const delay = upcomingDelayLabel(row.dueDate)
+                        return (
+                          <tr key={row.id} className="border-b border-gray-700/50">
+                            <td className="p-3 sm:p-4">{dueLabel}</td>
+                            <td className="p-3 sm:p-4">{row.clientLabel}</td>
+                            <td className="p-3 sm:p-4">
+                              <span className="text-gray-100">{row.label}</span>
+                              {row.detail ? <span className="mt-1 block text-xs text-gray-300">{row.detail}</span> : null}
+                            </td>
+                            <td className="p-3 sm:p-4">{row.amount.toLocaleString("fr-FR")} €</td>
+                            <td className="p-3 sm:p-4">
+                              <span
+                                className={`px-2 py-1 rounded text-xs ${
+                                  delay.days <= 7
+                                    ? "bg-amber-900/50 text-amber-200"
+                                    : "bg-sky-900/50 text-sky-200"
+                                }`}
+                              >
+                                {delay.label}
+                              </span>
+                            </td>
+                            <td className="p-3 sm:p-4">
+                              <Link
+                                href={row.href}
+                                className="text-[#2563eb] hover:text-[#1d4ed8] text-sm min-h-[44px] inline-flex items-center"
+                              >
+                                {row.userId ? "Fiche" : "Contrats"}
+                              </Link>
+                            </td>
+                          </tr>
+                        )
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : null}
+        </section>
 
         {lateInvoices.length > 0 && (
           <section id="factures-en-retard" className="scroll-mt-24">

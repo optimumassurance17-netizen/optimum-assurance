@@ -8,6 +8,7 @@ import { normalizeRcFabriquantLeadStatut } from "@/lib/rc-fabriquant-lead-statut
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import { LOCAL_SIGNED_DOCUMENT_TYPE, stripSignatureBinariesFromJsonString } from "@/lib/esign/local-signature-fallback"
 import { loadEcheancesASuivre } from "@/lib/client-echeance-service"
+import { selectPaiementsAVenir } from "@/lib/paiements-a-venir"
 import { collapseSettledCardLinkPayments } from "@/lib/client-echeances"
 import { adminActivityClientHref, adminActivityLabel } from "@/lib/admin-activity-label"
 import { DDA_AUDIT_ACTIONS } from "@/lib/dda-labels"
@@ -759,6 +760,14 @@ export async function GET() {
         repairEligible: ageHours >= 24 && !expired,
       }
     })
+    const sepaPeriodiciteById = await withSchemaDriftFallback(async () => {
+      if (sepaSubscriptions.length === 0) return {} as Record<string, string>
+      const rows = await prisma.sepaSubscription.findMany({
+        where: { id: { in: sepaSubscriptions.map((row) => row.id) } },
+        select: { id: true, periodicite: true },
+      })
+      return Object.fromEntries(rows.map((row) => [row.id, row.periodicite]))
+    }, {} as Record<string, string>)
     const sepaSubscriptionsRows = sepaSubscriptions.map((s) => ({
       id: s.id,
       userId: s.userId,
@@ -767,6 +776,7 @@ export async function GET() {
       mollieCustomerId: s.mollieCustomerId,
       mollieMandateId: s.mollieMandateId,
       primeAnnuelle: s.primeAnnuelle,
+      periodicite: sepaPeriodiciteById[s.id] ?? null,
       trimestresSepaPayes: s.trimestresSepaPayes,
       firstTrimesterPaidAt: s.firstTrimesterPaidAt,
       nextSepaDue: s.nextSepaDue,
@@ -1212,6 +1222,10 @@ export async function GET() {
     const conversionFunnel = buildConversionFunnel(conversionLogs)
 
     const echeancesASuivre = await loadEcheancesASuivre()
+    const paiementsAVenir = selectPaiementsAVenir({
+      sepaSubscriptions: sepaSubscriptionsRows,
+      insuranceContracts: insuranceContractsList,
+    })
     const quotedEmails = await fetchDoQuotedEmails()
 
     const devisLeadsWithSla = devisLeadsAvecParcours.map((lead) => {
@@ -1261,6 +1275,7 @@ export async function GET() {
       pendingSignatures: sortBySubscriptionOrder(pendingSignatures),
       sepaSubscriptions: sepaSubscriptionsRows,
       echeancesASuivre,
+      paiementsAVenir,
       insuranceContractsCount,
       insuranceContracts: sortBySubscriptionOrder(
         insuranceContractsList.map(({ storedDocuments, ...contract }) => ({
