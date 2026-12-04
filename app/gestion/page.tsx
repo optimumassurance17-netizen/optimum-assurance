@@ -4973,6 +4973,10 @@ export default function GestionPage() {
                               <span className="inline-block text-xs font-medium uppercase tracking-wide bg-teal-900/50 text-teal-200 px-2 py-0.5 rounded">
                                 PDF perso
                               </span>
+                            ) : flow === "do_quote" ? (
+                              <span className="inline-block text-xs font-medium uppercase tracking-wide bg-sky-900/50 text-sky-200 px-2 py-0.5 rounded">
+                                Dommage ouvrage
+                              </span>
                             ) : (
                               <span className="inline-block text-xs font-medium uppercase tracking-wide bg-violet-900/50 text-violet-200 px-2 py-0.5 rounded">
                                 Décennale
