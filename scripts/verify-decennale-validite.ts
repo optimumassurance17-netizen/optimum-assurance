@@ -1,5 +1,10 @@
 import assert from "node:assert/strict"
-import { afficherValiditeDecennale, finValiditeDecennale, periodeDecennale } from "@/lib/decennale-validite"
+import {
+  afficherValiditeDecennale,
+  finValiditeDecennale,
+  periodeDecennale,
+  validiteDecennaleEnCours,
+} from "@/lib/decennale-validite"
 
 const hiver = new Date("2026-12-04T15:00:00.000Z")
 const periode = periodeDecennale(hiver)
@@ -51,5 +56,23 @@ const reprise = afficherValiditeDecennale({
 assert.equal(reprise.reprise, "04/10/2026")
 assert.equal(reprise.dateEffet, "04/10/2026")
 assert.equal(reprise.dateEcheance, "31/12/2026")
+
+assert.equal(
+  validiteDecennaleEnCours(
+    { dateEffet: "04/12/2026", dateEcheance: "04/12/2027" },
+    new Date("2026-12-31T12:00:00.000Z")
+  ),
+  true,
+  "le 31 décembre, le QR reste valide"
+)
+assert.equal(
+  validiteDecennaleEnCours(
+    { dateEffet: "04/12/2026", dateEcheance: "04/12/2027" },
+    new Date("2027-01-01T12:00:00.000Z")
+  ),
+  false,
+  "après le 31 décembre, le QR ne prolonge pas l'année jour pour jour"
+)
+assert.equal(validiteDecennaleEnCours({ dateEffet: "", dateEcheance: "" }), null)
 
 console.log("validité décennale : échéance au 31 décembre")

@@ -61,3 +61,18 @@ export function afficherValiditeDecennale(input: {
     reprise: repriseIso ? isoToFrenchDate(repriseIso) : null,
   }
 }
+
+/** null si la date de fin est illisible. Le 31 décembre reste inclus. */
+export function validiteDecennaleEnCours(
+  input: {
+    dateEffet?: string | null
+    dateEcheance?: string | null
+    reprisePasse?: boolean
+    dateReprisePasse?: string | null
+  },
+  now = new Date()
+): boolean | null {
+  const end = frenchOrIsoToIso(afficherValiditeDecennale(input).dateEcheance)
+  if (!end) return null
+  return calendarDateInParis(now) <= end
+}

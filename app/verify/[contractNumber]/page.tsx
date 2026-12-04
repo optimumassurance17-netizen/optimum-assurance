@@ -10,6 +10,8 @@ import { getInsuranceProductLabel } from "@/lib/insurance-product"
 import { frenchStatusLabel } from "@/lib/status-labels"
 import { readAssuranceTitreContractConfig } from "@/lib/assurance-titre-contract-config"
 import { loadDoAttestationFacts } from "@/lib/do-attestation-source"
+import { afficherValiditeDecennale, validiteDecennaleEnCours } from "@/lib/decennale-validite"
+import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
 
 export const dynamic = "force-dynamic"
 export const metadata = {
@@ -33,8 +35,23 @@ export default async function VerifyByContractNumberPage({
 
   if (ic) {
     const now = new Date()
+    const validiteDecennale =
+      ic.productType === "decennale"
+        ? afficherValiditeDecennale({
+            dateEffet: ic.validFrom ? isoToFrenchDate(calendarDateInParis(ic.validFrom)) : "",
+            dateEcheance: ic.validUntil ? isoToFrenchDate(calendarDateInParis(ic.validUntil)) : "",
+          })
+        : null
+    const decennaleEnCours = validiteDecennale
+      ? validiteDecennaleEnCours({
+          dateEffet: ic.validFrom ? isoToFrenchDate(calendarDateInParis(ic.validFrom)) : "",
+          dateEcheance: ic.validUntil ? isoToFrenchDate(calendarDateInParis(ic.validUntil)) : "",
+        })
+      : null
     const isActive =
-      ic.status === CONTRACT_STATUS.active && ic.validUntil != null && ic.validUntil > now
+      ic.productType === "decennale"
+        ? ic.status === CONTRACT_STATUS.active && decennaleEnCours === true
+        : ic.status === CONTRACT_STATUS.active && ic.validUntil != null && ic.validUntil > now
 
     const activities = parseActivitiesJson(ic.activitiesJson)
     const exclusions = parseExclusionsJson(ic.exclusionsJson)
@@ -99,14 +116,27 @@ export default async function VerifyByContractNumberPage({
                   <dt className="font-semibold text-slate-900">Paiement</dt>
                   <dd className="text-right text-slate-800">{paymentRow.label}</dd>
                 </div>
-                {ic.validFrom && ic.validUntil && (
+                {validiteDecennale ? (
                   <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
                     <dt className="font-semibold text-slate-900">Validité</dt>
                     <dd className="text-slate-800">
-                      du {ic.validFrom.toLocaleDateString("fr-FR")} au{" "}
-                      {ic.validUntil.toLocaleDateString("fr-FR")}
+                      du {validiteDecennale.dateEffet} au {validiteDecennale.dateEcheance}
+                      <span className="mt-1 block text-xs text-slate-600">
+                        Renouvelable automatiquement du 01/01 au 31/12 des années suivantes.
+                      </span>
                     </dd>
                   </div>
+                ) : (
+                  ic.validFrom &&
+                  ic.validUntil && (
+                    <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
+                      <dt className="font-semibold text-slate-900">Validité</dt>
+                      <dd className="text-slate-800">
+                        du {ic.validFrom.toLocaleDateString("fr-FR")} au{" "}
+                        {ic.validUntil.toLocaleDateString("fr-FR")}
+                      </dd>
+                    </div>
+                  )
                 )}
                 {ic.productType === "decennale" && (
                   <div className="border-t border-slate-100 pt-3">

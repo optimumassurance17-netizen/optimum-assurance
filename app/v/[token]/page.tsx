@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation"
 import { prisma } from "@/lib/prisma"
 import { readDoDocumentAttestation } from "@/lib/do-attestation-facts"
+import { afficherValiditeDecennale, validiteDecennaleEnCours } from "@/lib/decennale-validite"
 
 export const dynamic = "force-dynamic"
 export const metadata = {
@@ -53,6 +54,22 @@ export default async function VerificationPage({
     objetMission?: string
   }
   const doFacts = isDo ? readDoDocumentAttestation(rawData) : null
+  const validite = isDo
+    ? null
+    : afficherValiditeDecennale({
+        dateEffet: typeof rawData.dateEffet === "string" ? rawData.dateEffet : "",
+        dateEcheance: typeof rawData.dateEcheance === "string" ? rawData.dateEcheance : "",
+        reprisePasse: rawData.reprisePasse === true,
+        dateReprisePasse: typeof rawData.dateReprisePasse === "string" ? rawData.dateReprisePasse : "",
+      })
+  const decennaleEnCours = validite
+    ? validiteDecennaleEnCours({
+        dateEffet: typeof rawData.dateEffet === "string" ? rawData.dateEffet : "",
+        dateEcheance: typeof rawData.dateEcheance === "string" ? rawData.dateEcheance : "",
+        reprisePasse: rawData.reprisePasse === true,
+        dateReprisePasse: typeof rawData.dateReprisePasse === "string" ? rawData.dateReprisePasse : "",
+      })
+    : null
 
   const dateEcheance = parseDate(data.dateEcheance || "")
   const today = new Date()
@@ -68,7 +85,7 @@ export default async function VerificationPage({
         : isNominative
           ? "Attestation décennale nominative suspendue"
       : "Attestation décennale suspendue pour défaut de paiement"
-  } else if (dateEcheance && dateEcheance < today) {
+  } else if (decennaleEnCours === false || (isDo && dateEcheance && dateEcheance < today)) {
     statut = "perimee"
     message = isDo ? "Attestation DO périmée" : isNominative ? "Attestation nominative périmée" : "Attestation périmée"
   } else {
@@ -162,6 +179,19 @@ export default async function VerificationPage({
                 {data.dateSignature && data.dateEcheance && (
                   <><br />({data.dateSignature} → {data.dateEcheance})</>
                 )}
+              </p>
+            )}
+            {validite && (
+              <p style={{ color: "#404040", fontSize: "0.8rem", marginTop: "12px" }}>
+                {validite.reprise ? (
+                  <>
+                    <strong>Reprise du passé :</strong> {validite.reprise}
+                    <br />
+                  </>
+                ) : null}
+                <strong>Validité :</strong> du {validite.dateEffet} au {validite.dateEcheance}
+                <br />
+                Renouvelable automatiquement du 01/01 au 31/12 des années suivantes.
               </p>
             )}
             {!isDo && data.activites && data.activites.length > 0 && (

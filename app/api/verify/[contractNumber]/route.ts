@@ -4,6 +4,8 @@ import { parseActivitiesJson, parseExclusionsJson } from "@/lib/insurance-contra
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
 import { readAssuranceTitreContractConfig } from "@/lib/assurance-titre-contract-config"
+import { afficherValiditeDecennale, validiteDecennaleEnCours } from "@/lib/decennale-validite"
+import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
 
 export const dynamic = "force-dynamic"
 
@@ -42,10 +44,25 @@ export async function GET(
   }
 
   const now = new Date()
+  const validiteDecennale =
+    contract.productType === "decennale"
+      ? afficherValiditeDecennale({
+          dateEffet: contract.validFrom ? isoToFrenchDate(calendarDateInParis(contract.validFrom)) : "",
+          dateEcheance: contract.validUntil ? isoToFrenchDate(calendarDateInParis(contract.validUntil)) : "",
+        })
+      : null
+  const decennaleEnCours = validiteDecennale
+    ? validiteDecennaleEnCours({
+        dateEffet: contract.validFrom ? isoToFrenchDate(calendarDateInParis(contract.validFrom)) : "",
+        dateEcheance: contract.validUntil ? isoToFrenchDate(calendarDateInParis(contract.validUntil)) : "",
+      })
+    : null
   const isActive =
-    contract.status === CONTRACT_STATUS.active &&
-    contract.validUntil != null &&
-    contract.validUntil > now
+    contract.productType === "decennale"
+      ? contract.status === CONTRACT_STATUS.active && decennaleEnCours === true
+      : contract.status === CONTRACT_STATUS.active &&
+        contract.validUntil != null &&
+        contract.validUntil > now
 
   if (!detail) {
     return NextResponse.json({
@@ -54,6 +71,9 @@ export async function GET(
       productType: contract.productType,
       validFrom: contract.validFrom?.toISOString() ?? null,
       validUntil: contract.validUntil?.toISOString() ?? null,
+      ...(validiteDecennale
+        ? { dateEffet: validiteDecennale.dateEffet, dateEcheance: validiteDecennale.dateEcheance }
+        : {}),
       message: isActive ? undefined : "Attestation invalide ou contrat non actif",
     })
   }
@@ -80,6 +100,9 @@ export async function GET(
     productType: contract.productType,
     validFrom: contract.validFrom?.toISOString() ?? null,
     validUntil: contract.validUntil?.toISOString() ?? null,
+    ...(validiteDecennale
+      ? { dateEffet: validiteDecennale.dateEffet, dateEcheance: validiteDecennale.dateEcheance }
+      : {}),
     activities: contract.productType === "decennale" ? activities : activities.length ? activities : undefined,
     activityExclusions:
       optimizedExclusions.length > 0
