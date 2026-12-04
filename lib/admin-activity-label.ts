@@ -18,6 +18,7 @@ const ACTION_LABELS: Record<string, string> = {
   clients_fusionnes: "Comptes fusionnés",
   note_created: "Note ajoutée",
   email_sent: "Email envoyé au client",
+  signature_echec: "Échec de la signature électronique",
   signature_relance_manuelle: "Signature électronique relancée",
   cron_signature_reminder_client_sent: "Rappel de signature envoyé",
   signature_send_from_devis: "Invitation de signature envoyée",
@@ -114,6 +115,14 @@ export function pendingDoQuoteActivityLabel(details: string | null | undefined):
   return fallback
 }
 
+/** Le journal de la fiche affiche la cause enregistrée avec l'échec de signature. */
+export function signatureFailureActivityLabel(details: string | null | undefined): string {
+  const fallback = "Échec de la signature électronique"
+  const cause = readActivityDetails(details)?.cause
+  const text = typeof cause === "string" ? cause.trim() : ""
+  return text ? `${fallback} : ${text}` : fallback
+}
+
 function textDetail(parsed: Record<string, unknown> | null, key: string): string {
   const value = parsed?.[key]
   return typeof value === "string" ? value.trim() : ""
@@ -187,7 +196,9 @@ export function describeClientActivity(
           ? documentRequestActivityLabel(log.details)
           : log.action === "document_devis_edition_updated"
             ? documentDevisEditionActivityLabel(log.details)
-            : log.action === "devis_do_pending_updated"
+            : log.action === "signature_echec"
+              ? signatureFailureActivityLabel(log.details)
+              : log.action === "devis_do_pending_updated"
               ? pendingDoQuoteActivityLabel(log.details)
               : log.action === "client_devis_autonomy_updated" ||
                   log.action === "client_document_update" ||

@@ -85,13 +85,18 @@ export async function completeDoQuoteSignature(
   await prisma.pendingSignature.deleteMany({
     where: { signatureRequestId: input.pending.signatureRequestId },
   })
-  await logContractAction(contractId, "do_quote_signed", {
-    signatureRequestId: input.pending.signatureRequestId,
-    documentHash,
-    signerEmail: input.email,
-    ip: input.ip,
-    userAgent: input.userAgent,
-  })
+  try {
+    await logContractAction(contractId, "do_quote_signed", {
+      signatureRequestId: input.pending.signatureRequestId,
+      documentHash,
+      signerEmail: input.email,
+      ip: input.ip,
+      userAgent: input.userAgent,
+    })
+  } catch (error) {
+    // Le devis est signé et la demande supprimée : un journal manquant ne doit pas afficher un échec.
+    console.warn("[complete-do-quote-signature] journal non écrit:", error)
+  }
 
   return { documentHash, signedDocumentUrl: DO_QUOTE_AFTER_SIGN_PATH }
 }

@@ -67,16 +67,35 @@ export default function SignaturePage() {
       })()
       return
     }
-    try {
-      const data = JSON.parse(stored) as SouscriptionData
-      setSouscription(data)
-      trackConversion("signature_started", {
-        product: data.insuranceProduct === "do" ? "do" : "decennale",
-        source: "signature-page",
-      })
-    } catch {
-      router.replace("/devis?from=espace-client")
-    }
+    void (async () => {
+      try {
+        const data = JSON.parse(stored) as SouscriptionData
+        if (data.insuranceProduct !== "do") {
+          try {
+            const pendingRes = await fetch("/api/client/pending-signatures")
+            const pendingBody = await readResponseJson<{
+              items?: { signatureFlow?: string; signatureLink?: string }[]
+            }>(pendingRes)
+            const resume = pendingRes.ok
+              ? pendingBody.items?.find((item) => item.signatureFlow === "decennale" && item.signatureLink)
+              : null
+            if (resume?.signatureLink) {
+              router.replace(resume.signatureLink)
+              return
+            }
+          } catch {
+            /* le formulaire reste utilisable */
+          }
+        }
+        setSouscription(data)
+        trackConversion("signature_started", {
+          product: data.insuranceProduct === "do" ? "do" : "decennale",
+          source: "signature-page",
+        })
+      } catch {
+        router.replace("/devis?from=espace-client")
+      }
+    })()
   }, [router, status])
 
   const handleSignContract = async () => {

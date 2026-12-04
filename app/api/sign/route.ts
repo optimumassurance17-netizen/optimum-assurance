@@ -12,6 +12,7 @@ import {
   readContractObject,
   safeLogMessage,
 } from "@/lib/esign/local-signature-fallback"
+import { recordSignatureFailure } from "@/lib/esign/sign-failure-log"
 import type { PendingSignature } from "@/lib/prisma-client"
 import { prisma } from "@/lib/prisma"
 import { isQuoteExpired, QUOTE_EXPIRED_ERROR } from "@/lib/quote-validity"
@@ -50,6 +51,7 @@ async function rebuiltDecennaleResponse(
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
     console.error("[api/sign] signature reconstruite", safeLogMessage(error))
+    await recordSignatureFailure({ pending, email: emailNorm, stage: "reconstruite", error })
     return NextResponse.json(
       {
         error:
@@ -139,6 +141,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: error.message }, { status: error.status })
       }
       console.error("[api/sign] signature locale", safeLogMessage(error))
+      await recordSignatureFailure({ pending, email: emailNorm, stage: "locale", error })
       return NextResponse.json(
         {
           error: "La finalisation du contrat a échoué. Vous pouvez réessayer, ou contacter le support avec votre e-mail.",

@@ -1,3 +1,4 @@
+import { DO_QUOTE_AFTER_SIGN_PATH, signatureFlowFromPendingData, signatureFlowLabel } from "@/lib/do-quote-signature-rules"
 import { isDisplayedQuoteExpired } from "@/lib/quote-validity"
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -25,6 +26,25 @@ export function productSignatureLabel(productType: string | null | undefined): s
   return "Contrat"
 }
 
+function internalPath(value: unknown, fallback: string): string {
+  const raw = typeof value === "string" ? value.trim() : ""
+  if (!raw.startsWith("/") || raw.startsWith("//")) return fallback
+  return raw.slice(0, 512)
+}
+
+/** Page ouverte après la signature. La décennale continue au mandat, le devis DO à l'espace client. */
+export function signatureResumeNextPath(data: Record<string, unknown>): string {
+  const flow = signatureFlowFromPendingData(data)
+  if (flow === "do_quote") return internalPath(data.afterSignNextPath, DO_QUOTE_AFTER_SIGN_PATH)
+  if (flow === "custom_pdf") return internalPath(data.afterSignNextPath, "/espace-client")
+  return "/mandat-sepa"
+}
+
+/** Lien relatif de la demande déjà ouverte. */
+export function signatureResumePath(pending: { signatureRequestId: string; contractData: string }): string {
+  return `/sign/${pending.signatureRequestId}?next=${encodeURIComponent(signatureResumeNextPath(parseContractData(pending.contractData)))}`
+}
+
 /** Lien de signature déjà créé. Ne crée pas de nouvelle demande. */
 export function signatureReminderPayload(
   pending: { contractData: string; contractNumero: string; signatureRequestId: string },
@@ -37,23 +57,20 @@ export function signatureReminderPayload(
   reference?: string
 } {
   const data = parseContractData(pending.contractData)
-  const custom = data.customUploadedDevisFlow === true
+  const flow = signatureFlowFromPendingData(data)
   const produitLabelRaw = typeof data.produitLabel === "string" ? data.produitLabel.trim() : ""
-  const produitLabel = custom ? produitLabelRaw || "proposition commerciale" : "contrat décennale"
+  const produitLabel =
+    flow === "do_quote"
+      ? "devis dommage ouvrage"
+      : flow === "custom_pdf"
+        ? produitLabelRaw || "proposition commerciale"
+        : "contrat décennale"
   const referenceRaw =
     typeof data.devisReference === "string" ? data.devisReference.trim() : pending.contractNumero.trim()
-  const legacyNextPath = typeof data.afterSignNextPath === "string" ? data.afterSignNextPath.trim() : ""
-  const nextPathRaw = custom ? legacyNextPath : "/mandat-sepa"
-  const nextPath =
-    nextPathRaw.startsWith("/") && !nextPathRaw.startsWith("//")
-      ? nextPathRaw
-      : custom
-        ? "/espace-client"
-        : "/mandat-sepa"
   const base = siteUrl.replace(/\/$/, "")
   return {
     raisonSociale: userLabel,
-    signatureLink: `${base}/sign/${pending.signatureRequestId}?next=${encodeURIComponent(nextPath)}`,
+    signatureLink: `${base}${signatureResumePath(pending)}`,
     produitLabel,
     reference: referenceRaw || undefined,
   }
@@ -147,11 +164,11 @@ export function describeClientSignature(input: {
     const createdAt = isoDate(row.createdAt)
     if (!row.signatureRequestId.trim() || !createdAt) continue
     const data = parseContractData(row.contractData)
-    const custom = data.customUploadedDevisFlow === true
+    const flow = signatureFlowFromPendingData(data)
     const produitLabelRaw = typeof data.produitLabel === "string" ? data.produitLabel.trim() : ""
     pending.push({
       signatureRequestId: row.signatureRequestId,
-      label: custom ? produitLabelRaw || "Proposition commerciale" : "Décennale",
+      label: flow === "decennale" ? "Décennale" : signatureFlowLabel(flow, produitLabelRaw),
       numero: row.contractNumero,
       createdAt,
       signatureLink: input.siteUrl
