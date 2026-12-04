@@ -9,7 +9,16 @@ import { prisma } from "@/lib/prisma"
 import { PLAFOND_DECENNALE_MINIMUM_EUR } from "@/lib/garanties-data"
 import { FRANCHISE_DECENNALE_EUR } from "@/lib/tarification"
 import { createSignRequestWithFallback } from "@/lib/esign/create-sign-request-with-fallback"
-import { safeLogMessage, stripSignatureBinaries } from "@/lib/esign/local-signature-fallback"
+import {
+  isLocalSignableContract,
+  isRebuildableDecennaleContract,
+  readContractObject,
+  safeLogMessage,
+  stripSignatureBinaries,
+} from "@/lib/esign/local-signature-fallback"
+import { isDecennalePendingSignatureData } from "@/lib/decennale-contract-data"
+import { signatureResumePath } from "@/lib/signature-reminder"
+import { isQuoteExpired } from "@/lib/quote-validity"
 import { resolveUserActivitiesHierarchy } from "@/lib/activity-hierarchy"
 import { generateOptimizedExclusions } from "@/lib/optimized-exclusions"
 import { assertRecentDdaConsent } from "@/lib/dda-compliance"
@@ -152,10 +161,29 @@ export async function POST(request: NextRequest) {
         { status: 412 }
       )
     }
-    const existingPending = await prisma.pendingSignature.findFirst({
+    const existingRows = await prisma.pendingSignature.findMany({
       where: { userId: session.user.id },
+      orderBy: { createdAt: "desc" },
     })
-    if (existingPending) {
+    const activeRows = existingRows.filter((row) => !isQuoteExpired(row.createdAt))
+    const reusable = activeRows.find((row) => {
+      const data = readContractObject(row.contractData)
+      return (
+        isDecennalePendingSignatureData(row.contractData) &&
+        (isLocalSignableContract(data) || isRebuildableDecennaleContract(data))
+      )
+    })
+    if (reusable) {
+      const baseUrlEarly = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
+      return NextResponse.json({
+        signatureRequestId: reusable.signatureRequestId,
+        signatureLink: `${baseUrlEarly}${signatureResumePath(reusable)}`,
+        contractNumero: reusable.contractNumero,
+        resumed: true,
+        signatureMode: "local",
+      })
+    }
+    if (activeRows.length > 0) {
       return NextResponse.json(
         {
           error:

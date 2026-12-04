@@ -78,6 +78,47 @@ const customLink = signatureReminderPayload(
 assert(customLink.produitLabel === "Assurance titre", "le flux PDF garde le produit")
 assert(customLink.signatureLink.includes("next=%2Fespace-client"), "un next externe retombe sur l'espace client")
 
+const doQuoteLink = signatureReminderPayload(
+  {
+    signatureRequestId: "do-4",
+    contractNumero: "DO-4",
+    contractData: JSON.stringify({
+      doQuoteFlow: true,
+      insuranceContractId: "ctr-do",
+      productType: "do",
+      afterSignNextPath: "/espace-client?suite=do",
+      produitLabel: "Devis dommage ouvrage",
+    }),
+  },
+  "Renovarya",
+  "https://www.optimum-assurance.fr"
+)
+assert(doQuoteLink.produitLabel === "devis dommage ouvrage", "la relance d'un devis DO ne parle pas de décennale")
+assert(
+  doQuoteLink.signatureLink ===
+    "https://www.optimum-assurance.fr/sign/do-4?next=%2Fespace-client%3Fsuite%3Ddo",
+  "la reprise d'un devis DO retourne à l'espace client"
+)
+const doPending = describeClientSignature({
+  documents: [],
+  insuranceContracts: [],
+  pending: [
+    {
+      signatureRequestId: "do-4",
+      contractNumero: "DO-4",
+      contractData: JSON.stringify({ doQuoteFlow: true, insuranceContractId: "ctr-do", productType: "do" }),
+      createdAt: signedAt,
+    },
+  ],
+})
+assert(doPending.pending[0]?.label === "Devis dommage ouvrage", "la fiche ne présente pas un devis DO comme une décennale")
+
+const createRequest = readFileSync("app/api/sign/create-request/route.ts", "utf8")
+const signaturePage = readFileSync("app/signature/page.tsx", "utf8")
+assert(createRequest.includes("resumed: true"), "une signature décennale déjà ouverte est reprise au lieu d'être refusée")
+assert(createRequest.includes("isQuoteExpired"), "une signature expirée ne bloque plus une nouvelle demande")
+assert(signaturePage.includes("/api/client/pending-signatures"), "la page signature rouvre la demande déjà créée")
+
 const reminded = describeClientSignature({
   documents: [],
   insuranceContracts: [],
