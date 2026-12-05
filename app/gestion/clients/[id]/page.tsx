@@ -31,6 +31,8 @@ import {
   ValidateDoPaymentButton,
 } from "@/components/gestion/ValidateDoPaymentButton"
 import { ValidateRcPaymentButton } from "@/components/gestion/ValidateRcPaymentButton"
+import { ClientPaymentPanel, type ClientPaymentHistoryRow } from "@/components/gestion/ClientPaymentPanel"
+import type { GestionPaymentLink } from "@/lib/gestion-payment-history"
 import { rcManualPaymentAction } from "@/lib/rc-manual-payment"
 import { readResponseJson } from "@/lib/read-response-json"
 import { fetchClientSireneLookup, normalizeSiretForLookup } from "@/lib/client-sirene"
@@ -233,17 +235,8 @@ interface ClientData {
     constructionNature?: string | null
   }[]
   canGenerateDecennaleAttestation?: boolean
-  payments: {
-    id: string
-    amount: number
-    status: string
-    statusLabel?: string | null
-    methodLabel?: string | null
-    echeanceLabel?: string | null
-    virementReference?: string | null
-    paidAt: string | null
-    createdAt: string
-  }[]
+  payments: ClientPaymentHistoryRow[]
+  otherPaymentLinks?: GestionPaymentLink[]
   avenantFees: { id: string; amount: number; status: string; createdAt: string }[]
   echeances?: {
     id: string
@@ -522,11 +515,16 @@ export default function ClientDetailPage() {
 
   const { user, documents, payments, avenantFees } = data
   const echeances = data.echeances ?? []
-  const liensPaiement = echeances.filter(
-    (echeance): echeance is typeof echeance & { checkoutUrl: string } =>
-      echeance.cardLinkStatus === "open" && Boolean(echeance.checkoutUrl)
+  const echeanceLinks = echeances.flatMap(({ id, label, amount, paid, cardLinkStatus, checkoutUrl }) =>
+    !paid && cardLinkStatus === "open" && checkoutUrl ? [{ id, label, amount, checkoutUrl }] : []
   )
-  const prochaineEcheanceImpayee = echeances.find((echeance) => !echeance.paid) ?? null
+  const liensPaiement = [...new Map([...echeanceLinks, ...(data.otherPaymentLinks ?? [])]
+    .map((link) => [link.checkoutUrl, link])).values()]
+  const prochaineEcheance = echeances.find((echeance) => !echeance.paid && echeance.amount > 0) ?? null
+  const sepaEnCours = data.sepa?.pendingLabel === "Prélèvement SEPA"
+  const prochaineEcheanceImpayee = prochaineEcheance && liensPaiement.length === 0 &&
+    !(prochaineEcheance.id.startsWith("decennale:") && sepaEnCours)
+    ? prochaineEcheance : null
   const copyPaymentLink = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url)
@@ -1142,49 +1140,22 @@ export default function ClientDetailPage() {
               {coordonneesOuvertes ? "Masquer les coordonnées" : "Modifier les coordonnées"}
             </button>
           </div>
-          <div className="mb-4 rounded-xl border border-sky-800/70 bg-sky-950/20 p-4">
-            <p className="text-sm font-medium text-white">Lien de paiement</p>
-            {liensPaiement.length > 0 ? (
-              <div className="mt-3 space-y-3">
-                {liensPaiement.map((echeance) => (
-                  <div key={echeance.id}>
-                    <p className="text-xs text-sky-100">{echeance.label}</p>
-                    <a
-                      href={echeance.checkoutUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-1 block break-all text-sm text-sky-300 underline"
-                    >
-                      {echeance.checkoutUrl}
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => void copyPaymentLink(echeance.checkoutUrl)}
-                      className="mt-1 text-xs font-medium text-emerald-300 hover:text-emerald-200"
-                    >
-                      Copier le lien
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : prochaineEcheanceImpayee ? (
-              <div className="mt-3">
-                <p className="text-xs text-gray-300">
-                  Aucun lien ouvert. Celui de {prochaineEcheanceImpayee.label.toLowerCase()} est envoyé au client et affiché ici.
-                </p>
-                <button
-                  type="button"
-                  disabled={echeanceBusy !== null}
-                  onClick={() => void handleEcheance(prochaineEcheanceImpayee.id, "carte")}
-                  className="mt-2 rounded-lg bg-[#2563eb] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1d4ed8] disabled:opacity-50"
-                >
-                  {echeanceBusy === `${prochaineEcheanceImpayee.id}:carte` ? "Ouverture…" : "Lien de paiement"}
-                </button>
-              </div>
-            ) : (
-              <p className="mt-2 text-xs text-gray-300">Aucune échéance à régler.</p>
+          <ClientPaymentPanel
+            key={clientId}
+            payments={payments}
+            links={liensPaiement}
+            nextEcheance={prochaineEcheanceImpayee}
+            busy={echeanceBusy !== null}
+            creating={Boolean(prochaineEcheanceImpayee && echeanceBusy === `${prochaineEcheanceImpayee.id}:carte`)}
+            sepaInProgress={sepaEnCours}
+            canPayFromClientSpace={insuranceContracts.some(({ status, productType }) =>
+              status === CONTRACT_STATUS.approved || (status === CONTRACT_STATUS.active && productType === "rc_fabriquant")
             )}
-          </div>
+            onCopy={(url) => void copyPaymentLink(url)}
+            onCreate={() => {
+              if (prochaineEcheanceImpayee) void handleEcheance(prochaineEcheanceImpayee.id, "carte")
+            }}
+          />
           <div className="mb-4 rounded-xl border border-gray-700 bg-[#202020] p-4">
             <ClientQuickSearch
               label="Recherche rapide d'une autre fiche client"
@@ -2880,55 +2851,6 @@ export default function ClientDetailPage() {
                             </button>
                           </div>
                         )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </section>
-
-        <section id="paiements-client" className="scroll-mt-24">
-          <h2 className="text-lg font-semibold text-white mb-4">Paiements</h2>
-          <div className="bg-[#252525] rounded-xl overflow-hidden border border-gray-700">
-            {payments.length === 0 ? (
-              <p className="p-4 text-gray-200">Aucun paiement</p>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-700">
-                    <th className="text-left p-4 font-medium">Date</th>
-                    <th className="text-left p-4 font-medium">Échéance</th>
-                    <th className="text-left p-4 font-medium">Mode</th>
-                    <th className="text-left p-4 font-medium">Montant</th>
-                    <th className="text-left p-4 font-medium">Statut</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {payments.map((p) => (
-                    <tr key={p.id} className="border-b border-gray-700/50">
-                      <td className="p-4">{new Date(p.paidAt || p.createdAt).toLocaleDateString("fr-FR")}</td>
-                      <td className="p-4">{p.echeanceLabel || "—"}</td>
-                      <td className="p-4">
-                        <div>{p.methodLabel || "—"}</div>
-                        {p.virementReference ? (
-                          <div className="mt-1 text-xs text-gray-300">Réf. {p.virementReference}</div>
-                        ) : null}
-                      </td>
-                      <td className="p-4">{p.amount.toLocaleString("fr-FR")} €</td>
-                      <td className="p-4">
-                        <span className={`px-2 py-1 rounded text-xs ${
-                          (p.statusLabel || p.status) === "Payé" || p.status === "paid"
-                            ? "bg-green-900/50 text-green-300"
-                            : (p.statusLabel || p.status) === "Échoué" || p.status === "failed"
-                              ? "bg-red-900/50 text-red-200"
-                              : p.statusLabel === "Lien expiré"
-                                ? "bg-amber-900/40 text-amber-200"
-                                : "bg-blue-900/50 text-sky-200"
-                        }`}>
-                          {p.statusLabel || (p.status === "paid" ? "Payé" : p.status === "failed" ? "Échoué" : p.status === "pending" ? "En attente" : p.status)}
-                        </span>
                       </td>
                     </tr>
                   ))}

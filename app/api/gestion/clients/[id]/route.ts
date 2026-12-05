@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
+import { createMollieClient, PaymentMethod } from "@mollie/api-client"
 import { authOptions } from "@/lib/auth"
 import { isAdmin } from "@/lib/admin"
 import { Prisma } from "@/lib/prisma-client"
@@ -23,7 +24,12 @@ import { reconcilePaidMolliePayments } from "@/lib/mollie-paid-reconciliation"
 import { clientDeleteErrorMessage, deleteClientAccount } from "@/lib/client-account"
 import { purgeClientExternalResidue } from "@/lib/purge-client-residue"
 import { describeSepaReadiness } from "@/lib/sepa-readiness"
-import { attachSepaNotices, clientPaymentStatusLabel, collapseSettledCardLinkPayments, paymentEcheanceLabel, paymentMethodLabel, virementReferenceFromMetadata } from "@/lib/client-echeances"
+import { attachSepaNotices, molliePaymentIsOpen, paymentEcheanceLabel, stringRecordFromMetadata } from "@/lib/client-echeances"
+import { buildGestionPaymentHistory, otherPendingCardPayments, platformPaymentLabel, type GestionPaymentLink } from "@/lib/gestion-payment-history"
+import { readRemoteCardLink } from "@/lib/gestion-card-link"
+import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
+import { mollieExpectedAmountForInsuranceContract, premiumMatchesMollieAmount } from "@/lib/insurance-contract-service"
+import { stringMapFromUnknown } from "@/lib/card-link-lifetime"
 import { describeClientActivity } from "@/lib/admin-activity-label"
 import { DDA_AUDIT_ACTIONS } from "@/lib/dda-labels"
 import { DOCUMENT_REQUEST_ACTION, readStoredDocumentRequest } from "@/lib/document-request"
@@ -150,7 +156,7 @@ export async function GET(
       console.warn("[gestion/clients] vérification Mollie", error)
     }
 
-    const [documentRows, contratExcerpts, payments, avenantFees, notes, sinistres, userDocuments, insuranceContracts, devoirConseilLogs, devisAutonomy, rcFabriquantLeads] =
+    const [documentRows, contratExcerpts, payments, avenantFees, notes, sinistres, userDocuments, insuranceContracts, devoirConseilLogs, devisAutonomy, rcFabriquantLeads, contractPayments] =
       await Promise.all([
       prisma.document.findMany({
         where: { userId: id, type: { not: LOCAL_SIGNED_DOCUMENT_TYPE } },
@@ -240,6 +246,17 @@ export async function GET(
           select: { id: true },
         })
       }, []),
+      withSchemaDriftFallback(
+        () => prisma.contractLifecyclePayment.findMany({
+          where: { contract: { userId: id } },
+          select: {
+            id: true, amount: true, status: true, paidAt: true, createdAt: true, molliePaymentId: true,
+            contract: { select: { id: true, productType: true, contractNumber: true, status: true } },
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+        [],
+      ),
     ])
 
     const contractById = new Map(insuranceContracts.map((c) => [c.id, c] as const))
@@ -337,20 +354,43 @@ export async function GET(
         if (document.type !== "contrat" || !isDecennaleContractData(document.data)) return false
         return extractStructuredActivities(parseJsonObject(document.data)).length > 0
       })
-    const paymentsForClient = sortBySubscriptionOrder(collapseSettledCardLinkPayments(payments)).map((payment) => {
-      const methodLabel = paymentMethodLabel(payment.metadata, payment.molliePaymentId)
-      return {
-        id: payment.id,
-        amount: payment.amount,
-        status: payment.status,
-        statusLabel: clientPaymentStatusLabel(payment.status, methodLabel, payment.metadata),
-        methodLabel,
-        echeanceLabel: paymentEcheanceLabel(payment.metadata),
-        virementReference: virementReferenceFromMetadata(payment.metadata),
-        paidAt: payment.paidAt,
-        createdAt: payment.createdAt,
-      }
-    })
+    const paymentsForClient = buildGestionPaymentHistory(payments, contractPayments)
+    const apiKey = process.env.MOLLIE_API_KEY
+    let otherPaymentLinks: GestionPaymentLink[] = []
+    if (apiKey) {
+      const mollie = createMollieClient({ apiKey })
+      const echeanceIds = new Set(echeances.map((row) => row.id))
+      const [cards, contracts] = await Promise.all([
+        Promise.all(otherPendingCardPayments(payments, echeanceIds).slice(-8).reverse().map(async (row) => {
+          const remote = await readRemoteCardLink(mollie, row.molliePaymentId, stringRecordFromMetadata(row.metadata).checkoutUrl)
+          return remote.kind === "card-open"
+            ? { id: row.id, label: paymentEcheanceLabel(row.metadata) ?? "Paiement carte", amount: row.amount, checkoutUrl: remote.checkoutUrl }
+            : null
+        })),
+        Promise.all(contractPayments.filter(({ contract, status, molliePaymentId }) =>
+          molliePaymentIsOpen(status) && /^tr_[A-Za-z0-9]+$/.test(molliePaymentId) &&
+          (contract.status === CONTRACT_STATUS.approved ||
+            (contract.status === CONTRACT_STATUS.active && contract.productType === "rc_fabriquant"))
+        ).slice(0, 8).map(async (row) => {
+          try {
+            const contract = contractById.get(row.contract.id)
+            if (!contract) return null
+            const expected = mollieExpectedAmountForInsuranceContract(contract.productType, contract.premium)
+            if (expected <= 0 || !premiumMatchesMollieAmount(expected, row.amount)) return null
+            const remote = await mollie.payments.get(row.molliePaymentId)
+            const checkoutUrl = remote._links?.checkout?.href
+            if (remote.id !== row.molliePaymentId || remote.method !== PaymentMethod.banktransfer ||
+                stringMapFromUnknown(remote.metadata).insuranceContractId !== row.contract.id ||
+                remote.amount.currency !== "EUR" || !premiumMatchesMollieAmount(expected, Number(remote.amount.value)) ||
+                !molliePaymentIsOpen(remote.status) || !checkoutUrl?.startsWith("https://")) return null
+            return { id: `contract:${row.id}`, label: platformPaymentLabel(row.contract), amount: row.amount, checkoutUrl }
+          } catch {
+            return null
+          }
+        })),
+      ])
+      otherPaymentLinks = [...cards, ...contracts].filter((link): link is GestionPaymentLink => link !== null)
+    }
     const editionLogs =
       documentIds.length === 0
         ? []
@@ -485,6 +525,7 @@ export async function GET(
         hasCertificate: storedDocuments.length > 0,
       })),
       payments: paymentsForClient,
+      otherPaymentLinks,
       avenantFees,
       echeances,
       sepa,
