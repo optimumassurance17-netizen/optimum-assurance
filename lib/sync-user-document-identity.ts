@@ -100,30 +100,31 @@ export async function syncContratAvenantDocumentsFromUser(userId: string): Promi
 
   const docs = await prisma.document.findMany({
     where: { userId, type: { in: ["contrat", "avenant"] } },
-    select: { id: true, data: true },
+    select: { id: true },
   })
 
   let n = 0
   for (const doc of docs) {
-    let parsed: Record<string, unknown> = {}
     try {
-      parsed = JSON.parse(doc.data || "{}") as Record<string, unknown>
+      await prisma.$executeRaw`
+        UPDATE "Document"
+        SET data = (
+          data::jsonb || jsonb_build_object(
+            'raisonSociale', ${user.raisonSociale}::text,
+            'email', ${user.email}::text,
+            'siret', ${user.siret}::text,
+            'adresse', ${user.adresse}::text,
+            'codePostal', ${user.codePostal}::text,
+            'ville', ${user.ville}::text,
+            'telephone', ${user.telephone}::text
+          )
+        )::text
+        WHERE id = ${doc.id}
+      `
+      n++
     } catch {
       continue
     }
-    parsed.raisonSociale = user.raisonSociale ?? null
-    parsed.email = user.email
-    parsed.siret = user.siret ?? null
-    parsed.adresse = user.adresse ?? null
-    parsed.codePostal = user.codePostal ?? null
-    parsed.ville = user.ville ?? null
-    parsed.telephone = user.telephone ?? null
-
-    await prisma.document.update({
-      where: { id: doc.id },
-      data: { data: JSON.stringify(parsed) },
-    })
-    n++
   }
 
   return n

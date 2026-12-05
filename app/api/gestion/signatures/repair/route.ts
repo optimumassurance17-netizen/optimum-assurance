@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { isAdmin } from "@/lib/admin"
-import { prisma } from "@/lib/prisma"
+import { loadPendingSignatureExcerptByRequest } from "@/lib/client-dossier-excerpt"
 import { sendPendingSignatureReminder } from "@/lib/signature-reminder-send"
 
 const UUID_RE = /^[0-9a-f-]{36}$/i
@@ -31,9 +31,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "signatureRequestId invalide" }, { status: 400 })
     }
 
-    const pending = await prisma.pendingSignature.findUnique({
-      where: { signatureRequestId },
-    })
+    const pending = await loadPendingSignatureExcerptByRequest(signatureRequestId)
     if (!pending) {
       return NextResponse.json(
         { error: "Aucune signature en attente trouvée pour cet identifiant." },

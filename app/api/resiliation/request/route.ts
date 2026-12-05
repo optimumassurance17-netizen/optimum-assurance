@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
+import { loadDocumentExcerptById } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
 import { asJsonObject } from "@/lib/json-object"
 
@@ -44,16 +45,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "documentId requis" }, { status: 400 })
     }
 
-    const document = await prisma.document.findFirst({
-      where: {
-        id: documentId,
-        userId: session.user.id,
-        type: { in: ["contrat", "attestation"] },
-        status: { in: ["valide", "suspendu"] },
-      },
-    })
+    const document = await loadDocumentExcerptById(documentId, session.user.id)
 
-    if (!document) {
+    if (
+      !document ||
+      !["contrat", "attestation"].includes(document.type) ||
+      !["valide", "suspendu"].includes(document.status)
+    ) {
       return NextResponse.json({ error: "Document introuvable ou non résiliable" }, { status: 404 })
     }
 

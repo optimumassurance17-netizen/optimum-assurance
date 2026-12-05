@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { isAdmin } from "@/lib/admin"
+import { loadDocumentExcerpts } from "@/lib/client-dossier-excerpt"
+import { parseJsonObject } from "@/lib/decennale-contract-data"
+import { stripSignatureBinaries } from "@/lib/esign/local-signature-fallback"
 import { prisma } from "@/lib/prisma"
 import { getNextNumero } from "@/lib/documents"
 import { logAdminActivity } from "@/lib/admin-activity"
@@ -39,15 +42,14 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const contract = await prisma.document.findFirst({
-      where: { userId, type: "contrat", numero: contractNumero },
-    })
+    const contracts = await loadDocumentExcerpts({ userId, limit: 40 })
+    const contract = contracts.find((row) => row.type === "contrat" && row.numero === contractNumero)
 
     if (!contract) {
       return NextResponse.json({ error: "Contrat introuvable" }, { status: 404 })
     }
 
-    const contractData = JSON.parse(contract.data) as Record<string, unknown>
+    const contractData = stripSignatureBinaries(parseJsonObject(contract.data))
     const mergedData = {
       ...contractData,
       ...modifications,

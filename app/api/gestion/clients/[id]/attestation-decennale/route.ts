@@ -9,6 +9,7 @@ import { sendEmail, EMAIL_TEMPLATES } from "@/lib/email"
 import { logAdminActivity } from "@/lib/admin-activity"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
+import { loadContratExcerpts } from "@/lib/client-dossier-excerpt"
 import { isDecennaleContractData } from "@/lib/decennale-contract-data"
 import { resolveDecennaleFranchisePlafond } from "@/lib/decennale-garanties-affichage"
 import {
@@ -77,21 +78,7 @@ export async function POST(
     }
 
     const [latestContractDocuments, latestDecennaleContract] = await Promise.all([
-      prisma.document.findMany({
-        where: {
-          userId: id,
-          type: "contrat",
-        },
-        select: {
-          id: true,
-          numero: true,
-          data: true,
-          status: true,
-          createdAt: true,
-        },
-        take: 20,
-        orderBy: { createdAt: "desc" },
-      }),
+      loadContratExcerpts(id, 20),
       prisma.insuranceContract.findFirst({
         where: {
           userId: id,

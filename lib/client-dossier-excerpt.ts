@@ -376,3 +376,41 @@ export async function loadPendingSignatureExcerptsForUsers(userIds: string[]): P
     contractData: closeContractExcerpt(row.excerpt ?? ""),
   }))
 }
+
+/** Une demande de signature, sans le PDF, pour une relance ou une annulation. */
+export async function loadPendingSignatureExcerptByRequest(
+  signatureRequestId: string
+): Promise<PendingSignatureExcerpt | null> {
+  const id = signatureRequestId.trim()
+  if (!id) return null
+  const rows = await prisma.$queryRaw<
+    Array<{
+      id: string
+      userId: string
+      signatureRequestId: string
+      contractNumero: string
+      createdAt: Date | string
+      excerpt: string | null
+    }>
+  >`
+    SELECT id, "userId", "signatureRequestId", "contractNumero", "createdAt",
+      CASE
+        WHEN strpos("contractData", '"fallbackPdfBase64"') > 1 THEN left("contractData", strpos("contractData", '"fallbackPdfBase64"') - 1)
+        WHEN strpos("contractData", '"localSignedPdfBase64"') > 1 THEN left("contractData", strpos("contractData", '"localSignedPdfBase64"') - 1)
+        ELSE left("contractData", 200000)
+      END AS excerpt
+    FROM "PendingSignature"
+    WHERE "signatureRequestId" = ${id}
+    LIMIT 1
+  `
+  const row = rows[0]
+  if (!row) return null
+  return {
+    id: row.id,
+    userId: row.userId,
+    signatureRequestId: row.signatureRequestId,
+    contractNumero: row.contractNumero,
+    createdAt: asDate(row.createdAt),
+    contractData: closeContractExcerpt(row.excerpt ?? ""),
+  }
+}

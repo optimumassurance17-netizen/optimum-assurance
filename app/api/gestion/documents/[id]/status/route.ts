@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { isAdmin } from "@/lib/admin"
+import { loadDocumentExcerptById } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
 import { sendEmail, EMAIL_TEMPLATES } from "@/lib/email"
 import { logAdminActivity } from "@/lib/admin-activity"
@@ -45,18 +46,13 @@ export async function PATCH(
       return NextResponse.json({ error: "Statut invalide" }, { status: 400 })
     }
 
-    const document = await prisma.document.findFirst({
-      where: {
-        id,
-        type:
-          status === "resilie"
-            ? { in: [...DECENNALE_ATTESTATION_TYPES, "contrat"] }
-            : { in: [...DECENNALE_ATTESTATION_TYPES] },
-      },
-      include: { user: true },
-    })
+    const allowedTypes =
+      status === "resilie"
+        ? [...DECENNALE_ATTESTATION_TYPES, "contrat"]
+        : [...DECENNALE_ATTESTATION_TYPES]
+    const document = await loadDocumentExcerptById(id)
 
-    if (!document) {
+    if (!document || !allowedTypes.includes(document.type) || !document.user?.email) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
     }
 

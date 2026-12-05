@@ -19,6 +19,51 @@ alwaysApply: true
 
 - Variables d’environnement sur Vercel, domaine, Mollie live, webhooks, `CRON_SECRET`, liaison Git↔Vercel dans l’UI, validation métier/juridique.
 
+## Bugs déjà vus — à éviter sur chaque parcours
+
+Avant de modifier un parcours (décennale, dommage ouvrage, RC fabriquant, assurance titre, espace client, gestion, cron), appliquer cette liste. Ces erreurs ont déjà arrêté un flux qui fonctionnait.
+
+### PDF signé
+
+Après la signature, `localSignedPdfBase64` et `fallbackPdfBase64` sont dans `Document.data` et `PendingSignature.contractData`. Les relire en entier fait échouer le mandat SEPA, le paiement, l'échéancier, l'espace client, le dommage ouvrage, la gestion et les relances.
+
+- Toute liste, session, paiement, cron ou recherche passe par `lib/client-dossier-excerpt.ts`, qui coupe avant ces clés. La réponse JSON ne contient pas le PDF.
+- Une écriture ne réenregistre jamais cet extrait : cela efface le PDF. On fusionne une seule ligne complète, ou on met à jour les champs en SQL sans rapatrier le fichier.
+- Trois lectures complètes restent voulues, et une seule ligne à la fois : l'aperçu à signer, le PDF à signer, le téléchargement du contrat signé.
+- Avant `sessionStorage`, retirer ces clés avec `slimStoredSignature`.
+- Un JSON vide ou illisible n'est pas un contrat décennale.
+- Un avenant recopié depuis un contrat ne reprend pas le PDF.
+
+### Signature
+
+- Une signature déjà ouverte se reprend (`resumed: true`, même lien). Elle n'est pas refusée.
+- Un devis de plus de 60 jours est expiré. Passé ce délai, il laisse place à une nouvelle demande.
+- « La finalisation du contrat a échoué » est réservé à une erreur inattendue. Un cachet PDF illisible reste un refus explicite (422).
+- La page de signature charge une seule demande complète : ce PDF est le document à signer.
+
+### Mandat, paiement, échéances
+
+- Si le mandat SEPA ne s'ouvre pas, la page reste là et affiche « Le mandat SEPA n'a pas pu être ouvert. Réessayez. »
+- Le premier mois décennale se règle par carte. Les prélèvements suivants passent par le mandat.
+- Le paiement n'affiche les activités que lorsqu'elles forment une liste.
+- L'échéancier, les relances et le tableau de bord lisent l'extrait du dossier.
+
+### Produits et textes
+
+- La pompe à chaleur figure dans « Plomberie sanitaire » et dans l'activité « Pompe à chaleur ».
+- La maintenance de plomberie exclut les appareils de production de chauffage.
+- Dommage ouvrage : 60 jours pour déclarer, 90 jours pour l'indemnisation. Le devis se paie par virement.
+- Un devis client verrouillé, et un contrat en vigueur, ne se modifient que si la gestion a autorisé ce document.
+- Le contrôle automatique de l'accueil vérifie le titre réellement publié.
+
+### Technique et publication
+
+- Resend : champ `reply_to` en snake_case. L'expéditeur appartient au domaine configuré. Les envois passent par `lib/email.ts`.
+- Le build de production ne lance pas `migrate deploy`.
+- `Prisma.join` n'est jamais appelé avec un tableau vide.
+- La police du site reste en place lors d'un échec Turbopack intermittent.
+- Publier seulement la demande pour laquelle l'utilisateur a dit Ok, après intégration et aperçu Vercel verts sur ce commit. `main` avance en fast-forward quand ce commit en est l'ancêtre. Ensuite, vérifier `GET /api/health` et l'identifiant de déploiement de la page d'accueil.
+
 ## Préférences utilisateur
 
 - Réponses en **français**. Éviter les refactors hors sujet ; changements ciblés.

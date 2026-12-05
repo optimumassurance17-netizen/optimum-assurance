@@ -160,6 +160,7 @@ export async function POST(request: NextRequest) {
 
     const existingPending = await prisma.pendingSignature.findFirst({
       where: { userId: doc.userId },
+      select: { id: true },
     })
     if (existingPending) {
       return NextResponse.json(
