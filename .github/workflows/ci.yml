@@ -105,7 +105,11 @@ jobs:
         run: npm run test:paiement-mensuel
 
       - name: Vérification des prélèvements SEPA
-        run: npm run test:prelevement-sepa
+        run: |
+          npm run test:prelevement-sepa
+          npx tsx --conditions=react-server scripts/verify-sepa-encaissement.ts
+          npx tsx scripts/verify-card-link-lifetime.ts
+          npx tsx scripts/verify-client-echeances.ts
 
       - name: Vérification de l'échéancier décennale
         run: npm run test:echeancier-decennale

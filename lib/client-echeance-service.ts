@@ -1,6 +1,6 @@
 import { loadContratExcerpts, loadContratExcerptsForUsers } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
-import { onSepaTrimestrePaid } from "@/lib/mollie-sepa"
+import { currentSepaCalendar, onSepaTrimestrePaid } from "@/lib/mollie-sepa"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
 import {
   attachOpenCardLinks,
@@ -357,12 +357,12 @@ export async function applyEcheancePaidEffects(metadata: Record<string, string>)
   if (installment !== sequentialPaid + 1) return
 
   if (installment === 1) {
-    await prisma.sepaSubscription.update({
-      where: { id: subscription.id },
+    await prisma.sepaSubscription.updateMany({
+      where: currentSepaCalendar(subscription),
       data: { firstTrimesterPaidAt: new Date(), lastError: null },
     })
     return
   }
 
-  await onSepaTrimestrePaid(subscription.id)
+  await onSepaTrimestrePaid(subscription)
 }

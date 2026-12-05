@@ -596,10 +596,10 @@ const contractReminder = readFileSync(new URL("../app/api/cron/rappel-paiements-
 assert(reminderRoute.includes("decennaleInstallmentReminder"), "la relance à 10 jours vérifie le paiement")
 assert(reminderRoute.includes("skippedAlreadyPaid"), "une échéance payée est comptée à part")
 assert(sepaCron.includes("decennaleInstallmentReminder"), "le prélèvement SEPA vérifie le paiement")
-assert(sepaCron.includes("settleCollectedSepaDebit"), "un prélèvement déjà encaissé est enregistré sans être relancé")
+assert(sepaCron.includes("recordCollectedSepaDebit"), "un prélèvement déjà encaissé est enregistré sans être relancé")
 assert(sepaCron.includes("onSepaTrimestrePaid"), "une échéance déjà payée avance le calendrier au lieu d'être redébitée")
-assert(reconciliation.includes("settleCollectedSepaDebit"), "la fiche solde un prélèvement déjà passé à la banque")
-assert(webhook.includes("claimCollectedSepaDebit"), "le webhook et la relecture ne comptent pas deux fois le même prélèvement")
+assert(reconciliation.includes("recordCollectedSepaDebit"), "la fiche solde un prélèvement déjà passé à la banque")
+assert(webhook.includes("recordCollectedSepaDebit"), "le webhook et la relecture utilisent le même encaissement")
 assert(impayeRoute.includes("echeance?.paid"), "la relance impayé ne part pas si l'attestation est réglée")
 assert(contractReminder.includes("contract.paidAt"), "le rappel contrat ignore un dossier déjà payé")
 

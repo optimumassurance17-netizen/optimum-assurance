@@ -65,7 +65,7 @@ assert(decidePendingChargeLock({ kind: "payment-link", linkState: "closed" }) ==
 assert(decidePendingChargeLock({ kind: "payment", paymentStatus: "pending" }) === "skip", "un prélèvement ouvert est attendu")
 assert(decidePendingChargeLock({ kind: "payment", paymentStatus: "paid" }) === "mark-paid", "un prélèvement payé est encaissé")
 assert(decidePendingChargeLock({ kind: "payment", paymentStatus: "failed" }) === "release", "un prélèvement échoué libère le verrou")
-assert(decidePendingChargeLock({ kind: "payment", paymentStatus: "missing" }) === "release", "un paiement introuvable libère le verrou")
+assert(decidePendingChargeLock({ kind: "payment", paymentStatus: "missing" }) === "skip", "un paiement non vérifié bloque un nouveau débit")
 
 const cardLink = readFileSync(new URL("../lib/gestion-card-link.ts", import.meta.url), "utf8")
 const createPayment = readFileSync(new URL("../app/api/mollie/create-payment/route.ts", import.meta.url), "utf8")

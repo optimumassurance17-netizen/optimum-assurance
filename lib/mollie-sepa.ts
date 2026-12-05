@@ -7,10 +7,14 @@
 import "server-only"
 import type { MollieClient } from "@mollie/api-client"
 import { MandateMethod, MandateStatus, PaymentMethod, SequenceType } from "@mollie/api-client"
+import type { Prisma } from "@/lib/prisma-client"
 import { prisma } from "@/lib/prisma"
 import { isValidIban, normalizeIban } from "@/lib/iban"
 import { moisEntreEcheancesDecennale, periodiciteDecennale } from "@/lib/premium"
 import { scheduleNextSepaDue } from "@/lib/sepa-schedule"
+import { stringMapFromUnknown } from "@/lib/card-link-lifetime"
+import { nextSepaInstallmentNumber } from "@/lib/client-echeances"
+import { sendEcheancePaidReceipt } from "@/lib/echeance-receipt"
 
 export { normalizeIban } from "@/lib/iban"
 
@@ -259,19 +263,15 @@ export async function refreshMandateStatus(
   return mandate.status as "valid" | "pending" | "invalid"
 }
 
-/**
- * Webhook : prélèvement trimestriel SEPA réussi.
- */
-function nextSepaCalendar(sub: {
-  trimestresSepaPayes: number
-  nextSepaDue: Date | null
-  firstTrimesterPaidAt: Date | null
-  periodicite: string | null
-}) {
+type SepaSubscription = Prisma.SepaSubscriptionGetPayload<object>
+
+function nextSepaCalendar(sub: SepaSubscription, paidAt = new Date()) {
   const nextDueBase = sub.nextSepaDue ?? sub.firstTrimesterPaidAt ?? new Date()
   const months = moisEntreEcheancesDecennale(periodiciteDecennale(sub.periodicite))
   return {
-    trimestresSepaPayes: sub.trimestresSepaPayes + 1,
+    ...(nextSepaInstallmentNumber(sub) === 1
+      ? { firstTrimesterPaidAt: paidAt }
+      : { trimestresSepaPayes: sub.trimestresSepaPayes + 1 }),
     nextSepaDue: addMonths(nextDueBase, months),
     status: "active" as const,
     lastError: null,
@@ -279,41 +279,95 @@ function nextSepaCalendar(sub: {
   }
 }
 
-export async function onSepaTrimestrePaid(subscriptionId: string): Promise<void> {
-  const sub = await prisma.sepaSubscription.findUnique({
-    where: { id: subscriptionId },
-  })
-  if (!sub) return
+export function currentSepaCalendar(sub: SepaSubscription): Prisma.SepaSubscriptionWhereInput {
+  return {
+    id: sub.id,
+    status: { not: "cancelled" },
+    sepaPendingPaymentId: sub.sepaPendingPaymentId,
+    trimestresSepaPayes: sub.trimestresSepaPayes,
+    firstTrimesterPaidAt: sub.firstTrimesterPaidAt,
+    nextSepaDue: sub.nextSepaDue,
+    mollieMandateId: sub.mollieMandateId,
+  }
+}
+
+export async function onSepaTrimestrePaid(sub: SepaSubscription): Promise<void> {
   if (sub.status === "cancelled") return
-
-  await prisma.sepaSubscription.update({
-    where: { id: subscriptionId },
-    data: nextSepaCalendar(sub),
-  })
-}
-
-/**
- * Le prélèvement `paymentId` est encaissé chez Mollie.
- * Un seul passage avance le calendrier : le webhook et la relecture ne comptent pas deux fois.
- */
-export async function claimCollectedSepaDebit(subscriptionId: string, paymentId: string): Promise<boolean> {
-  const debitId = paymentId.trim()
-  if (!debitId) return false
-  const sub = await prisma.sepaSubscription.findUnique({
-    where: { id: subscriptionId },
-  })
-  if (!sub || sub.status === "cancelled" || sub.sepaPendingPaymentId !== debitId) return false
-
-  const claimed = await prisma.sepaSubscription.updateMany({
-    where: { id: subscriptionId, sepaPendingPaymentId: debitId, status: { not: "cancelled" } },
-    data: nextSepaCalendar(sub),
-  })
-  return claimed.count === 1
-}
-
-export async function onSepaTrimestreFailed(subscriptionId: string, reason: string): Promise<void> {
   await prisma.sepaSubscription.updateMany({
-    where: { id: subscriptionId },
+    where: currentSepaCalendar(sub),
+    data: nextSepaCalendar(sub),
+  })
+}
+
+export type RemoteSepaPayment = {
+  id: string
+  method?: string | null
+  status: string
+  metadata?: unknown
+  amount: { value: string; currency: string }
+  paidAt?: string | null
+}
+
+/** Le webhook et la relecture partagent la même transaction d'encaissement. */
+export async function recordCollectedSepaDebit(payment: RemoteSepaPayment, expectedUserId?: string): Promise<boolean> {
+  if (payment.status !== "paid" || payment.method !== PaymentMethod.directdebit || !/^tr_[A-Za-z0-9]+$/.test(payment.id)) {
+    return false
+  }
+  const amount = Number(payment.amount.value)
+  if (payment.amount.currency !== "EUR" || !Number.isFinite(amount) || amount <= 0) return false
+  const metadata = stringMapFromUnknown(payment.metadata)
+  if (metadata.type && metadata.type !== "sepa_trimestre") return false
+  if (expectedUserId && metadata.userId && metadata.userId !== expectedUserId) return false
+
+  const recorded = await prisma.$transaction(async (tx) => {
+    const sub = await tx.sepaSubscription.findFirst({
+      where: {
+        sepaPendingPaymentId: payment.id,
+        status: { not: "cancelled" },
+        id: metadata.sepaSubscriptionId || undefined,
+        userId: expectedUserId || metadata.userId || undefined,
+      },
+      include: { user: { select: { email: true, raisonSociale: true } } },
+    })
+    if (!sub) return null
+
+    const remotePaidAt = payment.paidAt ? new Date(payment.paidAt) : null
+    const paidAt = remotePaidAt && Number.isFinite(remotePaidAt.getTime()) ? remotePaidAt : new Date()
+    const claimed = await tx.sepaSubscription.updateMany({
+      where: currentSepaCalendar(sub),
+      data: nextSepaCalendar(sub, paidAt),
+    })
+    if (claimed.count !== 1) return null
+
+    const details = {
+      ...metadata,
+      type: "sepa_trimestre",
+      sepaSubscriptionId: sub.id,
+      userId: sub.userId,
+      installmentNumber: String(nextSepaInstallmentNumber(sub)),
+      sepaInstallmentNumber: metadata.sepaInstallmentNumber || String(sub.trimestresSepaPayes + 1),
+    }
+    const data = { amount, status: "paid", paidAt, metadata: JSON.stringify(details) }
+    await tx.payment.upsert({
+      where: { molliePaymentId: payment.id, userId: sub.userId },
+      create: { ...data, userId: sub.userId, molliePaymentId: payment.id },
+      update: data,
+    })
+    return { user: sub.user, details }
+  })
+  if (!recorded) return false
+  await sendEcheancePaidReceipt({
+    email: recorded.user.email,
+    raisonSociale: recorded.user.raisonSociale || recorded.user.email,
+    metadata: recorded.details,
+    amount,
+  })
+  return true
+}
+
+export async function onSepaTrimestreFailed(subscriptionId: string, paymentId: string, reason: string): Promise<void> {
+  await prisma.sepaSubscription.updateMany({
+    where: { id: subscriptionId, sepaPendingPaymentId: paymentId, status: { not: "cancelled" } },
     data: {
       lastError: reason.slice(0, 2000),
       sepaPendingPaymentId: null,

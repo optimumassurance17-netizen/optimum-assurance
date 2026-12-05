@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
-import { createMollieClient } from "@mollie/api-client"
+import { createMollieClient, PaymentMethod } from "@mollie/api-client"
 import { assertCronAuthorized } from "@/lib/cron-auth"
 import {
   createSepaTrimestrePayment,
+  currentSepaCalendar,
   onSepaTrimestrePaid,
+  recordCollectedSepaDebit,
   refreshMandateStatus,
 } from "@/lib/mollie-sepa"
 import {
@@ -15,7 +17,8 @@ import { prisma } from "@/lib/prisma"
 import { loadClientEcheances } from "@/lib/client-echeance-service"
 import { decennaleInstallmentReminder, nextSepaInstallmentNumber } from "@/lib/client-echeances"
 import { readPendingChargeLock } from "@/lib/gestion-card-link"
-import { settleCollectedSepaDebit } from "@/lib/mollie-paid-reconciliation"
+import { isPaymentLinkId } from "@/lib/card-link-lifetime"
+import { echeanceCardMatch, resolveOpenCardLink } from "@/lib/open-card-link"
 import { getMolliePublicBaseUrl } from "@/lib/mollie-public-base-url"
 import { enrollDecennaleContractsWithStoredIban } from "@/lib/sepa-enroll"
 
@@ -86,24 +89,36 @@ export async function GET(request: NextRequest) {
     let charged = 0
     const errors: string[] = []
 
-    for (const sub of due) {
-      if (sub.sepaPendingPaymentId) {
-        const lock = await readPendingChargeLock(mollie, sub.sepaPendingPaymentId)
-        if (lock === "skip") continue
-        if (lock === "mark-paid") {
-          const settled = await settleCollectedSepaDebit(mollie, {
-            userId: sub.userId,
-            paymentId: sub.sepaPendingPaymentId,
-            email: sub.user.email,
-            raisonSociale: sub.user.raisonSociale || "",
+    for (let sub of due) {
+      const pendingId = sub.sepaPendingPaymentId
+      if (pendingId) {
+        try {
+          const lock = await readPendingChargeLock(mollie, pendingId)
+          if (lock.kind === "skip") continue
+          if (lock.kind === "mark-paid") {
+            if (lock.payment?.method === PaymentMethod.directdebit) {
+              await recordCollectedSepaDebit(lock.payment, sub.userId)
+            } else if (isPaymentLinkId(pendingId) || lock.payment?.method === PaymentMethod.creditcard) {
+              // Une ancienne relance carte peut aussi occuper le verrou SEPA.
+              await onSepaTrimestrePaid(sub)
+            }
+            continue
+          }
+          const debitFailed = lock.payment?.method === PaymentMethod.directdebit
+          const released = await prisma.sepaSubscription.updateMany({
+            where: currentSepaCalendar(sub),
+            data: {
+              sepaPendingPaymentId: null,
+              ...(debitFailed ? { lastError: "Échec du prélèvement SEPA" } : {}),
+            },
           })
-          if (settled === "unreadable") await onSepaTrimestrePaid(sub.id)
+          if (!released.count || debitFailed) continue
+          sub = { ...sub, sepaPendingPaymentId: null }
+        } catch (error) {
+          console.error("[cron sepa-trimestriel] vérification du paiement en cours", pendingId, error)
+          errors.push(`${sub.id}: vérification du paiement en cours impossible`)
           continue
         }
-        await prisma.sepaSubscription.update({
-          where: { id: sub.id },
-          data: { sepaPendingPaymentId: null },
-        })
       }
 
       if (!sub.mollieMandateId) {
@@ -136,11 +151,24 @@ export async function GET(request: NextRequest) {
         }
 
         const echeanceRows = await loadClientEcheances(sub.userId)
-        const reminder = decennaleInstallmentReminder(echeanceRows, nextSepaInstallmentNumber(sub))
+        const installment = nextSepaInstallmentNumber(sub)
+        const reminder = decennaleInstallmentReminder(echeanceRows, installment)
         if (!reminder.send && reminder.reason === "paid") {
-          await onSepaTrimestrePaid(sub.id)
+          await onSepaTrimestrePaid(sub)
           continue
         }
+        // Les liens créés depuis la fiche client n'occupent pas toujours le verrou SEPA.
+        const card = await resolveOpenCardLink({
+          mollie,
+          userId: sub.userId,
+          match: echeanceCardMatch(`decennale:${installment}`),
+          raisonSociale: sub.user.raisonSociale || sub.user.email,
+        })
+        if (card.kind === "paid") {
+          await onSepaTrimestrePaid(sub)
+          continue
+        }
+        if (card.kind === "open" || card.kind === "blocked") continue
 
         const periodicite = periodiciteDecennale(sub.periodicite)
         const amount = primeEcheanceDecennale(sub.primeAnnuelle, periodicite)
@@ -166,10 +194,11 @@ export async function GET(request: NextRequest) {
           idempotencyKey,
         })
 
-        await prisma.sepaSubscription.update({
-          where: { id: sub.id },
+        const locked = await prisma.sepaSubscription.updateMany({
+          where: currentSepaCalendar(sub),
           data: { sepaPendingPaymentId: payment.id },
         })
+        if (locked.count && payment.status === "paid") await recordCollectedSepaDebit(payment, sub.userId)
 
         charged++
       } catch (e) {

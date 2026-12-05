@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { createMollieClient } from "@mollie/api-client"
+import { createMollieClient, PaymentMethod } from "@mollie/api-client"
 import { randomBytes } from "crypto"
 import React from "react"
 import { Document } from "@react-pdf/renderer"
@@ -9,8 +9,8 @@ import { prisma } from "@/lib/prisma"
 import { getNextNumero } from "@/lib/documents"
 import { sendEmail, EMAIL_TEMPLATES } from "@/lib/email"
 import {
-  claimCollectedSepaDebit,
   onSepaTrimestreFailed,
+  recordCollectedSepaDebit,
   setupSepaSubscriptionAfterT1Card,
 } from "@/lib/mollie-sepa"
 import { processInsuranceContractPaymentSuccess } from "@/lib/insurance-contract-service"
@@ -118,6 +118,21 @@ export async function POST(request: NextRequest) {
       }
     }
     const email = metadata.email || (payment as { consumerEmail?: string }).consumerEmail
+
+    if (metadata.type === "sepa_trimestre" || (!metadata.type && payment.method === PaymentMethod.directdebit)) {
+      if (payment.status === "paid") {
+        await recordCollectedSepaDebit(payment)
+      } else if (
+        payment.method === PaymentMethod.directdebit &&
+        (payment.status === "failed" || payment.status === "canceled" || payment.status === "expired") &&
+        metadata.sepaSubscriptionId
+      ) {
+        const reason = (payment as { details?: { failureReason?: string } }).details?.failureReason ||
+          "Échec du prélèvement SEPA"
+        await onSepaTrimestreFailed(metadata.sepaSubscriptionId, payment.id, reason)
+      }
+      return NextResponse.json({ received: true })
+    }
 
     if (payment.status === "paid") {
       if (metadata.type === "insurance_contract" && metadata.insuranceContractId) {
@@ -431,11 +446,6 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      let sepaJustRecorded = false
-      if (metadata.type === "sepa_trimestre" && metadata.sepaSubscriptionId && !alreadyProcessed) {
-        sepaJustRecorded = await claimCollectedSepaDebit(metadata.sepaSubscriptionId, paymentId)
-      }
-
       if (metadata.type === "echeance_carte" && !alreadyProcessed) {
         await applyEcheancePaidEffects(metadata)
       }
@@ -472,10 +482,7 @@ export async function POST(request: NextRequest) {
           })
         }
 
-        if (
-          !alreadyProcessed &&
-          (metadata.type === "echeance_carte" || (metadata.type === "sepa_trimestre" && sepaJustRecorded))
-        ) {
+        if (!alreadyProcessed && metadata.type === "echeance_carte") {
           await sendEcheancePaidReceipt({
             email: user.email,
             raisonSociale: metadata.raisonSociale || user.raisonSociale || user.email,
@@ -525,7 +532,6 @@ export async function POST(request: NextRequest) {
             })
           }
         } else if (
-          metadata.type !== "sepa_trimestre" &&
           metadata.type !== "decennale_premier_trimestre" &&
           metadata.type !== "regularisation" &&
           metadata.type !== "echeance_carte" &&
@@ -555,12 +561,6 @@ export async function POST(request: NextRequest) {
         where: { molliePaymentId: paymentId },
         data: { status: "failed" },
       })
-      if (metadata.type === "sepa_trimestre" && metadata.sepaSubscriptionId) {
-        const reason =
-          (payment as { details?: { failureReason?: string } }).details?.failureReason ||
-          "Échec du prélèvement SEPA"
-        await onSepaTrimestreFailed(metadata.sepaSubscriptionId, reason)
-      }
     } else if (
       (payment.status === "expired" || payment.status === "canceled") &&
       metadata.type === "echeance_carte"

@@ -84,8 +84,7 @@ export function decidePendingChargeLock(input: {
     return "skip"
   }
   const status = input.paymentStatus || ""
-  if (status === "open" || status === "pending" || status === "authorized") return "skip"
   if (status === "paid") return "mark-paid"
-  if (!status || status === "missing") return "release"
-  return "release"
+  if (status === "failed" || status === "expired" || status === "canceled") return "release"
+  return "skip"
 }

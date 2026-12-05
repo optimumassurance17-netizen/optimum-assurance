@@ -14,6 +14,7 @@ import {
 } from "@/lib/card-link-lifetime"
 import { mollieCardLinkIsClosed, molliePaymentIsOpen, stringRecordFromMetadata } from "@/lib/client-echeances"
 import { getMolliePublicBaseUrl } from "@/lib/mollie-public-base-url"
+import type { RemoteSepaPayment } from "@/lib/mollie-sepa"
 import { prisma } from "@/lib/prisma"
 
 export type CreatedCardLink =
@@ -296,7 +297,10 @@ export async function settleStoredCardLink(params: {
 }
 
 /** Décide si le cron SEPA doit attendre, encaisser ou relâcher un paiement déjà lancé. */
-export async function readPendingChargeLock(mollie: MollieClient, paymentId: string): Promise<PendingChargeLock> {
+export async function readPendingChargeLock(
+  mollie: MollieClient,
+  paymentId: string,
+): Promise<{ kind: PendingChargeLock; payment?: RemoteSepaPayment }> {
   if (isPaymentLinkId(paymentId)) {
     const remote = await readRemoteCardLink(mollie, paymentId)
     const linkState =
@@ -307,14 +311,15 @@ export async function readPendingChargeLock(mollie: MollieClient, paymentId: str
           : remote.kind === "card-open"
             ? "open"
             : "unreadable"
-    return decidePendingChargeLock({ kind: "payment-link", linkState })
+    return { kind: decidePendingChargeLock({ kind: "payment-link", linkState }) }
   }
 
   try {
-    const existing = await mollie.payments.get(paymentId)
-    return decidePendingChargeLock({ kind: "payment", paymentStatus: existing.status })
+    const payment = await mollie.payments.get(paymentId)
+    if (payment.id !== paymentId) return { kind: "skip" }
+    return { kind: decidePendingChargeLock({ kind: "payment", paymentStatus: payment.status }), payment }
   } catch {
-    return decidePendingChargeLock({ kind: "payment", paymentStatus: "missing" })
+    return { kind: "skip" }
   }
 }
 

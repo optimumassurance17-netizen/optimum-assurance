@@ -295,7 +295,8 @@ export async function POST(
       })
     }
 
-    if (action === "virement" && echeance.kind === "decennale" && echeance.sepaSubscriptionId) {
+    // Carte, « Régler » et « Virement reçu » ne doivent pas doubler un débit en cours.
+    if (echeance.kind === "decennale" && echeance.sepaSubscriptionId) {
       const subscription = await prisma.sepaSubscription.findUnique({
         where: { id: echeance.sepaSubscriptionId },
         select: { sepaPendingPaymentId: true, trimestresSepaPayes: true, firstTrimesterPaidAt: true },
@@ -303,10 +304,16 @@ export async function POST(
       const nextInstallment =
         (subscription?.firstTrimesterPaidAt ? 1 : 0) + Math.max(0, subscription?.trimestresSepaPayes ?? 0) + 1
       const pendingId = subscription?.sepaPendingPaymentId?.trim() || ""
-      if (pendingId && echeance.installmentNumber === nextInstallment && pendingId !== closedCardPaymentId) {
+      if (
+        pendingId &&
+        echeance.installmentNumber === nextInstallment &&
+        pendingId !== closedCardPaymentId &&
+        !(action === "carte" && refreshed.kind === "open" && refreshed.paymentId === pendingId)
+      ) {
+        const blockedAction = action === "carte" ? "Aucun lien carte n'a été envoyé." : "Le virement n'a pas été validé."
         if (!mollie) {
           return NextResponse.json(
-            { error: "Un prélèvement est déjà enregistré et Mollie n'est pas joignable. Le virement n'a pas été validé." },
+            { error: `Un paiement est déjà enregistré et Mollie n'est pas joignable. ${blockedAction}` },
             { status: 409 }
           )
         }
@@ -316,15 +323,15 @@ export async function POST(
             {
               error:
                 lock.kind === "debit-open"
-                  ? "Un prélèvement SEPA est déjà parti à la banque. Le virement n'a pas été validé."
-                  : "Un lien carte est encore ouvert. Le virement n'a pas été validé.",
+                  ? `Un prélèvement SEPA est déjà parti à la banque. ${blockedAction}`
+                  : `Un lien carte est encore ouvert. ${blockedAction}`,
             },
             { status: 409 }
           )
         }
         if (lock.kind === "paid") {
           return NextResponse.json(
-            { error: "Le prélèvement Mollie est déjà payé. Le virement n'a pas été enregistré." },
+            { error: `Le paiement Mollie est déjà encaissé. ${blockedAction}` },
             { status: 409 }
           )
         }
