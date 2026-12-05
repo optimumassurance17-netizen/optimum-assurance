@@ -1475,6 +1475,67 @@ test.describe("Gestion CRM — factures en retard", () => {
   })
 })
 
+test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
+  test("Affiche les liens, distingue les modes de paiement et déroule l'historique", async ({ page, context }) => {
+    await mockGestionAuth(page)
+    await context.grantPermissions(["clipboard-read", "clipboard-write"])
+    const checkoutUrl = "https://checkout.example.com/atelier"
+    const modes = ["Virement direct", "Prélèvement SEPA", "Carte", "Virement Mollie", "Carte", "Virement direct"]
+    await page.route("**/api/gestion/clients/client_paiement", (route) => route.fulfill({
+      json: {
+        ...buildGestionClientData({ user: { id: "client_paiement", raisonSociale: "Atelier Paiement" } }),
+        payments: modes.map((methodLabel, index) => ({
+          id: `payment-${index}`,
+          amount: 125,
+          status: "paid",
+          statusLabel: "Payé",
+          methodLabel,
+          echeanceLabel: index === 3 ? "Dommages-ouvrage DO-2026-001" : `Échéance ${index + 1}`,
+          createdAt: "2026-11-30T12:00:00Z",
+        })),
+        otherPaymentLinks: [{ id: "contract:open", label: "Dommages-ouvrage DO-2026-001", amount: 125, checkoutUrl }],
+      },
+    }))
+    await page.goto("/gestion/clients/client_paiement")
+    const panel = page.getByRole("region", { name: "Paiements du client" })
+    await expect(panel.getByRole("heading", { name: "Historique des paiements" })).toBeVisible()
+    await expect(panel.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", checkoutUrl)
+    await panel.getByRole("button", { name: "Copier le lien" }).click()
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(checkoutUrl)
+    await expect(panel.getByRole("row")).toHaveCount(6)
+    await expect(panel.getByText("Prélèvement SEPA", { exact: true })).toBeVisible()
+    await expect(panel.getByText("Virement direct", { exact: true })).toBeVisible()
+    await expect(panel.getByText("Virement Mollie", { exact: true })).toBeVisible()
+    await panel.getByRole("button", { name: "Afficher les 6 paiements" }).click()
+    await expect(panel.getByRole("row")).toHaveCount(7)
+  })
+
+  test("Création du lien depuis la fiche, puis affichage après actualisation", async ({ page }) => {
+    await mockGestionAuth(page)
+    const checkoutUrl = "https://checkout.example.com/nouveau"
+    let checkoutCreated = false
+    const echeances = () => [{
+      id: "decennale:2", label: "Échéance 2", amount: 125, dueDate: null, paid: false, paidAt: null,
+      cardLinkStatus: checkoutCreated ? "open" : "none", checkoutUrl: checkoutCreated ? checkoutUrl : null,
+    }]
+    await page.route("**/api/gestion/clients/client_paiement", (route) => route.fulfill({
+      json: { ...buildGestionClientData({ user: { id: "client_paiement" } }), echeances: echeances() },
+    }))
+    await page.route("**/api/gestion/clients/client_paiement/echeances", async (route) => {
+      expect(route.request().postDataJSON()).toEqual({ echeanceId: "decennale:2", action: "carte" })
+      checkoutCreated = true
+      await route.fulfill({ json: { ok: true, checkoutUrl, echeances: echeances() } })
+    })
+    await page.goto("/gestion/clients/client_paiement")
+    const panel = page.getByRole("region", { name: "Paiements du client" })
+    await expect(panel.getByText("Aucun paiement enregistré.")).toBeVisible()
+    await panel.getByRole("button", { name: "Créer et envoyer le lien carte" }).click()
+    await expect(panel.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", checkoutUrl)
+    await page.reload()
+    await expect(panel.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", checkoutUrl)
+  })
+})
+
 test.describe("Gestion CRM — nouvelles demandes", () => {
   test("Les demandes de devis à traiter sont regroupées dans l'ordre de souscription", async ({ page }) => {
     await mockGestionAuth(page)

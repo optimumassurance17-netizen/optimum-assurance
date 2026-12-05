@@ -31,10 +31,36 @@ import {
   echeanceFicheHref,
 } from "../lib/client-echeances"
 import { adminActivityClientHref, adminActivityLabel } from "../lib/admin-activity-label"
+import { buildGestionPaymentHistory, otherPendingCardPayments } from "../lib/gestion-payment-history"
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
+
+const historyNow = new Date("2026-11-12T10:00:00Z")
+const historyEarlier = new Date("2026-11-01T10:00:00Z")
+const cardMetadata = JSON.stringify({ type: "echeance_carte", echeanceId: "decennale:2" })
+const basePayment = { amount: 100, status: "pending", createdAt: historyEarlier, paidAt: null }
+const historyPayments = [
+  { ...basePayment, id: "requested", molliePaymentId: "pl_link", metadata: cardMetadata },
+  { ...basePayment, id: "collected", molliePaymentId: "tr_paid", metadata: cardMetadata, status: "paid", paidAt: historyNow },
+  { ...basePayment, id: "sepa", molliePaymentId: "tr_sepa", metadata: '{"type":"sepa_trimestre"}' },
+  { ...basePayment, id: "manual", molliePaymentId: "manuel_1", metadata: '{"type":"echeance_manuelle","virementReference":"VIR 11/11"}', status: "paid" },
+  { ...basePayment, id: "open-first", molliePaymentId: "pl_first", metadata: '{"type":"decennale_premier_trimestre"}' },
+  { ...basePayment, id: "expired", molliePaymentId: "pl_expired", metadata: '{"cardLinkExpiresAt":"2026-11-08T10:00:00Z"}' },
+  { ...basePayment, id: "linked", molliePaymentId: "pl_other", metadata: '{"type":"echeance_carte","echeanceId":"decennale:3"}' },
+]
+const insurance = { id: "contract", productType: "do", contractNumber: "DO-26-01" }
+const history = buildGestionPaymentHistory(historyPayments, [
+  { ...basePayment, id: "direct", molliePaymentId: "manual-do-contract", status: "paid", contract: insurance },
+  { ...basePayment, id: "bank", molliePaymentId: "tr_bank", contract: insurance },
+])
+assert(history[0]?.id === "collected" && !history.some((row) => row.id === "requested"), "l'historique remonte l'encaissement réel sans doubler le lien Mollie")
+assert(history.find((row) => row.id === "manual")?.virementReference === "VIR 11/11", "la référence bancaire reste visible")
+assert(history.find((row) => row.id === "sepa")?.methodLabel === "Prélèvement SEPA", "le prélèvement n'est pas un virement")
+assert(history.find((row) => row.id === "contract:direct")?.methodLabel === "Virement direct", "le virement manuel du contrat est classé à part")
+assert(history.find((row) => row.id === "contract:bank")?.methodLabel === "Virement Mollie", "le virement Mollie est identifié")
+assert(otherPendingCardPayments(historyPayments, new Set(["decennale:2", "decennale:3"]), historyNow).map((row) => row.id).join() === "open-first", "seul le lien carte hors échéancier encore exploitable est proposé")
 
 const open = buildClientEcheances({
   primeAnnuelle: 1200,
@@ -558,8 +584,7 @@ assert(
 )
 const clientRoute = readFileSync(new URL("../app/api/gestion/clients/[id]/route.ts", import.meta.url), "utf8")
 assert(dashboard.includes("collapseSettledCardLinkPayments"), "le tableau de bord retire le doublon de paiement carte")
-assert(clientRoute.includes("collapseSettledCardLinkPayments"), "la fiche client retire le doublon de paiement carte")
-assert(clientRoute.includes("clientPaymentStatusLabel"), "la fiche distingue un virement d'un lien carte")
+assert(clientRoute.includes("buildGestionPaymentHistory(payments, contractPayments)"), "la fiche regroupe l'historique des échéances et des contrats")
 const gestionPage = readFileSync(new URL("../app/gestion/page.tsx", import.meta.url), "utf8")
 assert(gestionPage.includes("describeClientPayment"), "le suivi gestion distingue un virement d'un lien carte")
 assert(gestionPage.includes("openClientPaymentLink") && gestionPage.includes("paymentLinksByUser"), "chaque client de la gestion a son lien de paiement")
