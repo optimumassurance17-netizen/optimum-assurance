@@ -33,6 +33,8 @@ const local = new Map<string, Row>()
 const lifecycle = new Map<string, string>()
 const calls: string[] = []
 const writes: Write[] = []
+const checkouts: { amount: number; metadata: Record<string, string> }[] = []
+const contracts = new Map<string, { data: string }>()
 let session: { user: typeof viewer } | null
 let failProvider: boolean
 
@@ -52,6 +54,7 @@ function installModule(id: string, exports: object) {
 installModule("next-auth", { getServerSession: async () => session })
 installModule("../lib/auth.ts", { authOptions: {} })
 installModule("@mollie/api-client", {
+  PaymentMethod: { creditcard: "creditcard", banktransfer: "banktransfer", directdebit: "directdebit" },
   createMollieClient: () => ({
     payments: {
       get: async (id: string) => {
@@ -71,14 +74,32 @@ installModule("@mollie/api-client", {
     },
   }),
 })
+installModule("../lib/gestion-card-link.ts", {
+  createStoredCardPayment: async (input: (typeof checkouts)[number]) => {
+    checkouts.push(input)
+    return { kind: "ready", paymentId: "pl_PremierReglement", checkoutUrl: "https://checkout.example.test/" }
+  },
+})
+installModule("../lib/open-card-link.ts", {
+  attestationCardMatch: () => { throw new Error("Non attendu dans ce test") },
+  resolveOpenCardLink: async () => ({ kind: "none" }),
+})
 installModule("../lib/prisma.ts", {
   prisma: {
+    user: { findUnique: async () => ({ email: viewer.email, raisonSociale: "Client fictif" }) },
+    document: {
+      findFirst: async ({ where }: { where: { userId: string; type: string; status: string; numero: string } }) =>
+        where.userId === viewer.id && where.type === "contrat" && where.status === "valide"
+          ? contracts.get(where.numero) ?? null : null,
+    },
     payment: {
       findUnique: async ({ where }: { where: { molliePaymentId: string } }) => local.get(where.molliePaymentId) ?? null,
-      findMany: async ({ where }: { where: { userId: string; molliePaymentId: { startsWith: string }; metadata: { contains: string } } }) =>
+      findMany: async ({ where }: { where: { userId: string; molliePaymentId?: { startsWith: string }; metadata?: { contains: string }; status?: string } }) =>
         [...local.values()].filter((row) =>
-          row.userId === where.userId && row.molliePaymentId.startsWith(where.molliePaymentId.startsWith) &&
-          row.metadata?.includes(where.metadata.contains)),
+          row.userId === where.userId &&
+          (!where.molliePaymentId || row.molliePaymentId.startsWith(where.molliePaymentId.startsWith)) &&
+          (!where.metadata || row.metadata?.includes(where.metadata.contains)) &&
+          (!where.status || row.status === where.status)),
       createMany: async ({ data }: { data: Write }) => {
         if (!data.molliePaymentId || !data.userId || local.has(data.molliePaymentId)) return { count: 0 }
         writes.push(data)
@@ -100,6 +121,7 @@ installModule("../lib/prisma.ts", {
 
 const { GET } = requireForTest("../app/api/mollie/payment-status/route.ts") as typeof import("../app/api/mollie/payment-status/route")
 const { POST } = requireForTest("../app/api/payments/record/route.ts") as typeof import("../app/api/payments/record/route")
+const { POST: createPayment } = requireForTest("../app/api/mollie/create-payment/route.ts") as typeof import("../app/api/mollie/create-payment/route")
 
 function read(id: string) {
   return GET(new NextRequest(`http://localhost/api/mollie/payment-status?id=${encodeURIComponent(id)}`))
@@ -121,11 +143,41 @@ beforeEach(() => {
   links.clear()
   local.clear()
   lifecycle.clear()
-  calls.length = writes.length = 0
+  contracts.clear()
+  calls.length = writes.length = checkouts.length = 0
 })
 after(() => {
   if (priorApiKey === undefined) delete process.env.MOLLIE_API_KEY
   else process.env.MOLLIE_API_KEY = priorApiKey
+})
+
+test("le premier règlement correspond à la périodicité et à la prime du contrat signé", async () => {
+  const numero = "CTR-TRIMESTRIEL"
+  const terms = { insuranceProduct: "decennale", periodicitePrelevement: "trimestriel", primeAnnuelle: 1200 }
+  const create = (amount: number) => createPayment(new NextRequest("http://localhost/api/mollie/create-payment", {
+    method: "POST",
+    body: JSON.stringify({
+      amount, method: "creditcard", redirectUrl: "https://example.test/confirmation",
+      metadata: {
+        type: "decennale_premier_trimestre", contractNumero: numero, periodicite: "trimestriel",
+        iban: "FR76 3000 6000 0112 3456 7890 189", titulaireCompte: "Client fictif",
+      },
+    }),
+  }))
+
+  contracts.set(numero, { data: JSON.stringify(terms) })
+  assert.equal((await create(360)).status, 409)
+  contracts.set(numero, { data: JSON.stringify({
+    ...terms, localSignatureAudit: { documentHash: "a".repeat(64), signedAt: date },
+  }) })
+  assert.equal((await create(160)).status, 409)
+  assert.equal(checkouts.length, 0)
+
+  assert.equal((await create(360)).status, 200)
+  assert.equal(checkouts.length, 1)
+  assert.equal(checkouts[0].amount, 360)
+  assert.equal(checkouts[0].metadata.periodicite, "trimestriel")
+  assert.equal(checkouts[0].metadata.contractNumero, numero)
 })
 
 test("les deux routes exigent une session et valident la référence avant Mollie", async () => {
