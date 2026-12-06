@@ -14,7 +14,6 @@ import {
   setupSepaSubscriptionAfterT1Card,
 } from "@/lib/mollie-sepa"
 import { processInsuranceContractPaymentSuccess } from "@/lib/insurance-contract-service"
-import { getMolliePublicBaseUrl } from "@/lib/mollie-public-base-url"
 import { isPaymentLinkId, stringMapFromUnknown } from "@/lib/card-link-lifetime"
 import { stringRecordFromMetadata } from "@/lib/client-echeances"
 import { applyEcheancePaidEffects } from "@/lib/client-echeance-service"
@@ -423,26 +422,29 @@ export async function POST(request: NextRequest) {
         })
       }
 
-      // Mandat SEPA Mollie après 1er trimestre CB — reconduction automatique annuelle (idempotent DB)
+      // L'enregistrement de la carte et la mise en place du mandat peuvent réussir indépendamment.
+      // Une nouvelle notification peut reprendre le mandat sans recréer la facture.
+      let retrySepaSetup = false
       if (
         user &&
+        metadata.type === "decennale_premier_trimestre" &&
         metadata.premierPaiementCarte === "true" &&
-        metadata.iban &&
-        metadata.type !== "devis_do"
+        metadata.iban
       ) {
-        const baseUrl = getMolliePublicBaseUrl()
         const setup = await setupSepaSubscriptionAfterT1Card(mollieClient, {
           userId: user.id,
+          paymentId: payment.id,
+          paidAt: new Date(payment.paidAt || payment.createdAt),
           email: metadata.email || user.email,
           raisonSociale: metadata.raisonSociale || user.raisonSociale || "",
           iban: metadata.iban,
           titulaireCompte: metadata.titulaireCompte || metadata.raisonSociale || "",
           primeAnnuelle: parseFloat(metadata.primeAnnuelle || "0") || 0,
-          baseUrl,
           periodicite: metadata.periodicite,
         })
-        if (!setup.ok && setup.error) {
+        if (!setup.ok) {
           console.error("[webhook] SEPA setup:", setup.error)
+          retrySepaSetup = setup.retryable
         }
       }
 
@@ -555,6 +557,9 @@ export async function POST(request: NextRequest) {
             })
           }
         }
+      }
+      if (retrySepaSetup) {
+        return NextResponse.json({ error: "Ouverture du mandat SEPA à réessayer" }, { status: 503 })
       }
     } else if (payment.status === "failed") {
       await prisma.payment.updateMany({

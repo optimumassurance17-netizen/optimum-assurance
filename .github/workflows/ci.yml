@@ -108,6 +108,7 @@ jobs:
         run: |
           npm run test:prelevement-sepa
           npx tsx --conditions=react-server scripts/verify-sepa-encaissement.ts
+          npx tsx --conditions=react-server scripts/verify-sepa-premier-paiement.ts
           npx tsx scripts/verify-card-link-lifetime.ts
           npx tsx scripts/verify-client-echeances.ts
 

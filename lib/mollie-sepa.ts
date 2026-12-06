@@ -5,6 +5,7 @@
  */
 
 import "server-only"
+import { createHash } from "node:crypto"
 import type { MollieClient } from "@mollie/api-client"
 import { MandateMethod, MandateStatus, PaymentMethod, SequenceType } from "@mollie/api-client"
 import type { Prisma } from "@/lib/prisma-client"
@@ -31,75 +32,87 @@ export async function setupSepaSubscriptionAfterT1Card(
   mollie: MollieClient,
   params: {
     userId: string
+    paymentId: string
+    paidAt: Date
     email: string
     raisonSociale: string
     iban: string
     titulaireCompte: string
     primeAnnuelle: number
-    baseUrl: string
     periodicite?: string | null
   }
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: true } | { ok: false; retryable: boolean; error: string }> {
   const iban = normalizeIban(params.iban)
   if (!isValidIban(iban)) {
-    return { ok: false, error: "IBAN invalide (clé ou format incorrect)" }
+    return { ok: false, retryable: false, error: "IBAN invalide (clé ou format incorrect)" }
+  }
+  if (!/^tr_[A-Za-z0-9]+$/.test(params.paymentId) || !Number.isFinite(params.paidAt.getTime())) {
+    return { ok: false, retryable: false, error: "Référence ou date d'encaissement Mollie invalide" }
   }
 
   try {
-    const customer = await mollie.customers.create({
-      name: params.titulaireCompte || params.raisonSociale,
-      email: params.email,
-      metadata: { userId: params.userId },
-    })
+    return await prisma.$transaction(async (tx) => {
+      // Sérialise les notifications d'ouverture du même compte, y compris sans ligne existante.
+      const lock = createHash("sha256").update(`sepa-opening:${params.userId}`).digest()
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${lock.readInt32BE(0)}::integer, ${lock.readInt32BE(4)}::integer)`
+      const existing = await tx.sepaSubscription.findUnique({ where: { userId: params.userId } })
+      if (existing) {
+        // Les anciens calendriers sont datés du traitement initial, donc après l'encaissement.
+        // Une notification de ce paiement ou d'un paiement plus ancien ne doit jamais les réinitialiser.
+        const opening = existing.firstTrimesterPaidAt ?? existing.createdAt
+        if (params.paidAt <= opening) return { ok: true }
+        if (existing.sepaPendingPaymentId) {
+          return { ok: false, retryable: true, error: "Un paiement est encore en cours sur le précédent échéancier SEPA" }
+        }
+      }
 
-    const mandate = await mollie.customerMandates.create({
-      customerId: customer.id,
-      method: MandateMethod.directdebit,
-      consumerAccount: iban,
-      consumerName: params.titulaireCompte || params.raisonSociale,
-      signatureDate: new Date().toISOString().slice(0, 10),
-    })
+      const name = params.titulaireCompte || params.raisonSociale
+      const customer = await mollie.customers.create({
+        name,
+        email: params.email,
+        metadata: { userId: params.userId },
+        idempotencyKey: `sepa-opening-customer-${params.paymentId}`,
+      })
 
-    const mandateOk = mandate.status === MandateStatus.valid
-    const now = new Date()
-    const periodicite = periodiciteDecennale(params.periodicite)
-    const nextSepaDue = addMonths(now, moisEntreEcheancesDecennale(periodicite))
+      const mandate = await mollie.customerMandates.create({
+        customerId: customer.id,
+        method: MandateMethod.directdebit,
+        consumerAccount: iban,
+        consumerName: name,
+        signatureDate: params.paidAt.toISOString().slice(0, 10),
+        idempotencyKey: `sepa-opening-mandate-${params.paymentId}`,
+      })
 
-    await prisma.sepaSubscription.upsert({
-      where: { userId: params.userId },
-      create: {
-        userId: params.userId,
+      const mandateOk = mandate.status === MandateStatus.valid
+      const periodicite = periodiciteDecennale(params.periodicite)
+      const calendar = {
         mollieCustomerId: customer.id,
         mollieMandateId: mandate.id,
         primeAnnuelle: params.primeAnnuelle,
         periodicite,
         trimestresSepaPayes: 0,
-        firstTrimesterPaidAt: now,
-        nextSepaDue,
+        firstTrimesterPaidAt: params.paidAt,
+        nextSepaDue: addMonths(params.paidAt, moisEntreEcheancesDecennale(periodicite)),
         status: mandateOk ? "active" : "pending_mandate",
         lastError: mandateOk ? null : `Mandat ${mandate.status}`,
         sepaPendingPaymentId: null,
-      },
-      update: {
-        // Un nouveau contrat décennale doit remplacer l'ancien calendrier de prélèvements.
-        mollieCustomerId: customer.id,
-        mollieMandateId: mandate.id,
-        primeAnnuelle: params.primeAnnuelle,
-        periodicite,
-        trimestresSepaPayes: 0,
-        firstTrimesterPaidAt: now,
-        nextSepaDue,
-        status: mandateOk ? "active" : "pending_mandate",
-        lastError: mandateOk ? null : `Mandat ${mandate.status}`,
-        sepaPendingPaymentId: null,
-      },
-    })
-
-    return { ok: true }
+      }
+      if (existing) {
+        // Le cron ou une régularisation a pu faire évoluer l'ancien calendrier pendant l'appel Mollie.
+        const updated = await tx.sepaSubscription.updateMany({
+          where: { id: existing.id, updatedAt: existing.updatedAt, sepaPendingPaymentId: null },
+          data: calendar,
+        })
+        if (!updated.count) return { ok: false, retryable: true, error: "L'échéancier SEPA a changé pendant l'ouverture du mandat" }
+      } else {
+        await tx.sepaSubscription.create({ data: { userId: params.userId, ...calendar } })
+      }
+      return { ok: true }
+    }, { timeout: 15_000 })
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    console.error("[mollie-sepa] setupSepaSubscriptionAfterT1Card:", e)
-    return { ok: false, error: msg }
+    const message = (e instanceof Error ? e.message : String(e)).split(iban).join("IBAN")
+    console.error("[mollie-sepa] ouverture du mandat", params.paymentId, message)
+    return { ok: false, retryable: true, error: "Impossible d'ouvrir le mandat SEPA" }
   }
 }
 
