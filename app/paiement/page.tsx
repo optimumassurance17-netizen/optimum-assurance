@@ -9,28 +9,16 @@ import { Stepper } from "@/components/Stepper"
 import { Breadcrumb } from "@/components/Breadcrumb"
 import type { SouscriptionData } from "@/lib/types"
 import { STORAGE_KEYS, FRAIS_GESTION_PRELEVEMENT } from "@/lib/types"
-import type { PeriodicitePrelevement } from "@/lib/types"
 import { readResponseJson } from "@/lib/read-response-json"
 import { trackConversion } from "@/lib/conversion-tracking"
 import { safeRepriseHref } from "@/lib/decennale-reprise"
-import { primeMensuelle } from "@/lib/premium"
+import { nombreEcheancesAnnuellesDecennale, periodiciteDecennale, primeEcheanceDecennale } from "@/lib/premium"
 import { slimStoredSignature } from "@/lib/signature-session-storage"
-
-/** Échéancier mensuel : 1er mois + frais (CB), puis prélèvements SEPA mensuels en reconduction automatique. */
-function calculerEcheancierMensuel(primeAnnuelle: number) {
-  const frais = FRAIS_GESTION_PRELEVEMENT
-  const mensuel = primeMensuelle(primeAnnuelle)
-  return {
-    nbEcheances: 12,
-    premierMontant: mensuel + frais,
-    montantEcheance: mensuel,
-  }
-}
 
 interface MandatSepaStored {
   iban: string
   titulaireCompte: string
-  periodicite: PeriodicitePrelevement
+  periodicite: ReturnType<typeof periodiciteDecennale>
   primeAnnuelle: number
 }
 
@@ -41,7 +29,7 @@ function normalizeMandat(raw: unknown): MandatSepaStored | null {
   return {
     iban: m.iban,
     titulaireCompte: m.titulaireCompte,
-    periodicite: "mensuel",
+    periodicite: periodiciteDecennale(m.periodicite),
     primeAnnuelle: typeof m.primeAnnuelle === "number" ? m.primeAnnuelle : 0,
   }
 }
@@ -53,6 +41,11 @@ export default function PaiementPage() {
   const [mandat, setMandat] = useState<MandatSepaStored | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const periodicite = periodiciteDecennale(data?.signedContractData?.periodicitePrelevement)
+  const premierePeriode = periodicite === "trimestriel" ? "1er trimestre" : "1er mois"
+  const primeAnnuelle = data?.tarif?.primeAnnuelle ?? 0
+  const montantEcheance = primeEcheanceDecennale(primeAnnuelle, periodicite)
+  const premierMontant = montantEcheance + FRAIS_GESTION_PRELEVEMENT
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -171,12 +164,11 @@ export default function PaiementPage() {
 
     try {
       const baseUrl = typeof window !== "undefined" ? window.location.origin : ""
-      const primeAnnuelle = data.tarif.primeAnnuelle ?? 0
-      const amount = calculerEcheancierMensuel(primeAnnuelle).premierMontant
+      const amount = premierMontant
 
       const payload: Record<string, unknown> = {
         amount,
-        description: `Assurance décennale — 1er mois (CB) - ${data.raisonSociale}`,
+        description: `Assurance décennale — ${premierePeriode} (CB) - ${data.raisonSociale}`,
         redirectUrl: `${baseUrl}/confirmation`,
         metadata: {
           /** Webhook : crée Document facture_decennale + email (ne pas réutiliser pour le flux DO). */
@@ -184,12 +176,12 @@ export default function PaiementPage() {
           siret: data.siret,
           raisonSociale: data.raisonSociale,
           email: data.email,
-          periodicite: "mensuel" as const,
+          periodicite,
           primeAnnuelle: String(primeAnnuelle),
           fraisGestion: String(FRAIS_GESTION_PRELEVEMENT),
           premierPaiementCarte: "true",
           contractNumero: data.signedContractNumero || "",
-          prelevementsSuivantsSepa: "mensuel",
+          prelevementsSuivantsSepa: periodicite,
           /** Pour création mandat SEPA Mollie (webhook) — métadonnées Mollie = chaînes */
           iban: mandat.iban.replace(/\s+/g, ""),
           titulaireCompte: mandat.titulaireCompte,
@@ -201,7 +193,7 @@ export default function PaiementPage() {
       sessionStorage.setItem(
         STORAGE_KEYS.paiementOptions,
         JSON.stringify({
-          periodicite: "mensuel" as const,
+          periodicite,
           primeAnnuelle,
           premierPaiementCarte: true,
         })
@@ -260,8 +252,6 @@ export default function PaiementPage() {
     )
   }
 
-  const ech = calculerEcheancierMensuel(data.tarif?.primeAnnuelle ?? 0)
-
   return (
     <main className="min-h-screen bg-slate-50">
       <Header />
@@ -280,7 +270,7 @@ export default function PaiementPage() {
           Paiement
         </h1>
         <p className="text-black mb-6">
-          Le premier mois (avec frais de gestion) est réglé par <strong>carte bancaire</strong> (Mollie). Les échéances suivantes sont prélevées par <strong>SEPA mensuel</strong> sur l’IBAN du mandat, avec <strong>reconduction automatique annuelle</strong>.
+          Le {premierePeriode} (avec frais de gestion) est réglé par <strong>carte bancaire</strong> (Mollie). Les échéances suivantes sont prélevées par <strong>SEPA {periodicite}</strong> sur l’IBAN du mandat, avec <strong>reconduction automatique annuelle</strong>.
         </p>
 
         <div className="bg-[#f5f5f5] border border-[#d4d4d4] rounded-2xl p-6 mb-6">
@@ -322,7 +312,7 @@ export default function PaiementPage() {
             </div>
             <div className="flex justify-between">
               <dt className="text-black">Périodicité</dt>
-              <dd className="font-medium text-black">Mensuel (12 échéances / an)</dd>
+              <dd className="font-medium text-black capitalize">{periodicite} ({nombreEcheancesAnnuellesDecennale(periodicite)} échéances / an)</dd>
             </div>
           </dl>
           <Link href="/mandat-sepa" className="text-sm text-[#2563eb] font-medium hover:underline mt-3 inline-block">
@@ -332,19 +322,19 @@ export default function PaiementPage() {
 
         <div className="bg-[#f5f5f5] border border-[#d4d4d4] rounded-2xl p-6 mb-8">
           <p className="text-2xl font-bold text-black">
-            {ech.premierMontant.toLocaleString("fr-FR")} €
+            {premierMontant.toLocaleString("fr-FR")} €
           </p>
           <p className="text-sm text-black">
-            1er règlement par <strong>carte bancaire</strong> (1er mois + {FRAIS_GESTION_PRELEVEMENT} € de frais de gestion)
+            1er règlement par <strong>carte bancaire</strong> ({premierePeriode} + {FRAIS_GESTION_PRELEVEMENT} € de frais de gestion)
           </p>
           <p className="text-sm text-black mt-1">
-            Puis <strong>prélèvements SEPA mensuels</strong> de {ech.montantEcheance.toLocaleString("fr-FR")} € sur l’IBAN ci-dessus (mandat SEPA), en reconduction automatique annuelle.
+            Puis <strong>prélèvements SEPA {periodicite}s</strong> de {montantEcheance.toLocaleString("fr-FR")} € sur l’IBAN ci-dessus (mandat SEPA), en reconduction automatique annuelle.
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <p className="text-sm text-black">
-            Paiement sécurisé : 1er mois par carte bancaire (Mollie), puis prélèvements SEPA mensuels automatiques sur l’IBAN indiqué.
+            Paiement sécurisé : {premierePeriode} par carte bancaire (Mollie), puis prélèvements SEPA {periodicite}s automatiques sur l’IBAN indiqué.
           </p>
 
           {error && (
@@ -358,7 +348,7 @@ export default function PaiementPage() {
             disabled={loading || !mandat}
             className="w-full bg-[#2563eb] text-white py-4 rounded-xl hover:bg-[#1d4ed8] transition font-medium disabled:bg-slate-300 disabled:cursor-not-allowed"
           >
-            {loading ? "Redirection vers Mollie..." : "Payer le 1er mois par carte"}
+            {loading ? "Redirection vers Mollie..." : `Payer le ${premierePeriode} par carte`}
           </button>
         </form>
 

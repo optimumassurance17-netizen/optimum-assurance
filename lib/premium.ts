@@ -13,7 +13,7 @@ export function primeMensuelle(primeAnnuelle: number): number {
   return Math.round((primeAnnuelle / 12) * 100) / 100
 }
 
-export function periodiciteDecennale(value: string | null | undefined): PeriodiciteCotisationDecennale {
+export function periodiciteDecennale(value: unknown): PeriodiciteCotisationDecennale {
   return value === "trimestriel" ? "trimestriel" : "mensuel"
 }
 
