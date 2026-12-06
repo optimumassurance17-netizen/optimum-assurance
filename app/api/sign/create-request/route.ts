@@ -167,13 +167,12 @@ export async function POST(request: NextRequest) {
       since: quoteStillValidSince(),
       limit: 20,
     })
-    const activeRows = existingRows.filter((row) => !isQuoteExpired(row.createdAt))
+    const activeRows = existingRows.filter((row) =>
+      !isQuoteExpired(row.createdAt) && isDecennalePendingSignatureData(row.contractData)
+    )
     const reusable = activeRows.find((row) => {
       const data = readContractObject(row.contractData)
-      return (
-        isDecennalePendingSignatureData(row.contractData) &&
-        (isLocalSignableContract(data) || isRebuildableDecennaleContract(data))
-      )
+      return isLocalSignableContract(data) || isRebuildableDecennaleContract(data)
     })
     if (reusable) {
       const baseUrlEarly = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"

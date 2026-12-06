@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { isDecennalePendingSignatureData } from "../lib/decennale-contract-data"
 import {
   DO_QUOTE_SIGNATURE_REQUIRED_ERROR,
   doQuotePaymentAllowed,
@@ -16,6 +17,8 @@ assert.equal(doQuotePaymentAllowed("rc_fabriquant", null), true)
 
 const dossier = { doQuoteFlow: true, insuranceContractId: "ctr_1" }
 assert.equal(isDoQuoteSignatureData(dossier), true)
+assert.equal(isDecennalePendingSignatureData(JSON.stringify(dossier)), false)
+assert.equal(isDecennalePendingSignatureData('{"signatureProvider":"local"}'), true)
 assert.equal(signatureFlowFromPendingData(dossier), "do_quote")
 assert.equal(signatureFlowLabel("do_quote"), "Devis dommage ouvrage")
 assert.equal(signatureFlowFromPendingData({ customUploadedDevisFlow: true }), "custom_pdf")

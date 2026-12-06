@@ -18,7 +18,9 @@ import { logAdminActivity } from "@/lib/admin-activity"
 import { validateSignatureQualityGate } from "@/lib/signature-quality-gates"
 import { resolveUserActivitiesHierarchy } from "@/lib/activity-hierarchy"
 import { generateOptimizedExclusions } from "@/lib/optimized-exclusions"
-import { isQuoteExpired, QUOTE_EXPIRED_ERROR } from "@/lib/quote-validity"
+import { isQuoteExpired, quoteStillValidSince, QUOTE_EXPIRED_ERROR } from "@/lib/quote-validity"
+import { loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
+import { isDecennalePendingSignatureData } from "@/lib/decennale-contract-data"
 
 export const runtime = "nodejs"
 
@@ -158,10 +160,10 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const existingPending = await prisma.pendingSignature.findFirst({
-      where: { userId: doc.userId },
+    const pending = await loadPendingSignatureExcerpts(doc.userId, {
+      since: quoteStillValidSince(),
     })
-    if (existingPending) {
+    if (pending.some((row) => !isQuoteExpired(row.createdAt) && isDecennalePendingSignatureData(row.contractData))) {
       return NextResponse.json(
         {
           error:

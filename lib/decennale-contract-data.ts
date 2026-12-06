@@ -86,6 +86,6 @@ export function isDecennaleContractData(raw: string | null | undefined): boolean
 
 export function isDecennalePendingSignatureData(raw: string | null | undefined): boolean {
   const data = parseContractExcerpt(raw)
-  if (!data) return false
+  if (!data || data.doQuoteFlow === true) return false
   return isDecennaleRecord(data)
 }
