@@ -8,6 +8,10 @@ import { getMolliePublicBaseUrl } from "@/lib/mollie-public-base-url"
 import { premierTrimestrePaymentMatches } from "@/lib/client-echeances"
 import { attestationCardMatch, resolveOpenCardLink } from "@/lib/open-card-link"
 import { prisma } from "@/lib/prisma"
+import { expectedDecennaleCardAmount, readSignedDecennalePaymentTerms } from "@/lib/decennale-paid-attestation"
+import { isValidIban, normalizeIban } from "@/lib/iban"
+import { periodiciteDecennale } from "@/lib/premium"
+import { FRAIS_GESTION_PRELEVEMENT } from "@/lib/types"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const ALLOWED_METHODS = new Set([
@@ -91,7 +95,7 @@ export async function POST(request: NextRequest) {
     const description = asTrimmedString(rawDescription, 255) || "Assurance décennale Optimum"
     const methodRaw = asTrimmedString(rawMethod, 32)?.toLowerCase() || "directdebit"
     const customerEmail = asTrimmedString(rawCustomerEmail, 254) || session.user.email?.trim() || undefined
-    const metadata = asJsonObject(rawMetadata)
+    let metadata = asJsonObject(rawMetadata)
     const consumerName = asTrimmedString(rawConsumerName, 128)
     const consumerAccount = asTrimmedString(rawConsumerAccount, 64)
 
@@ -122,6 +126,39 @@ export async function POST(request: NextRequest) {
     const raisonSociale = account?.raisonSociale || account?.email || customerEmail || ""
 
     if (isPremierTrimestre) {
+      if (!["creditcard", "cb", "carte"].includes(methodRaw) || !contractNumero) {
+        return NextResponse.json({ error: "Le premier règlement nécessite un contrat signé et un paiement par carte." }, { status: 400 })
+      }
+      const contract = await prisma.document.findFirst({
+        where: { userId: session.user.id, type: "contrat", status: "valide", numero: contractNumero },
+        select: { data: true },
+      })
+      const terms = contract ? readSignedDecennalePaymentTerms(contract.data) : null
+      if (!terms || !account) {
+        return NextResponse.json({ error: "Le contrat signé n'a pas pu être vérifié. Reprenez votre dossier depuis l'espace client." }, { status: 409 })
+      }
+      const periodicite = periodiciteDecennale(terms.periodicity)
+      if (Math.round(amount * 100) !== Math.round(expectedDecennaleCardAmount(terms.annual, periodicite) * 100)) {
+        return NextResponse.json({ error: "Le montant ne correspond pas au contrat signé. Reprenez votre dossier depuis l'espace client." }, { status: 409 })
+      }
+      const iban = normalizeIban(typeof metadata.iban === "string" ? metadata.iban : "")
+      const titulaireCompte = asTrimmedString(metadata.titulaireCompte, 128)
+      if (!isValidIban(iban) || !titulaireCompte) {
+        return NextResponse.json({ error: "L'IBAN et le titulaire du mandat SEPA sont requis." }, { status: 400 })
+      }
+      metadata = {
+        type: "decennale_premier_trimestre",
+        contractNumero,
+        primeAnnuelle: String(terms.annual),
+        fraisGestion: String(FRAIS_GESTION_PRELEVEMENT),
+        periodicite,
+        premierPaiementCarte: "true",
+        email: account.email,
+        raisonSociale,
+        siret: typeof terms.data.siret === "string" ? terms.data.siret : "",
+        iban,
+        titulaireCompte,
+      }
       const paidRows = await prisma.payment.findMany({
         where: { userId: session.user.id, status: "paid" },
         select: { metadata: true },

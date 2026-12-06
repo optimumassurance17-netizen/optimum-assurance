@@ -23,6 +23,7 @@ import { loadDocumentExcerptById } from "@/lib/client-dossier-excerpt"
 import { readDoDocumentAttestation } from "@/lib/do-attestation-facts"
 import { normaliserLotsCouverts } from "@/lib/do-options-lots"
 import { factureDecennaleLignes, factureDoLignes } from "@/lib/facture-montants"
+import { finalizeDecennaleCardAttestation } from "@/lib/decennale-paid-attestation"
 
 function generateVerificationToken(): string {
   return randomBytes(16).toString("hex")
@@ -110,6 +111,7 @@ export async function POST(request: NextRequest) {
       const linked = await findStoredCardLinkForPayment(mollieClient, {
         id: payment.id,
         description: payment.description,
+        amount: payment.amount,
       })
       if (linked) {
         metadata = { ...linked.metadata, ...remoteMetadata }
@@ -424,7 +426,7 @@ export async function POST(request: NextRequest) {
 
       // L'enregistrement de la carte et la mise en place du mandat peuvent réussir indépendamment.
       // Une nouvelle notification peut reprendre le mandat sans recréer la facture.
-      let retrySepaSetup = false
+      let retryDecennaleFinalization = false
       if (
         user &&
         metadata.type === "decennale_premier_trimestre" &&
@@ -444,7 +446,7 @@ export async function POST(request: NextRequest) {
         })
         if (!setup.ok) {
           console.error("[webhook] SEPA setup:", setup.error)
-          retrySepaSetup = setup.retryable
+          retryDecennaleFinalization = setup.retryable
         }
       }
 
@@ -454,6 +456,7 @@ export async function POST(request: NextRequest) {
 
       if (user) {
         const amount = payment.amount?.value ? parseFloat(payment.amount.value) : 0
+        const paidAt = new Date(payment.paidAt || payment.createdAt)
         const settled =
           cardLinkId && cardLinkId !== paymentId
             ? await settleStoredCardLink({
@@ -471,7 +474,7 @@ export async function POST(request: NextRequest) {
               molliePaymentId: paymentId,
               amount,
               status: "paid",
-              paidAt: new Date(),
+              paidAt,
               metadata: JSON.stringify({
                 ...metadata,
                 ...(cardLinkId && cardLinkId !== paymentId ? { paymentLinkId: cardLinkId } : {}),
@@ -479,9 +482,33 @@ export async function POST(request: NextRequest) {
             },
             update: {
               status: "paid",
-              paidAt: new Date(),
+              paidAt,
+              ...(cardLinkId && {
+                amount,
+                metadata: JSON.stringify({ ...metadata, paymentLinkId: cardLinkId, effectsApplied: "true" }),
+              }),
             },
           })
+        }
+
+        if (metadata.type === "decennale_premier_trimestre" &&
+            payment.method === PaymentMethod.creditcard && payment.amount.currency === "EUR") {
+          try {
+            const result = await finalizeDecennaleCardAttestation({
+              userId: user.id,
+              contractNumero: metadata.contractNumero?.trim() || "",
+              paymentId: payment.id,
+              paidAt,
+              amount,
+              periodicite: metadata.periodicite,
+            })
+            if (result === "review") {
+              console.warn("[webhook] décennale : encaissement confirmé, attestation à vérifier en gestion", payment.id)
+            }
+          } catch (error) {
+            console.error("[webhook] attestation décennale à reprendre", error instanceof Error ? error.name : "")
+            retryDecennaleFinalization = true
+          }
         }
 
         if (!alreadyProcessed && metadata.type === "echeance_carte") {
@@ -558,8 +585,8 @@ export async function POST(request: NextRequest) {
           }
         }
       }
-      if (retrySepaSetup) {
-        return NextResponse.json({ error: "Ouverture du mandat SEPA à réessayer" }, { status: 503 })
+      if (retryDecennaleFinalization) {
+        return NextResponse.json({ error: "Finalisation décennale à réessayer" }, { status: 503 })
       }
     } else if (payment.status === "failed") {
       await prisma.payment.updateMany({

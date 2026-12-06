@@ -109,6 +109,9 @@ jobs:
           npm run test:prelevement-sepa
           npx tsx --conditions=react-server scripts/verify-sepa-encaissement.ts
           npx tsx --conditions=react-server scripts/verify-sepa-premier-paiement.ts
+          npx tsx --conditions=react-server scripts/verify-decennale-paid-attestation.ts
+          npx tsx scripts/verify-mollie-payment-routes.ts
+          npx tsx scripts/verify-gestion-dashboard-sepa.ts
           npx tsx scripts/verify-card-link-lifetime.ts
           npx tsx scripts/verify-client-echeances.ts
 
@@ -125,7 +128,9 @@ jobs:
         run: npm run test:factures
 
       - name: Vérification signature du devis dommage ouvrage
-        run: npm run test:signature-do
+        run: |
+          npm run test:signature-do
+          npx tsx scripts/verify-do-quote-signature-opening.ts
 
       - name: Prisma generate + Next build
         run: npm run build
