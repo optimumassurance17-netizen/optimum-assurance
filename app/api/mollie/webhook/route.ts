@@ -29,6 +29,13 @@ function generateVerificationToken(): string {
   return randomBytes(16).toString("hex")
 }
 
+function mollieLookupFailure(error: unknown) {
+  if (error && typeof error === "object" && "statusCode" in error && error.statusCode === 404) {
+    return NextResponse.json({ received: true, acknowledged: "payment_unavailable" })
+  }
+  return NextResponse.json({ error: "Vérification Mollie indisponible, notification à rejouer." }, { status: 503 })
+}
+
 /** Sondes (validation d’URL côté Mollie / CDN). */
 export function GET() {
   return NextResponse.json({ ok: true, path: "mollie-webhook" })
@@ -70,15 +77,15 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    /** Toujours 2xx si pas d’id : doc Mollie (pas de fuite + tests dashboard / corps inattendus). */
-    if (!paymentId) {
+    /** Les sondes et références mal formées ne nécessitent pas de rejeu. */
+    if (!paymentId || paymentId.length > 128 || !/^(?:tr|pl)_[A-Za-z0-9]+$/.test(paymentId)) {
       return NextResponse.json({ received: true, acknowledged: "no_payment_id" })
     }
 
     const apiKey = process.env.MOLLIE_API_KEY
     if (!apiKey) {
       console.error("[webhook] MOLLIE_API_KEY manquant — configurez Vercel pour les vrais webhooks")
-      return NextResponse.json({ received: true, acknowledged: "no_mollie_api_key" })
+      return NextResponse.json({ error: "Vérification Mollie indisponible, notification à rejouer." }, { status: 503 })
     }
 
     const mollieClient = createMollieClient({ apiKey })
@@ -87,12 +94,15 @@ export async function POST(request: NextRequest) {
         const link = await mollieClient.paymentLinks.get(paymentId)
         const paidChild = await link.getPayments().find((item) => item.status === "paid")
         if (!paidChild) {
+          if (link.paidAt) {
+            return NextResponse.json({ error: "Transaction Mollie en cours de synchronisation." }, { status: 503 })
+          }
           return NextResponse.json({ received: true, acknowledged: "link_not_paid" })
         }
         paymentId = paidChild.id
       } catch (e) {
-        console.warn("[webhook] lien carte illisible:", paymentId, e)
-        return NextResponse.json({ received: true, acknowledged: "payment_unavailable" })
+        console.warn("[webhook] lien carte illisible:", paymentId)
+        return mollieLookupFailure(e)
       }
     }
 
@@ -100,9 +110,8 @@ export async function POST(request: NextRequest) {
     try {
       payment = await mollieClient.payments.get(paymentId)
     } catch (e) {
-      /** Doc Mollie : répondre 200 même si l’ID est inconnu (tests, ping, faux appels). */
-      console.warn("[webhook] payments.get impossible:", paymentId, e)
-      return NextResponse.json({ received: true, acknowledged: "payment_unavailable" })
+      console.warn("[webhook] payments.get impossible:", paymentId)
+      return mollieLookupFailure(e)
     }
     const remoteMetadata = stringMapFromUnknown(payment.metadata)
     let metadata = remoteMetadata

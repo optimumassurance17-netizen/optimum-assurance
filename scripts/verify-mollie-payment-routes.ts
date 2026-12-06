@@ -67,6 +67,7 @@ installModule("@mollie/api-client", {
     paymentLinks: {
       get: async (id: string) => {
         calls.push(id)
+        if (failProvider) throw new Error("Incident fournisseur simulé")
         const link = links.get(id)
         if (!link) throw Object.assign(new Error("Absent"), { statusCode: 404 })
         return { ...link, getPayments: () => ({ find: async (match: (child: Remote) => boolean) => link.children?.find(match) }) }
@@ -84,6 +85,9 @@ installModule("../lib/open-card-link.ts", {
   attestationCardMatch: () => { throw new Error("Non attendu dans ce test") },
   resolveOpenCardLink: async () => ({ kind: "none" }),
 })
+installModule("../lib/mollie-sepa.ts", {})
+installModule("../lib/insurance-contract-service.ts", {})
+installModule("../lib/client-echeance-service.ts", {})
 installModule("../lib/prisma.ts", {
   prisma: {
     user: { findUnique: async () => ({ email: viewer.email, raisonSociale: "Client fictif" }) },
@@ -122,6 +126,7 @@ installModule("../lib/prisma.ts", {
 const { GET } = requireForTest("../app/api/mollie/payment-status/route.ts") as typeof import("../app/api/mollie/payment-status/route")
 const { POST } = requireForTest("../app/api/payments/record/route.ts") as typeof import("../app/api/payments/record/route")
 const { POST: createPayment } = requireForTest("../app/api/mollie/create-payment/route.ts") as typeof import("../app/api/mollie/create-payment/route")
+const { POST: webhook } = requireForTest("../app/api/mollie/webhook/route.ts") as typeof import("../app/api/mollie/webhook/route")
 
 function read(id: string) {
   return GET(new NextRequest(`http://localhost/api/mollie/payment-status?id=${encodeURIComponent(id)}`))
@@ -178,6 +183,28 @@ test("le premier règlement correspond à la périodicité et à la prime du con
   assert.equal(checkouts[0].amount, 360)
   assert.equal(checkouts[0].metadata.periodicite, "trimestriel")
   assert.equal(checkouts[0].metadata.contractNumero, numero)
+})
+
+test("le webhook demande le rejeu après une indisponibilité Mollie, sans traiter les sondes comme des paiements", async () => {
+  const notify = (id: string) => webhook(new NextRequest("http://localhost/api/mollie/webhook", {
+    method: "POST", body: new URLSearchParams({ id }),
+  }))
+  assert.equal((await notify("sonde")).status, 200)
+  assert.deepEqual(calls, [])
+  assert.equal((await notify("tr_Inconnue")).status, 200)
+
+  const id = "tr_Incident"
+  remote.set(id, { id, status: "pending", amount: eur, metadata: { type: "decennale_premier_trimestre" } })
+  failProvider = true
+  assert.equal((await notify(id)).status, 503)
+  failProvider = false
+  assert.deepEqual(await (await notify(id)).json(), { received: true })
+
+  const linkId = "pl_EnCours"
+  links.set(linkId, { id: linkId, amount: eur, paidAt: date, children: [] })
+  assert.equal((await notify(linkId)).status, 503)
+  links.set(linkId, { id: linkId, amount: eur, children: [] })
+  assert.deepEqual(await (await notify(linkId)).json(), { received: true, acknowledged: "link_not_paid" })
 })
 
 test("les deux routes exigent une session et valident la référence avant Mollie", async () => {
