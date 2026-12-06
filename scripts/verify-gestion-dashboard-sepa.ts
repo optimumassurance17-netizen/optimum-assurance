@@ -1,0 +1,170 @@
+import assert from "node:assert/strict"
+import { createRequire } from "node:module"
+import { Prisma } from "@/lib/prisma-client"
+
+const requireModule = createRequire(__filename)
+
+function mockModule(name: string, exports: object) {
+  const filename = requireModule.resolve(name)
+  requireModule.cache[filename] = { id: filename, filename, loaded: true, exports } as NodeModule
+}
+
+const paidAt = new Date("2026-10-04T10:00:00Z")
+const contractCreatedAt = new Date("2026-10-03T10:00:00Z")
+const empty = async () => []
+const user = (id: string) => ({ email: `${id}@example.invalid`, raisonSociale: id })
+const contract = (userId: string, numero = `CTR-${userId}`, status = "valide") => ({
+  id: numero,
+  numero,
+  userId,
+  status,
+  createdAt: contractCreatedAt,
+  type: "contrat",
+  data: '{"insuranceProduct":"decennale"}',
+  user: user(userId),
+})
+const openingMetadata = (numero: string) => ({
+  type: "decennale_premier_trimestre",
+  premierPaiementCarte: "true",
+  contractNumero: numero,
+  iban: "iban-de-test",
+})
+const payment = (userId: string, overrides: Record<string, unknown> = {}) => ({
+  id: `payment-${userId}`,
+  userId,
+  molliePaymentId: `tr_${userId}`,
+  status: "paid",
+  amount: 160,
+  paidAt,
+  createdAt: contractCreatedAt,
+  user: user(userId),
+  metadata: JSON.stringify(openingMetadata(`CTR-${userId}`)),
+  ...overrides,
+})
+const documents = [
+  ...["opening", "missing", "ready", "waiting", "cancelled", "manual", "pending", "legacy", "past", "notrace", "early"]
+    .map((id) => contract(id)),
+  { ...contract("past", "CTR-replaced"), createdAt: new Date("2026-10-02T10:00:00Z") },
+  contract("terminated", "CTR-terminated", "resilie"),
+]
+const payments = [
+  payment("opening"),
+  payment("opening", { id: "opening-copy", molliePaymentId: "pl_opening" }),
+  payment("missing"),
+  payment("ready"),
+  payment("waiting"),
+  payment("cancelled"),
+  payment("manual", { molliePaymentId: "virement_manual" }),
+  payment("pending", { status: "pending", paidAt: null }),
+  payment("legacy", { metadata: JSON.stringify(openingMetadata("")) }),
+  payment("past", { metadata: JSON.stringify(openingMetadata("CTR-replaced")) }),
+  payment("notrace", { metadata: JSON.stringify({ ...openingMetadata("CTR-notrace"), iban: "" }) }),
+  payment("terminated"),
+  payment("early", { paidAt: new Date("2026-10-02T10:00:00Z") }),
+]
+const monthly = {
+  id: "monthly",
+  userId: "monthly",
+  primeAnnuelle: 1200,
+  periodicite: "mensuel",
+  status: "active",
+  mollieCustomerId: "cst_monthly",
+  mollieMandateId: "mdt_monthly",
+  trimestresSepaPayes: 0,
+  firstTrimesterPaidAt: paidAt,
+  nextSepaDue: paidAt,
+  lastError: null,
+  sepaPendingPaymentId: null,
+  updatedAt: paidAt,
+}
+
+async function main() {
+  let legacySchema = false
+  let mandateLookupUnavailable = false
+  const subscriptionReads: boolean[] = []
+
+  mockModule("next-auth", { getServerSession: async () => ({ user: { id: "test-admin" } }) })
+  mockModule("@/lib/auth", { authOptions: {} })
+  mockModule("@/lib/admin", { isAdmin: () => true })
+  mockModule("@/lib/client-dossier-excerpt", {
+    loadDocumentExcerpts: async () => documents,
+    loadRecentPendingSignatureExcerpts: empty,
+  })
+  mockModule("@/lib/client-echeance-service", { loadEcheancesASuivre: empty })
+  mockModule("@/lib/decennale-contract-replacement", { collapseDecennaleContractDuplicates: async () => {} })
+  mockModule("@/lib/parcours-decennale-lookup", { indicesParcoursDecennale: async () => new Map() })
+  mockModule("@/lib/prisma", {
+    prisma: {
+      user: { findMany: empty },
+      payment: { findMany: async () => payments },
+      avenantFee: { findMany: empty },
+      devisDommageOuvrageLead: { findMany: empty },
+      devisRcFabriquantLead: { findMany: empty },
+      devisAssuranceTitreLead: { findMany: empty },
+      devisEtudeLead: { findMany: empty },
+      devisLead: { findMany: empty },
+      devisDraft: { findMany: empty },
+      resiliationLog: { findMany: empty },
+      resiliationRequest: { findMany: empty },
+      adminActivityLog: { findMany: empty },
+      devoirConseilLog: { findMany: empty },
+      insuranceContract: { count: async () => 0, findMany: empty },
+      document: { count: async () => 0, findMany: empty },
+      sepaSubscription: {
+        findMany: async (query: Prisma.SepaSubscriptionFindManyArgs) => {
+          if (query.where) {
+            assert.deepEqual(query.where.userId, { in: ["opening", "missing", "ready", "waiting", "cancelled"] })
+            assert.equal(query.take, undefined, "la vérification des mandats ne doit pas être plafonnée")
+            if (mandateLookupUnavailable) {
+              throw new Prisma.PrismaClientKnownRequestError("Table SEPA absente", { code: "P2021", clientVersion: "test" })
+            }
+            return [
+              { userId: "missing", mollieMandateId: null, status: "pending_mandate" },
+              { userId: "ready", mollieMandateId: "mdt_ready", status: "active" },
+              { userId: "waiting", mollieMandateId: "mdt_waiting", status: "pending_mandate" },
+              { userId: "cancelled", mollieMandateId: null, status: "cancelled" },
+            ]
+          }
+          subscriptionReads.push(Boolean(query.select?.periodicite))
+          if (query.select?.periodicite) {
+            if (legacySchema) {
+              throw new Prisma.PrismaClientKnownRequestError("Colonne periodicite absente", { code: "P2022", clientVersion: "test" })
+            }
+            return [monthly, { ...monthly, id: "quarterly", periodicite: "trimestriel" }]
+          }
+          const { periodicite, ...legacy } = monthly
+          assert.equal(periodicite, "mensuel")
+          return [legacy]
+        },
+      },
+    },
+  })
+
+  const { GET } = requireModule("@/app/api/gestion/dashboard/route") as typeof import("@/app/api/gestion/dashboard/route")
+  const response = await GET()
+  assert.equal(response.status, 200)
+  const dashboard = await response.json()
+  assert.deepEqual(dashboard.sepaSubscriptions.map((row: typeof monthly) => row.periodicite), ["mensuel", "trimestriel"])
+  assert.deepEqual(dashboard.dashboardActions.map(({ kind, href }: { kind: string; href: string }) => ({ kind, href })), [
+    { kind: "decennale_sepa_mandate_missing", href: "/gestion/clients/opening#echeances-client" },
+    { kind: "decennale_sepa_mandate_missing", href: "/gestion/clients/missing#echeances-client" },
+  ])
+  assert.doesNotMatch(JSON.stringify(dashboard.dashboardActions), /iban-de-test/)
+
+  legacySchema = true
+  const legacyResponse = await GET()
+  assert.equal(legacyResponse.status, 200)
+  assert.equal((await legacyResponse.json()).sepaSubscriptions[0].periodicite, "trimestriel")
+  assert.deepEqual(subscriptionReads, [true, true, false])
+
+  mandateLookupUnavailable = true
+  const unavailableResponse = await GET()
+  assert.equal(unavailableResponse.status, 200)
+  assert.deepEqual((await unavailableResponse.json()).dashboardActions, [])
+  console.log("Gestion SEPA : périodicités transmises, compatibilité legacy, qualification prudente des mandats absents.")
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

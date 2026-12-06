@@ -2,6 +2,7 @@ import { loadContratExcerpts, loadContratExcerptsForUsers } from "@/lib/client-d
 import { prisma } from "@/lib/prisma"
 import { currentSepaCalendar, onSepaTrimestrePaid } from "@/lib/mollie-sepa"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
+import { primeEcheanceDecennale } from "@/lib/premium"
 import {
   attachOpenCardLinks,
   buildClientEcheances,
@@ -23,10 +24,11 @@ function positiveNumber(value: unknown): number | null {
 
 function attestationAmount(data: string): number {
   const parsed = parseJsonObject(data)
-  const trimester = positiveNumber(parsed.primeTrimestrielle)
-  if (trimester) return trimester
+  const periodicity = parsed.periodicitePrelevement === "mensuel" ? "mensuel" : "trimestriel"
+  const stored = positiveNumber(periodicity === "mensuel" ? parsed.primeMensuelle : parsed.primeTrimestrielle)
+  if (stored) return stored
   const annual = positiveNumber(parsed.primeAnnuelle)
-  return annual ? Math.round((annual / 4) * 100) / 100 : 0
+  return annual ? primeEcheanceDecennale(annual, periodicity) : 0
 }
 
 function annualPremiumFromDocument(data: string): number | null {
@@ -229,6 +231,7 @@ export async function loadEcheancesASuivre(now = new Date()): Promise<EcheanceAS
           id: true,
           userId: true,
           primeAnnuelle: true,
+          periodicite: true,
           firstTrimesterPaidAt: true,
           trimestresSepaPayes: true,
           lastError: true,
