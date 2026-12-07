@@ -45,6 +45,7 @@ type EcheanceSubscription = {
   status?: string
   primeAnnuelle: number
   firstTrimesterPaidAt: Date | null
+  nextSepaDue?: Date | null
   trimestresSepaPayes: number
   lastError: string | null
   periodicite?: string | null
@@ -108,6 +109,7 @@ function echeancesFromLoadedRecords(input: {
       : documentPremium ?? contractPremium,
     anchorDate: subscription?.firstTrimesterPaidAt ?? document?.createdAt ?? contractCreatedAt,
     firstTrimesterPaidAt: subscription?.firstTrimesterPaidAt ?? null,
+    nextSepaDue: subscription?.status === "cancelled" ? null : subscription?.nextSepaDue,
     trimestresSepaPayes: subscription?.trimestresSepaPayes ?? 0,
     sepaSubscriptionId: subscription?.id ?? null,
     sepaLastError: subscription?.lastError ?? null,
@@ -257,6 +259,7 @@ export async function loadEcheancesASuivre(now = new Date()): Promise<EcheanceAS
           primeAnnuelle: true,
           periodicite: true,
           firstTrimesterPaidAt: true,
+          nextSepaDue: true,
           trimestresSepaPayes: true,
           lastError: true,
           sepaPendingPaymentId: true,

@@ -34,6 +34,7 @@ export type ClientEcheanceSource = {
   primeAnnuelle: number | null
   anchorDate: Date | null
   firstTrimesterPaidAt: Date | null
+  nextSepaDue?: Date | null
   trimestresSepaPayes: number
   sepaSubscriptionId: string | null
   sepaLastError?: string | null
@@ -53,11 +54,7 @@ export type ClientEcheanceSource = {
 
 function addMonths(date: Date, months: number): Date {
   const out = new Date(date.getTime())
-  const day = out.getUTCDate()
-  out.setUTCMonth(out.getUTCMonth() + months, 1)
-  const last = new Date(out.getTime())
-  last.setUTCMonth(last.getUTCMonth() + 1, 0)
-  out.setUTCDate(Math.min(day, last.getUTCDate()))
+  out.setMonth(out.getMonth() + months)
   return out
 }
 
@@ -128,12 +125,15 @@ export function buildClientEcheances(source: ClientEcheanceSource): ClientEchean
     for (let installment = 1; installment <= count; installment += 1) {
       const paid = paidNumbers.has(installment)
       const paidAt = paidAtByNumber.get(installment) ?? (installment === 1 ? source.firstTrimesterPaidAt : null)
+      const dueDate = source.nextSepaDue && installment >= nextSepaInstallment
+        ? addMonths(source.nextSepaDue, (installment - nextSepaInstallment) * stepMonths)
+        : anchor && addMonths(anchor, (installment - 1) * stepMonths)
       rows.push({
         id: `decennale:${installment}`,
         kind: "decennale",
         label: `Échéance ${installment}`,
         amount,
-        dueDate: anchor ? addMonths(anchor, (installment - 1) * stepMonths).toISOString() : null,
+        dueDate: dueDate?.toISOString() ?? null,
         paid,
         paidAt: paidAt ? paidAt.toISOString() : null,
         paidMethod: paidMethodByNumber.get(installment) ?? null,

@@ -76,10 +76,11 @@ assert(open.length === 4, "une prime annuelle ouvre 4 échéances")
 assert(open.every((row) => row.amount === 300 && !row.paid), "chaque échéance ouverte vaut le trimestre")
 assert(open[1]?.dueDate?.startsWith("2026-04-15"), "la deuxième échéance est trois mois plus tard")
 
-const endOfMonth = buildClientEcheances({
+const liveSchedule = buildClientEcheances({
   primeAnnuelle: 1200,
   anchorDate: new Date("2026-01-31T12:00:00Z"),
   firstTrimesterPaidAt: new Date("2026-01-31T12:01:00Z"),
+  nextSepaDue: new Date("2026-03-03T12:00:00Z"),
   trimestresSepaPayes: 0,
   sepaSubscriptionId: "sepa-1",
   periodicite: "mensuel",
@@ -88,10 +89,10 @@ const endOfMonth = buildClientEcheances({
   avenantFees: [],
   suspendedAttestations: [],
 })
-assert(endOfMonth[0]?.paidMethod === "Virement direct", "le pointage affiche le mode du paiement enregistré")
-assert(endOfMonth[1]?.dueDate?.startsWith("2026-02-28"), "une date au 31 reste dans le mois prévu")
-assert(endOfMonth[2]?.dueDate?.startsWith("2026-03-31"), "le mois suivant retrouve le jour contractuel")
-assert(endOfMonth.filter((row) => row.sepaInProgress).map((row) => row.id).join() === "decennale:2", "seule l'échéance en prélèvement est bloquée")
+assert(liveSchedule[0]?.paidMethod === "Virement direct", "le pointage affiche le mode du paiement enregistré")
+assert(liveSchedule[1]?.dueDate?.startsWith("2026-03-03"), "la prochaine échéance reprend la date SEPA enregistrée")
+assert(liveSchedule[2]?.dueDate?.startsWith("2026-04-03"), "les dates indicatives suivantes suivent la prochaine échéance")
+assert(liveSchedule.filter((row) => row.sepaInProgress).map((row) => row.id).join() === "decennale:2", "seule l'échéance en prélèvement est bloquée")
 
 const partial = buildClientEcheances({
   primeAnnuelle: 800,
