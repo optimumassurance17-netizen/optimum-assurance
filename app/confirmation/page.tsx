@@ -5,22 +5,6 @@ import Link from "next/link"
 import { Header } from "@/components/Header"
 import { STORAGE_KEYS } from "@/lib/types"
 import { readResponseJson } from "@/lib/read-response-json"
-import { getSignedContractData, getSignedContractNumero } from "@/lib/signature-session-fields"
-import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
-import { buildOptimizedExclusionSummary } from "@/lib/optimized-exclusions"
-import { periodeDecennale } from "@/lib/decennale-validite"
-
-async function sendConfirmationEmail(raisonSociale: string, email: string) {
-  try {
-    await fetch("/api/email/confirmation-souscription", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ raisonSociale, email }),
-    })
-  } catch {
-    // Silently fail - webhook may have already sent
-  }
-}
 
 export default function ConfirmationPage() {
   const [status, setStatus] = useState<"loading" | "success" | "pending" | "failed" | "unknown">("loading")
@@ -30,9 +14,7 @@ export default function ConfirmationPage() {
   const [isDevisDoFlow, setIsDevisDoFlow] = useState(false)
   /** Retour Mollie pour contrat plateforme (Prisma / webhook) */
   const [isInsuranceContractFlow, setIsInsuranceContractFlow] = useState(false)
-  /** 1er trimestre payé par carte + suite en SEPA trimestriel */
-  const [decennalePremierTrimestreCarte, setDecennalePremierTrimestreCarte] = useState(false)
-  const [decennalePaiementMensuel, setDecennalePaiementMensuel] = useState(true)
+  const [isDecennaleCard, setIsDecennaleCard] = useState(false)
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -56,9 +38,12 @@ export default function ConfirmationPage() {
           const res = await fetch(`/api/mollie/payment-status?id=${encodeURIComponent(paymentId)}`)
           const data = await readResponseJson<{
             status?: string
-            amount?: number
             metadata?: Record<string, string>
           }>(res)
+          if (!res.ok) {
+            setStatus("unknown")
+            return
+          }
 
           const insuranceMeta =
             data.metadata?.type === "insurance_contract" || paymentType === "insurance_contract"
@@ -84,7 +69,7 @@ export default function ConfirmationPage() {
           }
 
           if (data.status === "paid") {
-            const isDoPayment = paymentType === "devis_do"
+            const isDoPayment = data.metadata?.type === "devis_do" || paymentType === "devis_do"
             if (isDoPayment) {
               setIsDevisDo(true)
               setStatus("success")
@@ -94,192 +79,19 @@ export default function ConfirmationPage() {
               return
             }
             const isRegularisation =
+              data.metadata?.type === "regularisation" || data.metadata?.type === "echeance_carte" ||
               params.get("regularisation") === "1" ||
               !!sessionStorage.getItem("mollie_regularisation_attestation")
 
             if (isRegularisation) {
               setIsRegularisation(true)
-              const attestationId = sessionStorage.getItem("mollie_regularisation_attestation")
-              if (attestationId) {
-                const restoreRes = await fetch("/api/documents/restore", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ attestationId }),
-                })
-                if (!restoreRes.ok) {
-                  console.warn("[confirmation] restauration attestation non confirmée", await restoreRes.text().catch(() => ""))
-                }
-                sessionStorage.removeItem("mollie_regularisation_attestation")
-              }
-              await fetch("/api/payments/record", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  molliePaymentId: paymentId,
-                  amount: data.amount ?? 0,
-                  status: "paid",
-                  metadata: { type: "regularisation" },
-                }),
-              })
+              sessionStorage.removeItem("mollie_regularisation_attestation")
               setStatus("success")
               sessionStorage.removeItem("mollie_payment_id")
               return
             }
-            // Récupérer les données avant de les effacer
-            const signatureData = sessionStorage.getItem(STORAGE_KEYS.signature)
-            if (signatureData) {
-              try {
-                const souscription = JSON.parse(signatureData) as Record<string, unknown>
-                const tarif = souscription.tarif as
-                  | { primeAnnuelle?: number; primeMensuelle?: number; franchise?: number; plafond?: number }
-                  | undefined
-                const { dateEffet, dateEcheance } = periodeDecennale()
-                const paiementOpts = (() => {
-                  try {
-                    const s = sessionStorage.getItem(STORAGE_KEYS.paiementOptions)
-                    return s ? JSON.parse(s) : null
-                  } catch {
-                    return null
-                  }
-                })()
-                const primeAnnuelle = tarif?.primeAnnuelle ?? 0
-                const periodicite = paiementOpts?.periodicite === "trimestriel" ? "trimestriel" : "mensuel"
-                const primeTrimestrielle = Math.round((primeAnnuelle / 4) * 100) / 100
-                const primeMensuelleCalc =
-                  primeAnnuelle > 0 ? Math.round((primeAnnuelle / 12) * 100) / 100 : undefined
-                const paiementCarte = paiementOpts?.premierPaiementCarte === true
-                const trimestrielCarte = paiementCarte && periodicite === "trimestriel"
-                const mensuelCarte = paiementCarte && periodicite === "mensuel"
-                if (paiementCarte) setDecennalePremierTrimestreCarte(true)
-                setDecennalePaiementMensuel(periodicite !== "trimestriel")
-                const signedPayload = getSignedContractData(souscription)
-                const rawActivities = Array.isArray(souscription.activites)
-                  ? (souscription.activites as unknown[])
-                      .filter((item): item is string => typeof item === "string")
-                      .map((item) => item.trim())
-                      .filter(Boolean)
-                  : []
-                const mappedHierarchy = extractStructuredActivities(tarif)
-                const mappedActivities = mappedHierarchy.length ? mappedHierarchy : rawActivities
-                const optimizedExclusions = buildOptimizedExclusionSummary(
-                  mappedActivities.length ? mappedActivities : rawActivities
-                )
-                const docData = signedPayload
-                  ? {
-                      ...signedPayload,
-                      raisonSociale: souscription.raisonSociale,
-                      siret: souscription.siret,
-                      adresse: souscription.adresse,
-                      codePostal: souscription.codePostal,
-                      ville: souscription.ville,
-                      email: souscription.email,
-                      representantLegal: souscription.representantLegal,
-                      civilite: souscription.civilite,
-                      activites: mappedActivities,
-                      activitesNormalisees: rawActivities,
-                      exclusionsOptimisees: optimizedExclusions.lines,
-                      exclusionScore: optimizedExclusions.score,
-                      activityExclusions: optimizedExclusions.lines,
-                      primeMensuelle: undefined,
-                      primeTrimestrielle,
-                      modePaiement: paiementOpts ? "prelevement" : "unique",
-                      periodicitePrelevement: periodicite,
-                      fraisGestionPrelevement: paiementOpts ? 60 : undefined,
-                      dateEffet,
-                      dateEcheance,
-                      ...(trimestrielCarte && {
-                        premierTrimestrePayeParCarte: true,
-                        prelevementsSuivantsSepaTrimestriel: true,
-                      }),
-                      ...(mensuelCarte && {
-                        premierMoisPayeParCarte: true,
-                        prelevementsSuivantsSepaMensuel: true,
-                      }),
-                    }
-                  : {
-                      raisonSociale: souscription.raisonSociale,
-                      siret: souscription.siret,
-                      adresse: souscription.adresse,
-                      codePostal: souscription.codePostal,
-                      ville: souscription.ville,
-                      email: souscription.email,
-                      representantLegal: souscription.representantLegal,
-                      civilite: souscription.civilite,
-                      activites: mappedActivities,
-                      activitesNormalisees: rawActivities,
-                      exclusionsOptimisees: optimizedExclusions.lines,
-                      exclusionScore: optimizedExclusions.score,
-                      activityExclusions: optimizedExclusions.lines,
-                      chiffreAffaires: souscription.chiffreAffaires,
-                      primeAnnuelle: tarif?.primeAnnuelle,
-                      primeMensuelle: tarif?.primeMensuelle ?? primeMensuelleCalc,
-                      primeTrimestrielle,
-                      modePaiement: paiementOpts ? "prelevement" : "unique",
-                      periodicitePrelevement: periodicite,
-                      fraisGestionPrelevement: paiementOpts ? 60 : undefined,
-                      franchise: tarif?.franchise,
-                      plafond: tarif?.plafond,
-                      dateEffet,
-                      dateEcheance,
-                      ...(trimestrielCarte && {
-                        premierTrimestrePayeParCarte: true,
-                        prelevementsSuivantsSepaTrimestriel: true,
-                      }),
-                      ...(mensuelCarte && {
-                        premierMoisPayeParCarte: true,
-                        prelevementsSuivantsSepaMensuel: true,
-                      }),
-                    }
-                await fetch("/api/payments/record", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    molliePaymentId: paymentId,
-                    amount: paiementOpts
-                      ? Math.round((primeAnnuelle / (periodicite === "mensuel" ? 12 : 4) + 60) * 100) / 100
-                      : primeAnnuelle,
-                    status: "paid",
-                    metadata: {
-                      raisonSociale: souscription.raisonSociale,
-                      siret: souscription.siret,
-                      periodicite: paiementOpts?.periodicite,
-                      fraisGestion: paiementOpts ? 60 : undefined,
-                      ...(trimestrielCarte && { premierPaiementCarte: true }),
-                    },
-                  }),
-                })
-                await fetch("/api/documents/create", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    type: "contrat",
-                    data: docData,
-                    ...(getSignedContractNumero(souscription) && {
-                      numero: getSignedContractNumero(souscription),
-                    }),
-                  }),
-                })
-                await fetch("/api/documents/create", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    type: "attestation",
-                    paymentId,
-                    data: {
-                      ...docData,
-                      dateEffet,
-                      dateEcheance,
-                    },
-                  }),
-                })
-                await sendConfirmationEmail(
-                  String(souscription.raisonSociale ?? ""),
-                  String(souscription.email ?? "")
-                )
-              } catch (e) {
-                console.error("Erreur création documents:", e)
-              }
-            }
+            // Le retour de caisse est informatif. Le serveur finalise le contrat et l'attestation.
+            setIsDecennaleCard(data.metadata?.type === "decennale_premier_trimestre")
             setStatus("success")
             sessionStorage.removeItem(STORAGE_KEYS.devis)
             sessionStorage.removeItem(STORAGE_KEYS.souscription)
@@ -287,7 +99,7 @@ export default function ConfirmationPage() {
             sessionStorage.removeItem(STORAGE_KEYS.mandatSepa)
             sessionStorage.removeItem(STORAGE_KEYS.paiementOptions)
             sessionStorage.removeItem("mollie_payment_id")
-          } else if (data.status === "pending" || data.status === "open") {
+          } else if (data.status === "pending" || data.status === "open" || data.status === "authorized") {
             setStatus("pending")
           } else {
             if (paymentType === "devis_do") setIsDevisDo(true)
@@ -337,7 +149,7 @@ export default function ConfirmationPage() {
                   ? "Paiement confirmé"
                   : isRegularisation
                     ? "Régularisation confirmée"
-                    : "Souscription confirmée"}
+                    : "Paiement confirmé"}
             </h1>
             <p className="text-[#171717] mb-8">
               {isInsuranceContractFlow ? (
@@ -348,17 +160,10 @@ export default function ConfirmationPage() {
               ) : isDevisDo ? (
                 "Votre paiement pour le devis dommage ouvrage a été enregistré avec succès. Votre dossier sera traité en cours."
               ) : isRegularisation ? (
-                "Votre paiement a été enregistré. Votre attestation est à nouveau valide."
-              ) : decennalePremierTrimestreCarte
-                ? (
-                    <>
-                      Votre {decennalePaiementMensuel ? "premier mois" : "premier trimestre"} a bien été réglé par carte bancaire. Les échéances suivantes seront
-                      prélevées par <strong>SEPA {decennalePaiementMensuel ? "mensuel" : "trimestriel"}</strong> sur l’IBAN du mandat, avec{" "}
-                      <strong>reconduction automatique annuelle</strong>. Vous recevrez votre attestation par email dans
-                      les prochaines minutes.
-                    </>
-                  )
-                : "Votre assurance décennale a été souscrite avec succès. Vous recevrez votre attestation par email dans les prochaines minutes."}
+                "Mollie confirme le règlement. Retrouvez le statut actualisé de votre attestation dans votre espace client."
+              ) : isDecennaleCard
+                ? "Mollie confirme votre premier règlement par carte. Suivez la mise en place du SEPA et retrouvez votre attestation dans votre espace client dès qu’elle est disponible."
+                : "Mollie confirme votre paiement. Retrouvez le suivi de votre dossier dans votre espace client."}
             </p>
             <div className="flex gap-4 justify-center flex-wrap">
               <Link

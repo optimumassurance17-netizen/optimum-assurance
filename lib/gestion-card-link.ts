@@ -217,36 +217,44 @@ export async function retireRemoteCardLink(mollie: MollieClient, mollieId: strin
  */
 export async function findStoredCardLinkForPayment(
   mollie: MollieClient,
-  payment: { id: string; description?: string | null }
+  payment: { id: string; description?: string | null; amount?: { value: string; currency: string } }
 ): Promise<{ molliePaymentId: string; metadata: Record<string, string> } | null> {
   const linkRef = linkRefFromDescription(payment.description)
   if (!linkRef) return null
   const since = new Date(Date.now() - CARD_LINK_LOOKUP_MS)
-  const row = await prisma.payment.findFirst({
-    where: {
-      molliePaymentId: { startsWith: "pl_" },
-      metadata: { contains: `"linkRef":"${linkRef}"` },
-      createdAt: { gte: since },
-    },
-    orderBy: { createdAt: "desc" },
-    select: { molliePaymentId: true, metadata: true },
-  })
-  if (!row?.molliePaymentId) return null
-
-  try {
-    const link = await mollie.paymentLinks.get(row.molliePaymentId)
+  const [settled, pending] = await Promise.all([
+    prisma.payment.findUnique({
+      where: { molliePaymentId: payment.id },
+      select: { molliePaymentId: true, metadata: true },
+    }),
+    prisma.payment.findFirst({
+      where: {
+        molliePaymentId: { startsWith: "pl_" },
+        metadata: { contains: `"linkRef":"${linkRef}"` },
+        createdAt: { gte: since },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { molliePaymentId: true, metadata: true },
+    }),
+  ])
+  for (const row of [pending, settled]) {
+    if (!row) continue
+    const metadata = stringRecordFromMetadata(row.metadata)
+    if (metadata.linkRef !== linkRef) continue
+    const linkId = metadata.paymentLinkId || row.molliePaymentId
+    if (!isPaymentLinkId(linkId)) continue
+    const link = await mollie.paymentLinks.get(linkId)
+    if (link.id !== linkId || payment.amount?.currency !== "EUR" ||
+        link.amount?.currency !== "EUR" || link.amount.value !== payment.amount.value) continue
     const match = await link.getPayments().find((item) => item.id === payment.id)
     if (!match) {
-      console.warn("[gestion-card-link] paiement pas encore listé sur le lien", row.molliePaymentId, payment.id)
+      // Ne pas acquitter le webhook avant de pouvoir rattacher l'encaissement.
+      throw new Error("Transaction Mollie pas encore rattachée au lien")
     }
-  } catch (error) {
-    console.warn("[gestion-card-link] rattachement du paiement au lien", row.molliePaymentId, error)
+    return { molliePaymentId: linkId, metadata }
   }
 
-  return {
-    molliePaymentId: row.molliePaymentId,
-    metadata: stringRecordFromMetadata(row.metadata),
-  }
+  return null
 }
 
 /**

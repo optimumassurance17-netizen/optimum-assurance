@@ -3,6 +3,7 @@ import { buildClientEcheances } from "../lib/client-echeances"
 import { chiffrerAjoutActivite } from "../lib/decennale-ajout-activite"
 import {
   moisEntreEcheancesDecennale,
+  periodiciteDecennale,
   primeEcheanceDecennale,
   primeMensuelle,
 } from "../lib/premium"
@@ -15,6 +16,8 @@ function assert(condition: unknown, message: string): asserts condition {
 assert(primeMensuelle(1200) === 100, "1 200 € / an font 100 € par mois")
 assert(primeEcheanceDecennale(1200, "mensuel") === 100, "une échéance mensuelle vaut un douzième")
 assert(primeEcheanceDecennale(1200, "trimestriel") === 300, "une échéance déjà trimestrielle reste un quart")
+assert(periodiciteDecennale(undefined) === "mensuel", "le nouveau parcours reste mensuel par défaut")
+assert(periodiciteDecennale("trimestriel") === "trimestriel", "une périodicité signée au trimestre est conservée")
 assert(moisEntreEcheancesDecennale("mensuel") === 1, "le rythme mensuel avance d'un mois")
 assert(moisEntreEcheancesDecennale("trimestriel") === 3, "le rythme trimestriel avance de trois mois")
 
@@ -91,14 +94,11 @@ assert(
 )
 
 const paiement = readFileSync(new URL("../app/paiement/page.tsx", import.meta.url), "utf8")
-const mandat = readFileSync(new URL("../app/mandat-sepa/page.tsx", import.meta.url), "utf8")
+const signature = readFileSync(new URL("../app/api/sign/create-request/route.ts", import.meta.url), "utf8")
 const cron = readFileSync(new URL("../app/api/cron/sepa-trimestriel/route.ts", import.meta.url), "utf8")
 const setup = readFileSync(new URL("../lib/mollie-sepa.ts", import.meta.url), "utf8")
-assert(paiement.includes('periodicite: "mensuel"'), "le paiement carte enregistre le rythme mensuel")
+assert(signature.includes('periodicitePrelevement: "mensuel"'), "les nouveaux contrats sont signés au mois")
 assert(paiement.includes("decennale_premier_trimestre"), "le type de paiement carte reste reconnu par le webhook")
-assert(paiement.includes("primeMensuelle"), "le premier règlement carte est un mois")
-assert(!paiement.includes("/ 4"), "le parcours carte ne calcule plus un trimestre")
-assert(mandat.includes('const PERIODICITE: PeriodicitePrelevement = "mensuel"'), "le mandat SEPA est mensuel")
 assert(cron.includes("primeEcheanceDecennale"), "le cron choisit le montant selon la périodicité")
 assert(cron.includes("periodiciteDecennale"), "le cron lit la périodicité enregistrée")
 assert(setup.includes("periodicite,"), "le nouveau mandat enregistre sa périodicité")

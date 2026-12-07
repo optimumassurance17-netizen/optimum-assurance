@@ -13,7 +13,7 @@ import {
 } from "@/lib/dda-compliance"
 import { coverageLinesForDoUser } from "@/lib/do-attestation-source"
 import { activitesAvecLignesCouverture, lignesCouvertureLots } from "@/lib/do-options-lots"
-import { openDoQuoteSignature } from "@/lib/do-quote-signature"
+import { openDoQuoteSignature, type OpenDoQuoteSignatureResult } from "@/lib/do-quote-signature"
 import { EMAIL_TEMPLATES, sendEmail } from "@/lib/email"
 
 function asTrimmedString(value: unknown): string | undefined {
@@ -39,6 +39,19 @@ function asOptionalNonNegativeNumber(value: unknown): number | null | undefined 
     if (Number.isFinite(parsed) && parsed >= 0) return parsed
   }
   return undefined
+}
+
+async function openDoQuoteSignatureForClient(contractId: string): Promise<OpenDoQuoteSignatureResult> {
+  try {
+    return await openDoQuoteSignature(contractId)
+  } catch (error) {
+    console.error("[contracts/create] signature devis DO", error)
+    return {
+      ok: false,
+      status: 500,
+      error: "La signature du devis dommage ouvrage n'a pas pu être ouverte. Veuillez réessayer.",
+    }
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -99,12 +112,11 @@ export async function POST(request: NextRequest) {
       if (existing) {
         let signatureLink: string | null = null
         if (existing.status !== "rejected") {
-          try {
-            const signature = await openDoQuoteSignature(existing.id)
-            if (signature.ok) signatureLink = signature.signatureLink
-          } catch (error) {
-            console.error("[contracts/create] signature devis DO existant", error)
+          const signature = await openDoQuoteSignatureForClient(existing.id)
+          if (!signature.ok) {
+            return NextResponse.json({ error: signature.error }, { status: signature.status })
           }
+          signatureLink = signature.signatureLink
         }
         return NextResponse.json({
           signatureLink,
@@ -245,28 +257,29 @@ export async function POST(request: NextRequest) {
 
     let signatureLink: string | null = null
     if (productType === "do" && contract.status !== "rejected") {
-      try {
-        const signature = await openDoQuoteSignature(contract.id)
-        if (signature.ok && signature.signatureLink) {
-          signatureLink = signature.signatureLink
-          const recipient = session.user.email?.trim()
-          if (recipient) {
-            const template = EMAIL_TEMPLATES.devisDoAjoute(
-              clientName,
-              contract.contractNumber,
-              premium,
-              { signatureLink }
-            )
-            await sendEmail({
-              to: recipient,
-              subject: template.subject,
-              text: template.text,
-              html: template.html,
-            })
-          }
+      const signature = await openDoQuoteSignatureForClient(contract.id)
+      if (!signature.ok) {
+        return NextResponse.json({ error: signature.error }, { status: signature.status })
+      }
+      signatureLink = signature.signatureLink
+      const recipient = session.user.email?.trim()
+      if (signatureLink && recipient) {
+        try {
+          const template = EMAIL_TEMPLATES.devisDoAjoute(
+            clientName,
+            contract.contractNumber,
+            premium,
+            { signatureLink }
+          )
+          await sendEmail({
+            to: recipient,
+            subject: template.subject,
+            text: template.text,
+            html: template.html,
+          })
+        } catch (error) {
+          console.error("[contracts/create] email devis DO", error)
         }
-      } catch (error) {
-        console.error("[contracts/create] signature devis DO", error)
       }
     }
 

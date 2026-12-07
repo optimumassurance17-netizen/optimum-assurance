@@ -85,6 +85,45 @@ test.describe("Mandat SEPA décennale", () => {
     await expect(page.getByText("Plomberie sanitaire")).toBeVisible()
   })
 
+  test("la reprise d'un contrat trimestriel conserve le montant et la périodicité signés", async ({ page }) => {
+    await mockAuthenticatedSession(page)
+    await page.route("**/api/client/decennale-paiement-session", (route) =>
+      route.fulfill({ json: {
+        available: true,
+        signaturePayload: {
+          ...SIGNATURE_PAYLOAD,
+          signedContractData: { periodicitePrelevement: "trimestriel" },
+        },
+      } })
+    )
+    await page.route("**/api/mollie/create-payment", (route) =>
+      route.fulfill({ json: { id: "pl_repriseTest", checkoutUrl: "/confirmation?payment_id=pl_repriseTest" } })
+    )
+    await page.route("**/api/mollie/payment-status**", (route) =>
+      route.fulfill({ json: { status: "pending" } })
+    )
+
+    await page.goto("/mandat-sepa")
+    await dismissCookieBanner(page)
+    await expect(page.getByRole("heading", { name: "Paiement trimestriel" })).toBeVisible()
+    await expect(page.getByText("1er montant à régler par carte : 430 €")).toBeVisible()
+    await page.getByPlaceholder("FR76 1234 5678 9012 3456 7890 123").fill("FR7630006000011234567890189")
+    await page.locator("#sepa-mandat").check()
+    await page.getByRole("button", { name: "Continuer vers le paiement" }).click()
+
+    await expect(page.getByText("430 €", { exact: true })).toBeVisible()
+    const [submission] = await Promise.all([
+      page.waitForRequest((request) => request.url().endsWith("/api/mollie/create-payment") && request.method() === "POST"),
+      page.getByRole("button", { name: "Payer le 1er trimestre par carte" }).click(),
+    ])
+    expect(submission.postDataJSON()).toMatchObject({
+      amount: 430,
+      method: "creditcard",
+      metadata: { contractNumero: SIGNATURE_PAYLOAD.signedContractNumero, periodicite: "trimestriel" },
+    })
+    await expect(page).toHaveURL(/\/confirmation\?payment_id=pl_repriseTest/)
+  })
+
   test("une reprise impossible reste sur la page et affiche l'erreur", async ({ page }) => {
     await mockAuthenticatedSession(page)
     await page.route("**/api/client/decennale-paiement-session", async (route) => {

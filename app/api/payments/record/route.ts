@@ -1,96 +1,60 @@
 import { NextRequest, NextResponse } from "next/server"
+import { createMollieClient } from "@mollie/api-client"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
+import { isMolliePaymentReference, proveMolliePayment } from "@/lib/mollie-payment-proof"
 import { prisma } from "@/lib/prisma"
 
-const MOLLIE_PAYMENT_ID_RE = /^tr_[A-Za-z0-9]+$/
-const ALLOWED_PAYMENT_STATUS = new Set(["paid", "pending", "failed"] as const)
-type AllowedPaymentStatus = "paid" | "pending" | "failed"
-
-function parseAmount(value: unknown): number | null {
-  if (typeof value === "number") {
-    return Number.isFinite(value) && value > 0 ? value : null
-  }
-  if (typeof value === "string") {
-    const normalized = value.replace(",", ".").trim()
-    if (!normalized) return null
-    const parsed = Number(normalized)
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null
-  }
-  return null
-}
-
-function parsePaymentStatus(value: unknown): AllowedPaymentStatus {
-  if (typeof value === "string" && ALLOWED_PAYMENT_STATUS.has(value as AllowedPaymentStatus)) {
-    return value as AllowedPaymentStatus
-  }
-  return "paid"
+function failure(error: string, status: number) {
+  return NextResponse.json({ error }, { status })
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions)
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
-    }
+    const viewer = (await getServerSession(authOptions))?.user
+    if (!viewer?.id) return failure("Non authentifié", 401)
 
     let body: unknown
     try {
       body = await request.json()
     } catch {
-      return NextResponse.json({ error: "Corps JSON invalide" }, { status: 400 })
+      return failure("Corps JSON invalide", 400)
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return failure("Objet JSON attendu", 400)
     }
 
-    if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Objet JSON attendu" }, { status: 400 })
+    const raw = (body as { molliePaymentId?: unknown }).molliePaymentId
+    const id = typeof raw === "string" ? raw.trim() : ""
+    if (!isMolliePaymentReference(id)) return failure("molliePaymentId invalide", 400)
+
+    const apiKey = process.env.MOLLIE_API_KEY
+    if (!apiKey) return failure("Mollie non configuré", 503)
+    const proof = await proveMolliePayment(createMollieClient({ apiKey }), id, viewer)
+    if (proof.kind === "not-found") return failure("Paiement introuvable", 404)
+    if (proof.kind !== "verified") return failure("Statut du paiement indisponible", 502)
+    if (proof.payment.status !== "paid") return failure("Paiement non confirmé par Mollie", 409)
+
+    // Marquer un paiement métier `paid` ici ferait ignorer les effets du webhook.
+    // Ce point d'entrée historique ne peut écrire que le reçu d'un paiement générique.
+    if (proof.canRecord) {
+      const { amount } = proof.payment
+      const created = await prisma.payment.createMany({
+        data: { userId: viewer.id, molliePaymentId: id, amount, status: "paid", paidAt: proof.paidAt },
+        skipDuplicates: true,
+      })
+      if (created.count === 0) {
+        const updated = await prisma.payment.updateMany({
+          where: { molliePaymentId: id, userId: viewer.id },
+          data: { amount, status: "paid", ...(proof.paidAt && { paidAt: proof.paidAt }) },
+        })
+        if (updated.count !== 1) return failure("Paiement introuvable", 404)
+      }
     }
-
-    const raw = body as Record<string, unknown>
-    const molliePaymentId = typeof raw.molliePaymentId === "string" ? raw.molliePaymentId.trim() : ""
-    const amount = parseAmount(raw.amount)
-    const paymentStatus = parsePaymentStatus(raw.status)
-    const metadata = raw.metadata
-
-    if (!molliePaymentId || !MOLLIE_PAYMENT_ID_RE.test(molliePaymentId)) {
-      return NextResponse.json({ error: "molliePaymentId invalide" }, { status: 400 })
-    }
-
-    if (amount == null) {
-      return NextResponse.json({ error: "amount invalide (nombre > 0 attendu)" }, { status: 400 })
-    }
-
-    const existingPayment = await prisma.payment.findUnique({
-      where: { molliePaymentId },
-      select: { userId: true },
-    })
-    if (existingPayment && existingPayment.userId !== session.user.id) {
-      return NextResponse.json({ error: "Accès refusé à ce paiement" }, { status: 403 })
-    }
-
-    await prisma.payment.upsert({
-      where: { molliePaymentId },
-      create: {
-        userId: session.user.id,
-        molliePaymentId,
-        amount,
-        status: paymentStatus,
-        paidAt: paymentStatus === "paid" ? new Date() : null,
-        metadata: metadata === undefined ? null : JSON.stringify(metadata),
-      },
-      update: {
-        amount,
-        status: paymentStatus,
-        paidAt: paymentStatus === "paid" ? new Date() : null,
-        metadata: metadata === undefined ? undefined : JSON.stringify(metadata),
-      },
-    })
 
     return NextResponse.json({ ok: true })
   } catch (error) {
-    console.error("Erreur enregistrement paiement:", error)
-    return NextResponse.json(
-      { error: "Erreur lors de l'enregistrement" },
-      { status: 500 }
-    )
+    console.error("[payments/record] erreur interne", error instanceof Error ? error.name : "")
+    return failure("Erreur lors de l'enregistrement", 500)
   }
 }

@@ -145,6 +145,7 @@ import {
   pendingCardEcheanceId,
   readOpenCardTarget,
 } from "@/lib/client-echeances"
+import { periodiciteDecennale, primeEcheanceDecennale } from "@/lib/premium"
 import { isDisplayedQuoteExpired } from "@/lib/quote-validity"
 import { selectNewDevisInbox } from "@/lib/new-devis-inbox"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
@@ -461,6 +462,7 @@ interface DashboardData {
     mollieCustomerId: string
     mollieMandateId: string | null
     primeAnnuelle: number
+    periodicite?: string | null
     trimestresSepaPayes: number
     firstTrimesterPaidAt: string | null
     nextSepaDue: string | null
@@ -511,6 +513,7 @@ interface DashboardData {
     kind:
       | "signature_pending"
       | "approved_unpaid_contract"
+      | "decennale_sepa_mandate_missing"
       | "decennale_lead_followup"
       | "do_etude_pending"
       | "rc_fabriquant_pending"
@@ -2126,7 +2129,8 @@ export default function GestionPage() {
           sub.status === "pending_mandate" ||
           Boolean(sub.lastError)
         if (!needsAction) return null
-        const estimatedAmount = Math.max(0, sub.primeAnnuelle / 4)
+        const periodicite = periodiciteDecennale(sub.periodicite ?? "trimestriel")
+        const estimatedAmount = primeEcheanceDecennale(Math.max(0, sub.primeAnnuelle), periodicite)
         const daysUntil = hasDue ? Math.floor((dueMs - now) / DAY_MS) : 0
         return {
           id: sub.id,
@@ -2145,8 +2149,8 @@ export default function GestionPage() {
       .filter((row): row is NonNullable<typeof row> => row !== null)
 
     const sepaOverdue = sepaDueRows.filter((row) => row.daysUntil < 0)
-    const sepaDueIn7Days = sepaDueRows.filter((row) => row.daysUntil >= 0 && row.daysUntil <= 7)
-    const sepaDueIn30Days = sepaDueRows.filter((row) => row.daysUntil >= 0 && row.daysUntil <= 30)
+    const sepaDueIn7Days = sepaDueRows.filter((row) => row.hasDue && row.daysUntil >= 0 && row.daysUntil <= 7)
+    const sepaDueIn30Days = sepaDueRows.filter((row) => row.hasDue && row.daysUntil >= 0 && row.daysUntil <= 30)
     const sepaDueAmount30 = sepaDueIn30Days.reduce((acc, row) => acc + row.estimatedAmount, 0)
     const sepaOverdueAmount = sepaOverdue.reduce((acc, row) => acc + row.estimatedAmount, 0)
     const sepaMandateMissing = sepaSubscriptions.filter(
@@ -3946,7 +3950,7 @@ export default function GestionPage() {
                     <p className="text-xl font-semibold text-orange-100">{comptabiliteV2.sepaOverdueCount}</p>
                   </div>
                   <div className="rounded-lg border border-fuchsia-700/40 bg-fuchsia-950/20 px-3 py-2">
-                    <p className="text-[11px] text-fuchsia-200">Mandats manquants</p>
+                    <p className="text-[11px] text-fuchsia-200">Mandats absents ou en attente</p>
                     <p className="text-xl font-semibold text-fuchsia-100">{comptabiliteV2.sepaMandateMissing}</p>
                   </div>
                 </div>

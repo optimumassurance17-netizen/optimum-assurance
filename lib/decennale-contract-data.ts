@@ -52,9 +52,11 @@ export function closeContractExcerpt(raw: string | null | undefined): string {
     const at = raw.indexOf(key)
     if (at > 0 && (cut < 0 || at < cut)) cut = at
   }
-  const head = (cut > 0 ? raw.slice(0, cut) : raw).trim().replace(/,\s*$/, "")
+  const excerpt = (cut > 0 ? raw.slice(0, cut) : raw).trim()
+  const truncated = cut > 0 || excerpt.endsWith(",")
+  const head = excerpt.replace(/,\s*$/, "")
   if (!head) return ""
-  return head.endsWith("}") ? head : `${head}}`
+  return !truncated && head.endsWith("}") ? head : `${head}}`
 }
 
 export function parseContractExcerpt(raw: string | null | undefined): Record<string, unknown> | null {
@@ -84,6 +86,6 @@ export function isDecennaleContractData(raw: string | null | undefined): boolean
 
 export function isDecennalePendingSignatureData(raw: string | null | undefined): boolean {
   const data = parseContractExcerpt(raw)
-  if (!data) return false
+  if (!data || data.doQuoteFlow === true) return false
   return isDecennaleRecord(data)
 }

@@ -7,9 +7,14 @@ import { prisma } from "@/lib/prisma"
 import { normalizeRcFabriquantLeadStatut } from "@/lib/rc-fabriquant-lead-statuts"
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import { stripSignatureBinariesFromJsonString } from "@/lib/esign/local-signature-fallback"
-import { loadDocumentExcerpts, loadRecentPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
+import {
+  loadDocumentExcerpts,
+  loadRecentPendingSignatureExcerpts,
+  type DocumentListExcerpt,
+} from "@/lib/client-dossier-excerpt"
 import { loadEcheancesASuivre } from "@/lib/client-echeance-service"
 import { collapseSettledCardLinkPayments } from "@/lib/client-echeances"
+import { isDecennaleContractData } from "@/lib/decennale-contract-data"
 import { adminActivityClientHref, adminActivityLabel } from "@/lib/admin-activity-label"
 import { DDA_AUDIT_ACTIONS } from "@/lib/dda-labels"
 import { latestSignatureReminderByRequest } from "@/lib/signature-reminder"
@@ -237,6 +242,86 @@ async function withSchemaDriftFallback<T>(fn: () => Promise<T>, fallbackValue: T
     }
     throw error
   }
+}
+
+async function fetchSepaSubscriptions() {
+  const query = { orderBy: { updatedAt: "desc" }, take: 200 } as const
+  const select = {
+    id: true,
+    userId: true,
+    status: true,
+    mollieCustomerId: true,
+    mollieMandateId: true,
+    primeAnnuelle: true,
+    trimestresSepaPayes: true,
+    firstTrimesterPaidAt: true,
+    nextSepaDue: true,
+    lastError: true,
+    sepaPendingPaymentId: true,
+    updatedAt: true,
+  } as const
+  try {
+    return await prisma.sepaSubscription.findMany({ ...query, select: { ...select, periodicite: true } })
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2022") throw error
+    // Avant l’ajout de la colonne, tous les échéanciers stockés étaient trimestriels.
+    const subscriptions = await prisma.sepaSubscription.findMany({ ...query, select })
+    return subscriptions.map((sub) => ({ ...sub, periodicite: "trimestriel" }))
+  }
+}
+
+async function findDecennalePaymentsWithoutMandate(
+  payments: {
+    userId: string
+    molliePaymentId: string
+    status: string
+    paidAt: Date | null
+    metadata: string | null
+    user: { email: string; raisonSociale: string | null }
+  }[],
+  documents: DocumentListExcerpt[]
+) {
+  const currentContracts = new Map<string, DocumentListExcerpt>()
+  for (const doc of documents) {
+    if (doc.type !== "contrat" || !isDecennaleContractData(doc.data)) continue
+    const current = currentContracts.get(doc.userId)
+    if (!current || doc.createdAt > current.createdAt) currentContracts.set(doc.userId, doc)
+  }
+
+  const candidates = new Map<string, { contract: DocumentListExcerpt; paidAt: Date; label: string }>()
+  for (const payment of payments) {
+    const contract = currentContracts.get(payment.userId)
+    if (contract?.status !== "valide" || payment.status !== "paid" || !payment.paidAt ||
+        payment.paidAt < contract.createdAt || !/^(?:tr|pl)_[A-Za-z0-9]+$/.test(payment.molliePaymentId)) continue
+    const metadata = parseJsonObject(payment.metadata)
+    // Même intention d'ouverture que le webhook ; sans référence ou trace SEPA explicite,
+    // ne pas assimiler un ancien règlement ou une saisie manuelle au parcours carte + SEPA.
+    if (metadata.type !== "decennale_premier_trimestre" ||
+        (metadata.premierPaiementCarte !== "true" && metadata.premierPaiementCarte !== true) ||
+        typeof metadata.iban !== "string" || !metadata.iban.trim() ||
+        typeof metadata.contractNumero !== "string" || metadata.contractNumero.trim() !== contract.numero) continue
+    const candidate = candidates.get(payment.userId)
+    if (!candidate || payment.paidAt > candidate.paidAt) {
+      candidates.set(payment.userId, {
+        contract,
+        paidAt: payment.paidAt,
+        label: payment.user.raisonSociale || payment.user.email,
+      })
+    }
+  }
+  if (candidates.size === 0) return []
+
+  // Ne pas déduire l’absence de mandat de la liste des 200 échéanciers visibles.
+  return withSchemaDriftFallback(async () => {
+    const subscriptions = await prisma.sepaSubscription.findMany({
+      where: { userId: { in: [...candidates.keys()] } },
+      select: { userId: true, mollieMandateId: true, status: true },
+    })
+    for (const sub of subscriptions) {
+      if (sub.mollieMandateId?.trim() || sub.status === "cancelled") candidates.delete(sub.userId)
+    }
+    return [...candidates.values()]
+  }, [])
 }
 
 function inferProductTypeFromDocumentData(
@@ -548,28 +633,7 @@ export async function GET() {
           loadRecentPendingSignatureExcerpts({ limit: 25 }),
         []
       ),
-      withSchemaDriftFallback(
-        () =>
-          prisma.sepaSubscription.findMany({
-            orderBy: { updatedAt: "desc" },
-            take: 200,
-            select: {
-              id: true,
-              userId: true,
-              status: true,
-              mollieCustomerId: true,
-              mollieMandateId: true,
-              primeAnnuelle: true,
-              trimestresSepaPayes: true,
-              firstTrimesterPaidAt: true,
-              nextSepaDue: true,
-              lastError: true,
-              sepaPendingPaymentId: true,
-              updatedAt: true,
-            },
-          }),
-        []
-      ),
+      withSchemaDriftFallback(fetchSepaSubscriptions, []),
       withSchemaDriftFallback(() => prisma.insuranceContract.count(), 0),
       withSchemaDriftFallback(
         () =>
@@ -776,6 +840,7 @@ export async function GET() {
       mollieCustomerId: s.mollieCustomerId,
       mollieMandateId: s.mollieMandateId,
       primeAnnuelle: s.primeAnnuelle,
+      periodicite: s.periodicite ?? "trimestriel",
       trimestresSepaPayes: s.trimestresSepaPayes,
       firstTrimesterPaidAt: s.firstTrimesterPaidAt,
       nextSepaDue: s.nextSepaDue,
@@ -935,6 +1000,7 @@ export async function GET() {
       kind:
         | "signature_pending"
         | "approved_unpaid_contract"
+        | "decennale_sepa_mandate_missing"
         | "decennale_lead_followup"
         | "do_etude_pending"
         | "rc_fabriquant_pending"
@@ -977,6 +1043,19 @@ export async function GET() {
     )
 
     const dashboardActions: DashboardAction[] = []
+
+    for (const { contract, paidAt, label } of await findDecennalePaymentsWithoutMandate(payments, documents)) {
+      const ageMs = Math.max(0, now.getTime() - paidAt.getTime())
+      dashboardActions.push({
+        id: `dec-sepa-${contract.id}`,
+        kind: "decennale_sepa_mandate_missing",
+        priority: ageMs >= overdue72hMs ? "high" : "medium",
+        title: "Mandat SEPA décennale non enregistré",
+        description: `${label} — ${contract.numero} : premier paiement confirmé.`,
+        href: ficheSectionHref(contract.userId, "#echeances-client", "#comptabilite-v2"),
+        ageHours: Math.floor(ageMs / (60 * 60 * 1000)),
+      })
+    }
 
     for (const p of pendingSignaturesRaw) {
       if (isDisplayedQuoteExpired(p.createdAt, now)) continue

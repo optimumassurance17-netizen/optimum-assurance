@@ -16,6 +16,7 @@ import { readRcFabDossierConfig, rcFabAttestationWindow } from "@/lib/rc-fabriqu
 import { resolveManualRcPaymentStep, type ManualRcPaymentKind } from "@/lib/rc-manual-payment"
 import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
 import { finValiditeDecennale } from "@/lib/decennale-validite"
+import { doQuotePaymentAllowed } from "@/lib/do-quote-signature-rules"
 
 export type CreateContractInput = {
   productType: "decennale" | "do"
@@ -538,7 +539,7 @@ export type ManualDoPaymentResult =
       amount: number
       certificateReady?: boolean
     }
-  | { ok: false; error: "NOT_FOUND" | "NOT_DO" | "NOT_APPROVED" | "PDF_GENERATION_FAILED" }
+  | { ok: false; error: "NOT_FOUND" | "NOT_DO" | "NOT_APPROVED" | "QUOTE_UNSIGNED" | "PDF_GENERATION_FAILED" }
 
 /**
  * Enregistre le règlement d'un contrat dommage ouvrage approuvé sans attendre Mollie.
@@ -567,6 +568,9 @@ export async function validateDoPaymentManually(
     }
   }
   if (current.status !== CONTRACT_STATUS.approved) return { ok: false, error: "NOT_APPROVED" }
+  if (!doQuotePaymentAllowed(current.productType, current.signedQuoteStorageKey)) {
+    return { ok: false, error: "QUOTE_UNSIGNED" }
+  }
 
   const result = await processInsuranceContractPaymentSuccess(
     contractId,

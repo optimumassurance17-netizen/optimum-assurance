@@ -10,20 +10,12 @@ import { Breadcrumb } from "@/components/Breadcrumb"
 import type { SouscriptionData } from "@/lib/types"
 import { STORAGE_KEYS, FRAIS_GESTION_PRELEVEMENT } from "@/lib/types"
 import { inputFieldBg, inputTextDark } from "@/lib/form-input-styles"
-import type { PeriodicitePrelevement } from "@/lib/types"
 import { getIbanValidationMessage, normalizeIban } from "@/lib/iban"
 import { readResponseJson } from "@/lib/read-response-json"
 import { trackConversion } from "@/lib/conversion-tracking"
 import { safeRepriseHref } from "@/lib/decennale-reprise"
-import { primeMensuelle } from "@/lib/premium"
+import { nombreEcheancesAnnuellesDecennale, periodiciteDecennale, primeEcheanceDecennale } from "@/lib/premium"
 import { slimStoredSignature } from "@/lib/signature-session-storage"
-
-/** Paiement mensuel : 1er mois + frais en CB, puis prélèvements SEPA mensuels automatiques. */
-const PERIODICITE: PeriodicitePrelevement = "mensuel"
-
-function calculerPremierMontant(primeAnnuelle: number): number {
-  return primeMensuelle(primeAnnuelle) + FRAIS_GESTION_PRELEVEMENT
-}
 
 export default function MandatSepaPage() {
   const router = useRouter()
@@ -35,6 +27,9 @@ export default function MandatSepaPage() {
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const periodicite = periodiciteDecennale(data?.signedContractData?.periodicitePrelevement)
+  const premierePeriode = periodicite === "trimestriel" ? "1er trimestre" : "1er mois"
+  const nombreEcheances = nombreEcheancesAnnuellesDecennale(periodicite)
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -164,7 +159,7 @@ export default function MandatSepaPage() {
       iban: ibanClean,
       titulaireCompte: titulaireTrim,
       accepteMandat: true,
-      periodicite: PERIODICITE,
+      periodicite,
       primeAnnuelle: data.tarif.primeAnnuelle,
     }
     sessionStorage.setItem(STORAGE_KEYS.mandatSepa, JSON.stringify(mandatData))
@@ -203,7 +198,7 @@ export default function MandatSepaPage() {
     )
   }
 
-  const premierMontant = calculerPremierMontant(data.tarif?.primeAnnuelle ?? 0)
+  const premierMontant = primeEcheanceDecennale(data.tarif?.primeAnnuelle ?? 0, periodicite) + FRAIS_GESTION_PRELEVEMENT
 
   return (
     <main className="min-h-screen bg-slate-50">
@@ -222,14 +217,14 @@ export default function MandatSepaPage() {
           IBAN et mandat SEPA
         </h1>
         <p className="text-[#171717] mb-6">
-          Renseignez l&apos;IBAN pour les <strong>prélèvements SEPA mensuels</strong> (après le premier règlement par carte), avec reconduction automatique annuelle.
+          Renseignez l&apos;IBAN pour les <strong>prélèvements SEPA {periodicite}s</strong> (après le premier règlement par carte), avec reconduction automatique annuelle.
         </p>
 
         <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 mb-6">
           <p className="text-sm text-blue-900 leading-relaxed">
             <strong>Information importante :</strong> pour obtenir votre attestation rapidement, le{" "}
             <strong>premier paiement doit être effectué par carte bancaire</strong> à l&apos;étape suivante.
-            Les prélèvements SEPA concernent ensuite les échéances mensuelles restantes.
+            Les prélèvements SEPA concernent ensuite les échéances restantes.
           </p>
         </div>
 
@@ -249,9 +244,9 @@ export default function MandatSepaPage() {
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="p-4 bg-slate-100 rounded-xl border border-slate-200">
-            <h3 className="font-medium text-black mb-2">Paiement mensuel</h3>
+            <h3 className="font-medium text-black mb-2">Paiement {periodicite}</h3>
             <p className="text-sm text-[#171717] mb-3">
-              <strong>12 échéances par an</strong> : le <strong>1er mois</strong> (avec {FRAIS_GESTION_PRELEVEMENT} € de frais de gestion) est réglé par <strong>carte bancaire</strong> à l&apos;étape suivante. Les <strong>échéances suivantes</strong> sont prélevées par <strong>SEPA mensuel</strong> sur l&apos;IBAN ci-dessous (montant par mois : 1/12 de la prime annuelle), avec <strong>reconduction automatique annuelle</strong>.
+              <strong>{nombreEcheances} échéances par an</strong> : le <strong>{premierePeriode}</strong> (avec {FRAIS_GESTION_PRELEVEMENT} € de frais de gestion) est réglé par <strong>carte bancaire</strong> à l&apos;étape suivante. Les <strong>échéances suivantes</strong> sont prélevées par <strong>SEPA {periodicite}</strong> sur l&apos;IBAN ci-dessous (1/{nombreEcheances} de la prime annuelle par échéance), avec <strong>reconduction automatique annuelle</strong>.
             </p>
             <p className="text-sm font-medium text-black">
               1er montant à régler par carte : {premierMontant.toLocaleString("fr-FR")} €

@@ -14,7 +14,6 @@ import {
   setupSepaSubscriptionAfterT1Card,
 } from "@/lib/mollie-sepa"
 import { processInsuranceContractPaymentSuccess } from "@/lib/insurance-contract-service"
-import { getMolliePublicBaseUrl } from "@/lib/mollie-public-base-url"
 import { isPaymentLinkId, stringMapFromUnknown } from "@/lib/card-link-lifetime"
 import { stringRecordFromMetadata } from "@/lib/client-echeances"
 import { applyEcheancePaidEffects } from "@/lib/client-echeance-service"
@@ -24,9 +23,17 @@ import { loadDocumentExcerptById } from "@/lib/client-dossier-excerpt"
 import { readDoDocumentAttestation } from "@/lib/do-attestation-facts"
 import { normaliserLotsCouverts } from "@/lib/do-options-lots"
 import { factureDecennaleLignes, factureDoLignes } from "@/lib/facture-montants"
+import { finalizeDecennaleCardAttestation } from "@/lib/decennale-paid-attestation"
 
 function generateVerificationToken(): string {
   return randomBytes(16).toString("hex")
+}
+
+function mollieLookupFailure(error: unknown) {
+  if (error && typeof error === "object" && "statusCode" in error && error.statusCode === 404) {
+    return NextResponse.json({ received: true, acknowledged: "payment_unavailable" })
+  }
+  return NextResponse.json({ error: "Vérification Mollie indisponible, notification à rejouer." }, { status: 503 })
 }
 
 /** Sondes (validation d’URL côté Mollie / CDN). */
@@ -70,15 +77,15 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    /** Toujours 2xx si pas d’id : doc Mollie (pas de fuite + tests dashboard / corps inattendus). */
-    if (!paymentId) {
+    /** Les sondes et références mal formées ne nécessitent pas de rejeu. */
+    if (!paymentId || paymentId.length > 128 || !/^(?:tr|pl)_[A-Za-z0-9]+$/.test(paymentId)) {
       return NextResponse.json({ received: true, acknowledged: "no_payment_id" })
     }
 
     const apiKey = process.env.MOLLIE_API_KEY
     if (!apiKey) {
       console.error("[webhook] MOLLIE_API_KEY manquant — configurez Vercel pour les vrais webhooks")
-      return NextResponse.json({ received: true, acknowledged: "no_mollie_api_key" })
+      return NextResponse.json({ error: "Vérification Mollie indisponible, notification à rejouer." }, { status: 503 })
     }
 
     const mollieClient = createMollieClient({ apiKey })
@@ -87,12 +94,15 @@ export async function POST(request: NextRequest) {
         const link = await mollieClient.paymentLinks.get(paymentId)
         const paidChild = await link.getPayments().find((item) => item.status === "paid")
         if (!paidChild) {
+          if (link.paidAt) {
+            return NextResponse.json({ error: "Transaction Mollie en cours de synchronisation." }, { status: 503 })
+          }
           return NextResponse.json({ received: true, acknowledged: "link_not_paid" })
         }
         paymentId = paidChild.id
       } catch (e) {
-        console.warn("[webhook] lien carte illisible:", paymentId, e)
-        return NextResponse.json({ received: true, acknowledged: "payment_unavailable" })
+        console.warn("[webhook] lien carte illisible:", paymentId)
+        return mollieLookupFailure(e)
       }
     }
 
@@ -100,9 +110,8 @@ export async function POST(request: NextRequest) {
     try {
       payment = await mollieClient.payments.get(paymentId)
     } catch (e) {
-      /** Doc Mollie : répondre 200 même si l’ID est inconnu (tests, ping, faux appels). */
-      console.warn("[webhook] payments.get impossible:", paymentId, e)
-      return NextResponse.json({ received: true, acknowledged: "payment_unavailable" })
+      console.warn("[webhook] payments.get impossible:", paymentId)
+      return mollieLookupFailure(e)
     }
     const remoteMetadata = stringMapFromUnknown(payment.metadata)
     let metadata = remoteMetadata
@@ -111,6 +120,7 @@ export async function POST(request: NextRequest) {
       const linked = await findStoredCardLinkForPayment(mollieClient, {
         id: payment.id,
         description: payment.description,
+        amount: payment.amount,
       })
       if (linked) {
         metadata = { ...linked.metadata, ...remoteMetadata }
@@ -423,26 +433,29 @@ export async function POST(request: NextRequest) {
         })
       }
 
-      // Mandat SEPA Mollie après 1er trimestre CB — reconduction automatique annuelle (idempotent DB)
+      // L'enregistrement de la carte et la mise en place du mandat peuvent réussir indépendamment.
+      // Une nouvelle notification peut reprendre le mandat sans recréer la facture.
+      let retryDecennaleFinalization = false
       if (
         user &&
+        metadata.type === "decennale_premier_trimestre" &&
         metadata.premierPaiementCarte === "true" &&
-        metadata.iban &&
-        metadata.type !== "devis_do"
+        metadata.iban
       ) {
-        const baseUrl = getMolliePublicBaseUrl()
         const setup = await setupSepaSubscriptionAfterT1Card(mollieClient, {
           userId: user.id,
+          paymentId: payment.id,
+          paidAt: new Date(payment.paidAt || payment.createdAt),
           email: metadata.email || user.email,
           raisonSociale: metadata.raisonSociale || user.raisonSociale || "",
           iban: metadata.iban,
           titulaireCompte: metadata.titulaireCompte || metadata.raisonSociale || "",
           primeAnnuelle: parseFloat(metadata.primeAnnuelle || "0") || 0,
-          baseUrl,
           periodicite: metadata.periodicite,
         })
-        if (!setup.ok && setup.error) {
+        if (!setup.ok) {
           console.error("[webhook] SEPA setup:", setup.error)
+          retryDecennaleFinalization = setup.retryable
         }
       }
 
@@ -452,6 +465,7 @@ export async function POST(request: NextRequest) {
 
       if (user) {
         const amount = payment.amount?.value ? parseFloat(payment.amount.value) : 0
+        const paidAt = new Date(payment.paidAt || payment.createdAt)
         const settled =
           cardLinkId && cardLinkId !== paymentId
             ? await settleStoredCardLink({
@@ -469,7 +483,7 @@ export async function POST(request: NextRequest) {
               molliePaymentId: paymentId,
               amount,
               status: "paid",
-              paidAt: new Date(),
+              paidAt,
               metadata: JSON.stringify({
                 ...metadata,
                 ...(cardLinkId && cardLinkId !== paymentId ? { paymentLinkId: cardLinkId } : {}),
@@ -477,9 +491,33 @@ export async function POST(request: NextRequest) {
             },
             update: {
               status: "paid",
-              paidAt: new Date(),
+              paidAt,
+              ...(cardLinkId && {
+                amount,
+                metadata: JSON.stringify({ ...metadata, paymentLinkId: cardLinkId, effectsApplied: "true" }),
+              }),
             },
           })
+        }
+
+        if (metadata.type === "decennale_premier_trimestre" &&
+            payment.method === PaymentMethod.creditcard && payment.amount.currency === "EUR") {
+          try {
+            const result = await finalizeDecennaleCardAttestation({
+              userId: user.id,
+              contractNumero: metadata.contractNumero?.trim() || "",
+              paymentId: payment.id,
+              paidAt,
+              amount,
+              periodicite: metadata.periodicite,
+            })
+            if (result === "review") {
+              console.warn("[webhook] décennale : encaissement confirmé, attestation à vérifier en gestion", payment.id)
+            }
+          } catch (error) {
+            console.error("[webhook] attestation décennale à reprendre", error instanceof Error ? error.name : "")
+            retryDecennaleFinalization = true
+          }
         }
 
         if (!alreadyProcessed && metadata.type === "echeance_carte") {
@@ -555,6 +593,9 @@ export async function POST(request: NextRequest) {
             })
           }
         }
+      }
+      if (retryDecennaleFinalization) {
+        return NextResponse.json({ error: "Finalisation décennale à réessayer" }, { status: 503 })
       }
     } else if (payment.status === "failed") {
       await prisma.payment.updateMany({

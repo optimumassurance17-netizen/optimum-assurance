@@ -32,6 +32,12 @@ export async function POST(
           { status: 400 }
         )
       }
+      if (result.error === "QUOTE_UNSIGNED") {
+        return NextResponse.json(
+          { error: "Le devis doit être signé avant de valider le virement et de délivrer l'attestation." },
+          { status: 409 }
+        )
+      }
       return NextResponse.json(
         {
           ok: true,

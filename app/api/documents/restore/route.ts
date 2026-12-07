@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
+import { isAdmin } from "@/lib/admin"
 import { prisma } from "@/lib/prisma"
 import { asJsonObject } from "@/lib/json-object"
 
@@ -11,6 +12,9 @@ export async function POST(request: NextRequest) {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
+    }
+    if (!isAdmin(session)) {
+      return NextResponse.json({ error: "La remise en vigueur est vérifiée côté serveur." }, { status: 403 })
     }
 
     const body = asJsonObject<{ attestationId?: string }>(await request.json())

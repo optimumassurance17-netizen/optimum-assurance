@@ -88,8 +88,8 @@ test.describe("Tunnel signature et paiement", () => {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          id: "pay_test_123",
-          checkoutUrl: "/confirmation?payment_id=pay_test_123",
+          id: "pl_test123",
+          checkoutUrl: "/confirmation?payment_id=pl_test123",
         }),
       })
     })
@@ -101,7 +101,8 @@ test.describe("Tunnel signature et paiement", () => {
         body: JSON.stringify({
           status: "paid",
           amount: 360,
-          metadata: {},
+          paymentId: "tr_test123",
+          metadata: { type: "decennale_premier_trimestre" },
         }),
       })
     })
@@ -167,15 +168,31 @@ test.describe("Tunnel signature et paiement", () => {
 
     await page.getByRole("button", { name: "Payer le 1er mois par carte" }).click()
 
-    await expect(page).toHaveURL(/\/confirmation\?payment_id=pay_test_123/)
-    await expect(page.getByRole("heading", { name: "Souscription confirmée" })).toBeVisible()
-    await expect(
-      page.getByText(
-        "Votre premier mois a bien été réglé par carte bancaire. Les échéances suivantes seront"
-      )
-    ).toBeVisible()
-    await expect(page.getByText("reconduction automatique annuelle")).toBeVisible()
+    await expect(page).toHaveURL(/\/confirmation\?payment_id=pl_test123/)
+    await expect(page.getByRole("heading", { name: "Paiement confirmé" })).toBeVisible()
+    await expect(page.getByText(/Mollie confirme votre premier règlement par carte/)).toBeVisible()
+    await expect(page.getByText(/dès qu’elle est disponible/)).toBeVisible()
     await expect(page.getByRole("link", { name: "Accéder à mon espace client" })).toBeVisible()
+  })
+
+  test("Décennale : la confirmation sans brouillon n’essaie pas de créer les documents", async ({ page }) => {
+    const writings: string[] = []
+    await page.route("**/api/mollie/payment-status**", async (route) => {
+      await route.fulfill({ json: {
+        id: "pl_test123", paymentId: "tr_test123", status: "paid",
+        metadata: { type: "decennale_premier_trimestre" },
+      } })
+    })
+    for (const endpoint of ["/api/documents/create", "/api/payments/record"]) {
+      await page.route(`**${endpoint}`, async (route) => {
+        writings.push(endpoint)
+        await route.fulfill({ status: 409, json: { error: "Finalisation serveur" } })
+      })
+    }
+    await page.goto("/confirmation?payment_id=pl_test123")
+    await expect(page.getByRole("heading", { name: "Paiement confirmé" })).toBeVisible()
+    await expect(page.getByText(/Suivez la mise en place du SEPA/)).toBeVisible()
+    expect(writings).toEqual([])
   })
 
   test("DO : confirmation de paiement contrat plateforme", async ({ page }) => {
