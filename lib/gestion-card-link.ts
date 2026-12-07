@@ -12,7 +12,7 @@ import {
   stringMapFromUnknown,
   type PendingChargeLock,
 } from "@/lib/card-link-lifetime"
-import { mollieCardLinkIsClosed, molliePaymentIsOpen, stringRecordFromMetadata } from "@/lib/client-echeances"
+import { mollieCardLinkIsClosed, molliePaymentIsOpen, readOpenCardTarget, stringRecordFromMetadata } from "@/lib/client-echeances"
 import { getMolliePublicBaseUrl } from "@/lib/mollie-public-base-url"
 import type { RemoteSepaPayment } from "@/lib/mollie-sepa"
 import { prisma } from "@/lib/prisma"
@@ -49,11 +49,15 @@ function paymentLinkUrl(link: { getPaymentUrl?: () => string }): string {
   }
 }
 
-async function linkHasPaidPayment(link: {
-  getPayments: () => { find: (callback: (payment: { status: string }) => boolean) => Promise<{ status: string } | undefined> }
-}): Promise<boolean> {
-  const paid = await link.getPayments().find((payment) => payment.status === "paid")
-  return Boolean(paid)
+type CardPointageTarget = {
+  userId: string
+  echeanceId: string
+  amount: number
+  metadata: Record<string, string>
+}
+
+function cardPointageMatchesAmount(amount: { currency: string; value: string } | undefined, target: CardPointageTarget) {
+  return amount?.currency === "EUR" && amount.value === target.amount.toFixed(2)
 }
 
 /** Crée un lien carte valable 7 jours et l'enregistre en attente. À appeler seulement si aucun lien n'est ouvert. */
@@ -126,16 +130,28 @@ export async function createStoredCardPayment(params: {
 export async function readRemoteCardLink(
   mollie: MollieClient,
   mollieId: string,
-  storedCheckoutUrl?: string | null
+  storedCheckoutUrl?: string | null,
+  pointage?: CardPointageTarget
 ): Promise<RemotePaymentLock> {
+  const mismatched: RemotePaymentLock = {
+    kind: "blocked",
+    message: "Mollie ne permet pas de confirmer le rattachement ou le montant de ce paiement. Aucune relance n'a été envoyée.",
+  }
   if (isPaymentLinkId(mollieId)) {
     try {
       const link = await mollie.paymentLinks.get(mollieId)
+      if (link.id !== mollieId || (pointage && (
+        !cardPointageMatchesAmount(link.amount, pointage) ||
+        !pointage.metadata.linkRef || linkRefFromDescription(link.description) !== pointage.metadata.linkRef
+      ))) return mismatched
       if (link.paidAt) return { kind: "paid" }
-      try {
-        if (await linkHasPaidPayment(link)) return { kind: "paid" }
-      } catch (error) {
-        console.warn("[gestion-card-link] paiements du lien carte", mollieId, error)
+      const current = await link.getPayments().find((payment) => !mollieCardLinkIsClosed(payment.status))
+      if (current?.status === "paid") return { kind: "paid" }
+      if (current) {
+        return {
+          kind: "blocked",
+          message: "Une tentative de paiement sur ce lien n'est pas terminée. Aucune relance n'a été envoyée.",
+        }
       }
       const view = interpretPaymentLink({
         archived: link.archived,
@@ -170,6 +186,18 @@ export async function readRemoteCardLink(
     }
   }
 
+  const metadata = remoteRecord(remote.metadata)
+  if (remote.id !== mollieId || (pointage && (
+    !cardPointageMatchesAmount(remote.amount, pointage) ||
+    (remote.method != null && remote.method !== "creditcard") ||
+    metadata.userId !== pointage.userId ||
+    metadata.type !== "echeance_carte" ||
+    readOpenCardTarget(JSON.stringify(metadata))?.echeanceId !== pointage.echeanceId ||
+    Boolean(pointage.metadata.paymentLinkId) ||
+    ["sepaSubscriptionId", "avenantFeeId", "attestationId"].some(
+      (key) => (metadata[key] || "") !== (pointage.metadata[key] || "")
+    )
+  ))) return mismatched
   if (remote.status === "paid") return { kind: "paid" }
   if (mollieCardLinkIsClosed(remote.status)) return { kind: "closed" }
   if (!molliePaymentIsOpen(remote.status)) {
@@ -179,7 +207,6 @@ export async function readRemoteCardLink(
     }
   }
 
-  const metadata = remoteRecord(remote.metadata)
   const isCard =
     String(remote.method || "") === "creditcard" ||
     metadata.paiementCarteRelance === "true" ||
@@ -187,6 +214,9 @@ export async function readRemoteCardLink(
     metadata.type === "regularisation" ||
     metadata.type === "decennale_premier_trimestre"
   if (!isCard) return { kind: "debit-open" }
+  if (pointage && remote.status !== "open") {
+    return { kind: "blocked", message: "Le paiement carte est encore en cours de traitement. Aucune relance n'a été envoyée." }
+  }
 
   const checkoutUrl = remote._links?.checkout?.href || (storedCheckoutUrl?.startsWith("https://") ? storedCheckoutUrl : "")
   if (!checkoutUrl.startsWith("https://")) {

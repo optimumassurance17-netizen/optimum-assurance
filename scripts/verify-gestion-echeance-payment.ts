@@ -20,6 +20,23 @@ let emailSucceeds = true
 let emails = 0
 let creations = 0
 let open: { id: string; molliePaymentId: string; metadata: string; amount: number } | null = null
+let legacy: (NonNullable<typeof open> & { status: string }) | null = null
+let remoteStatus = "expired"
+let remoteUser = userId
+let remoteValue = "125.00"
+let remoteMissing = false
+let remoteChildren: string[] = []
+let remoteLinkArchived = true
+let sepaLockKind = "debit-open"
+let pointageLocked = false
+
+const legacyMetadata = { type: "echeance_carte", userId, echeanceId: row.id, sepaSubscriptionId: row.sepaSubscriptionId! }
+function setLegacy(status: string, molliePaymentId = "tr_Legacy") {
+  legacy = {
+    id: "legacy-fixture", molliePaymentId, status, amount: 125,
+    metadata: JSON.stringify({ ...legacyMetadata, linkRef: "a1b2c3d4" }),
+  }
+}
 
 function stub(id: string, exports: object) {
   const resolved = requireForTest.resolve(id)
@@ -34,7 +51,32 @@ function stub(id: string, exports: object) {
 stub("next-auth", { getServerSession: async () => authenticated ? { user: { email: "gestion@example.test" } } : null })
 stub("../lib/auth.ts", { authOptions: {} })
 stub("../lib/admin.ts", { isAdmin: () => true })
-stub("@mollie/api-client", { createMollieClient: () => ({}) })
+stub("@mollie/api-client", {
+  createMollieClient: () => ({
+    payments: {
+      get: async (id: string) => {
+        if (remoteMissing) throw Object.assign(new Error("Mollie indisponible"), { statusCode: 404 })
+        return {
+          id, status: remoteStatus, amount: { currency: "EUR", value: remoteValue },
+          metadata: { ...legacyMetadata, userId: remoteUser },
+          _links: { checkout: { href: checkoutUrl } },
+        }
+      },
+    },
+    paymentLinks: {
+      get: async (id: string) => ({
+        id, amount: { currency: "EUR", value: remoteValue }, description: "ref a1b2c3d4 — Échéance",
+        archived: remoteLinkArchived, getPaymentUrl: () => checkoutUrl,
+        getPayments: () => ({
+          find: async (predicate: (payment: { status: string }) => boolean) => {
+            if (remoteMissing) throw new Error("Liste indisponible")
+            return remoteChildren.map((status) => ({ status })).find(predicate)
+          },
+        }),
+      }),
+    },
+  }),
+})
 stub("../lib/email.ts", {
   EMAIL_TEMPLATES: { paiementEcheanceCarte: () => ({ subject: "Lien", text: "Lien" }) },
   emailNotSentBody: () => ({ ok: false, emailSent: false, warning: "Email non envoyé." }),
@@ -49,10 +91,14 @@ stub("../lib/client-echeance-service.ts", {
   loadClientEcheances: async (id: string) => {
     assert.equal(id, userId)
     if (paid) return [{ ...row, paid: true }]
+    if (legacy?.status === "valide" || (legacy?.status === "paid" && !JSON.parse(legacy.metadata).molliePointageVerifieAt)) {
+      return [{ ...row, paid: true, unverifiedCardPointage: true }]
+    }
+    if (legacy?.status === "paid") return [{ ...row, paid: true }]
     return open ? [{ ...row, cardLinkStatus: "open", checkoutUrl }] : [row]
   },
 })
-stub("../lib/gestion-card-link.ts", {
+const cardMocks = {
   createStoredCardPayment: async (input: { amount: number; metadata: Record<string, string>; userId: string }) => {
     assert.equal(input.userId, userId)
     assert.equal(input.amount, row.amount)
@@ -64,18 +110,39 @@ stub("../lib/gestion-card-link.ts", {
     }
     return { kind: "ready", checkoutUrl, paymentId: open.molliePaymentId }
   },
-  readRemoteCardLink: async () => ({ kind: "card-open", checkoutUrl }),
-  readRemotePaymentLock: async () => ({ kind: "debit-open" }),
+  readRemoteCardLink: async (...args: Parameters<typeof actualReader>) =>
+    args[3] ? actualReader(...args) : { kind: "card-open", checkoutUrl },
+  readRemotePaymentLock: async () => ({ kind: sepaLockKind }),
   retireRemoteCardLink: async () => {},
-})
+}
 stub("../lib/prisma.ts", {
   prisma: {
+    $transaction: async (fn: (tx: object) => unknown) => fn({ $queryRaw: async () => [{ locked: !pointageLocked }] }),
     user: { findUnique: async () => ({ id: userId, email: "client@example.test", raisonSociale: "Client fictif" }) },
-    sepaSubscription: { findUnique: async () => ({ firstTrimesterPaidAt: new Date(), trimestresSepaPayes: 0, sepaPendingPaymentId: pendingDebit }) },
+    sepaSubscription: {
+      findUnique: async () => ({ firstTrimesterPaidAt: new Date(), trimestresSepaPayes: 0, sepaPendingPaymentId: pendingDebit }),
+      updateMany: async ({ where, data }: { where: { sepaPendingPaymentId: string }; data: { sepaPendingPaymentId: string } }) => {
+        assert.equal(where.sepaPendingPaymentId, pendingDebit)
+        pendingDebit = data.sepaPendingPaymentId
+        return { count: 1 }
+      },
+    },
     payment: {
-      findMany: async () => open ? [open] : [],
-      findUnique: async () => open,
-      updateMany: async ({ where, data }: { where: { userId: string; status: string; metadata?: string }; data: { metadata?: string } }) => {
+      findMany: async ({ where }: { where: { status: unknown } }) => where.status === "pending"
+        ? [open, legacy?.status === "pending" ? legacy : null].filter(Boolean)
+        : legacy ? [legacy] : [],
+      findUnique: async ({ where }: { where: { molliePaymentId: string } }) =>
+        [open, legacy].find((payment) => payment?.molliePaymentId === where.molliePaymentId),
+      updateMany: async ({ where, data }: {
+        where: { id?: string; userId: string; status: string; metadata?: string; molliePaymentId?: string }
+        data: { status?: string; metadata?: string }
+      }) => {
+        if (legacy && (where.id === legacy.id || where.molliePaymentId === legacy.molliePaymentId)) {
+          assert.equal(where.status, legacy.status)
+          assert.equal(where.metadata, legacy.metadata)
+          Object.assign(legacy, data)
+          return { count: 1 }
+        }
         if (data.metadata) {
           assert.equal(where.userId, userId)
           assert.equal(where.status, "pending")
@@ -96,6 +163,8 @@ stub("../lib/prisma.ts", {
   },
 })
 
+const { readRemoteCardLink: actualReader } = requireForTest("../lib/gestion-card-link.ts") as typeof import("../lib/gestion-card-link")
+stub("../lib/gestion-card-link.ts", cardMocks)
 const { POST } = requireForTest("../app/api/gestion/clients/[id]/echeances/route.ts") as typeof import("../app/api/gestion/clients/[id]/echeances/route")
 function point(action: string, extra = {}) {
   return POST(new NextRequest(`http://localhost/api/gestion/clients/${userId}/echeances`, {
@@ -110,6 +179,14 @@ beforeEach(() => {
   authenticated = emailSucceeds = true
   paid = false
   open = pendingDebit = null
+  legacy = null
+  remoteStatus = "expired"
+  remoteUser = userId
+  remoteValue = "125.00"
+  remoteMissing = pointageLocked = false
+  remoteLinkArchived = true
+  remoteChildren = []
+  sepaLockKind = "debit-open"
   emails = creations = 0
 })
 after(() => {
@@ -170,4 +247,88 @@ test("le virement reçu est pointé localement et le lien ouvert est retiré", a
   assert.equal(paid, true)
   assert.equal(creations, 1)
   assert.equal(emails, 1)
+})
+
+test("revérifie un faux pointage avant d'envoyer un seul lien et conserve l'échec dans l'historique", async () => {
+  setLegacy("valide")
+  assert.equal((await point("carte")).status, 409)
+  assert.equal((await point("regler")).status, 409)
+  assert.equal((await point("relancer")).status, 200)
+  assert.equal(legacy?.status, "failed")
+  assert.equal(creations, 1)
+  assert.equal(emails, 1)
+  assert.equal((await (await point("relancer")).json()).reused, true)
+  assert.equal(creations, 1)
+})
+
+test("un pointage payé confirmé par Mollie reste réglé sans e-mail ni nouveau lien", async () => {
+  setLegacy("paid")
+  remoteStatus = "paid"
+  assert.equal((await (await point("relancer")).json()).alreadyPaid, true)
+  assert.ok(JSON.parse(legacy!.metadata).molliePointageVerifieAt)
+  assert.equal(legacy?.status, "paid")
+  assert.equal(creations, 0)
+  assert.equal(emails, 0)
+})
+
+test("un ancien lien toujours ouvert est réutilisé sans recréer de lien", async () => {
+  setLegacy("paid")
+  remoteStatus = "open"
+  const result = await (await point("relancer")).json()
+  assert.equal(result.checkoutUrl, checkoutUrl)
+  assert.equal(result.reused, true)
+  assert.equal(legacy?.status, "pending")
+  assert.equal(creations, 0)
+  assert.equal(emails, 1)
+})
+
+test("aucun envoi si l'état, le propriétaire ou le montant du paiement est incertain", async () => {
+  setLegacy("paid")
+  remoteMissing = true
+  assert.equal((await point("relancer")).status, 409)
+  remoteMissing = false
+  remoteUser = "autre-client"
+  assert.equal((await point("relancer")).status, 409)
+  remoteUser = userId
+  remoteValue = "125.01"
+  assert.equal((await point("relancer")).status, 409)
+  remoteValue = "125.00"
+  remoteStatus = "authorized"
+  assert.equal((await point("relancer")).status, 409)
+  assert.equal(creations, 0)
+  assert.equal(emails, 0)
+  assert.equal(legacy?.status, "paid")
+})
+
+test("n'utilise pas un lien expiré comme preuve si un paiement enfant reste ouvert ou si sa lecture échoue", async () => {
+  setLegacy("valide", "pl_Legacy")
+  remoteChildren = ["failed", "pending"]
+  assert.equal((await point("relancer")).status, 409)
+  remoteChildren = ["failed"]
+  remoteMissing = true
+  assert.equal((await point("relancer")).status, 409)
+  assert.equal(creations, 0)
+  assert.equal(emails, 0)
+  remoteMissing = false
+  assert.equal((await point("relancer")).status, 200)
+  assert.equal(legacy?.status, "failed")
+  assert.equal(creations, 1)
+})
+
+test("ne remplace un prélèvement que s'il est terminé sans encaissement", async () => {
+  pendingDebit = "tr_Prelevement"
+  assert.equal((await point("relancer")).status, 409)
+  sepaLockKind = "paid"
+  assert.equal((await point("relancer")).status, 409)
+  assert.equal(creations, 0)
+  sepaLockKind = "closed"
+  assert.equal((await point("relancer")).status, 200)
+  assert.equal(pendingDebit, "pl_Fixture")
+  assert.equal(creations, 1)
+})
+
+test("refuse un pointage concurrent sans créer de lien", async () => {
+  pointageLocked = true
+  assert.equal((await point("relancer")).status, 409)
+  assert.equal(creations, 0)
 })

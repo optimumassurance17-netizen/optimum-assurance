@@ -1573,7 +1573,7 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
     await expect(paid.getByRole("button")).toHaveCount(0)
     const inProgress = pointage.getByRole("row", { name: /^Échéance 2/ })
     await expect(inProgress.getByText("Prélèvement SEPA en cours")).toBeVisible()
-    await expect(inProgress.getByRole("button")).toHaveCount(0)
+    await expect(inProgress.getByRole("button", { name: "Vérifier et relancer" })).toBeVisible()
     await expect(pointage.getByRole("row", { name: /^Échéance 4/ }).getByText("À venir")).toBeVisible()
 
     const late = pointage.getByRole("row", { name: /^Échéance 3/ })
@@ -1600,6 +1600,43 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
     await page.reload()
     await expect(late.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", url)
     await expect(fee.getByText("Réglée", { exact: true })).toBeVisible()
+  })
+
+  test("Vérifie le pointage carte contesté et relance uniquement la ligne choisie", async ({ page }) => {
+    await mockGestionAuth(page)
+    const checkoutUrl = "https://checkout.example.com/relance-verifiee"
+    const base = { amount: 125, dueDate: null, paidAt: null, cardLinkStatus: "none" as const, checkoutUrl: null }
+    let rows: import("../components/gestion/ClientEcheancePanel").GestionEcheance[] = [
+      { ...base, id: "decennale:1", label: "Échéance 1", paid: true, paidMethod: "Virement direct" },
+      { ...base, id: "decennale:2", label: "Échéance 2", paid: true, unverifiedCardPointage: true },
+    ]
+    await page.route("**/api/gestion/clients/client_pointage_verification", (route) => route.fulfill({
+      json: { ...buildGestionClientData({ user: { id: "client_pointage_verification" } }), echeances: rows },
+    }))
+    let attempts = 0
+    await page.route("**/api/gestion/clients/client_pointage_verification/echeances", async (route) => {
+      expect(route.request().postDataJSON()).toEqual({ echeanceId: "decennale:2", action: "relancer" })
+      if (++attempts === 1) {
+        await route.fulfill({ status: 409, json: { error: "Mollie n’est pas joignable. Le pointage reste à vérifier." } })
+        return
+      }
+      rows = [rows[0], { ...rows[1], paid: false, unverifiedCardPointage: false, cardLinkStatus: "open", checkoutUrl }]
+      await route.fulfill({ json: { ok: true, checkoutUrl, emailSent: true, echeances: rows } })
+    })
+    await page.goto("/gestion/clients/client_pointage_verification")
+    const panel = page.getByRole("region", { name: "Pointage de l’échéancier de paiement" })
+    const wire = panel.getByRole("row", { name: /^Échéance 1/ })
+    const disputed = panel.getByRole("row", { name: /^Échéance 2/ })
+    await expect(wire.getByText("Réglée", { exact: true })).toBeVisible()
+    await expect(wire.getByRole("button")).toHaveCount(0)
+    await expect(disputed.getByText("Paiement à vérifier")).toBeVisible()
+    await expect(panel.getByRole("status")).toContainText("1 à vérifier")
+    await disputed.getByRole("button", { name: "Vérifier et relancer" }).click()
+    await expect(page.getByText("Mollie n’est pas joignable. Le pointage reste à vérifier.")).toBeVisible()
+    await expect(disputed.getByText("Paiement à vérifier")).toBeVisible()
+    await disputed.getByRole("button", { name: "Vérifier et relancer" }).click()
+    await expect(disputed.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", checkoutUrl)
+    await expect(panel.getByRole("status")).not.toContainText("à vérifier")
   })
 })
 

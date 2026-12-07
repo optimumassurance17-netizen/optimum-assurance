@@ -3,9 +3,9 @@
 import { echeanceDomId, type ClientEcheance } from "@/lib/client-echeances"
 
 export type GestionEcheance = Pick<ClientEcheance, "id" | "label" | "amount" | "dueDate" | "paid" | "paidAt"> &
-  Partial<Pick<ClientEcheance, "cardLinkStatus" | "checkoutUrl" | "cardLinkSentAt" | "sepaInProgress" | "sepaFailure" | "clientNotifiedAt" | "paidMethod">>
+  Partial<Pick<ClientEcheance, "cardLinkStatus" | "checkoutUrl" | "cardLinkSentAt" | "sepaInProgress" | "sepaFailure" | "clientNotifiedAt" | "paidMethod" | "unverifiedCardPointage">>
 
-export type EcheanceAction = "carte" | "lien" | "regler" | "virement" | "prevenir"
+export type EcheanceAction = "carte" | "lien" | "regler" | "virement" | "prevenir" | "relancer"
 
 const euro = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" })
 const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeZone: "Europe/Paris" })
@@ -20,6 +20,7 @@ function showDate(value: string | null | undefined, format = date) {
 }
 
 function pointage(row: GestionEcheance, today: string) {
+  if (row.unverifiedCardPointage) return { label: "Paiement à vérifier", color: "bg-amber-900/50 text-amber-200" }
   if (row.paid) return { label: "Réglée", color: "bg-green-900/50 text-green-200" }
   if (row.sepaInProgress) return { label: "Prélèvement SEPA en cours", color: "bg-sky-900/50 text-sky-200" }
   if (row.sepaFailure) return { label: "Prélèvement refusé", color: "bg-red-900/50 text-red-200" }
@@ -40,8 +41,9 @@ export function ClientEcheancePanel({
   onCopy: (url: string) => void
 }) {
   const today = parisDay.format(new Date())
-  const checked = rows.filter(({ paid }) => paid).length
-  const unpaid = rows.length - checked
+  const checked = rows.filter(({ paid, unverifiedCardPointage }) => paid && !unverifiedCardPointage).length
+  const unverified = rows.filter(({ unverifiedCardPointage }) => unverifiedCardPointage).length
+  const unpaid = rows.length - checked - unverified
 
   return (
     <section id="echeances-client" aria-labelledby="titre-pointage-echeancier" className="mb-4 scroll-mt-24 rounded-xl border border-sky-800/70 bg-[#202020] p-4">
@@ -50,6 +52,7 @@ export function ClientEcheancePanel({
         <>
           <p className="mt-2 text-sm text-gray-200" role="status">
             {checked} {checked === 1 ? "échéance réglée" : "échéances réglées"} · {unpaid} {unpaid === 1 ? "échéance non réglée" : "échéances non réglées"}
+            {unverified > 0 ? ` · ${unverified} à vérifier` : null}
           </p>
           <p className="mb-3 mt-1 text-xs text-gray-300">
             Chaque lien carte correspond à une seule échéance. Pour un virement comptabilisé sur le relevé bancaire,
@@ -69,7 +72,8 @@ export function ClientEcheancePanel({
                   const status = pointage(row, today)
                   const link = !row.paid && !row.sepaInProgress && row.cardLinkStatus === "open" ? row.checkoutUrl : null
                   const expired = !row.paid && row.cardLinkStatus === "expired"
-                  const canAct = !row.paid && !row.sepaInProgress && row.amount > 0
+                  const canAct = !row.paid && !row.unverifiedCardPointage && !row.sepaInProgress && row.amount > 0
+                  const canRecheck = row.amount > 0 && (row.unverifiedCardPointage || (!row.paid && row.sepaInProgress))
                   return (
                     <tr id={echeanceDomId(row.id)} key={row.id} className="scroll-mt-24 border-b border-gray-700/60 last:border-0 target:bg-sky-950/60">
                       <th scope="row" className="p-3 font-medium text-white">{row.label}</th>
@@ -77,7 +81,7 @@ export function ClientEcheancePanel({
                       <td className="whitespace-nowrap p-3">{euro.format(row.amount)}</td>
                       <td className="p-3">
                         <span className={`inline-flex rounded px-2 py-1 text-xs font-semibold ${status.color}`}>{status.label}</span>
-                        {row.paid && (row.paidAt || row.paidMethod) ? (
+                        {row.paid && !row.unverifiedCardPointage && (row.paidAt || row.paidMethod) ? (
                           <p className="mt-1 whitespace-nowrap text-xs text-gray-200">
                             {[row.paidAt ? `Le ${showDate(row.paidAt)}` : null, row.paidMethod].filter(Boolean).join(" · ")}
                           </p>
@@ -103,11 +107,9 @@ export function ClientEcheancePanel({
                                   {busy === `${row.id}:lien` ? "Création…" : expired ? "Renouveler le lien" : row.cardLinkStatus === "open" ? "Récupérer le lien" : "Créer le lien"}
                                 </button>
                               )}
-                              {link ? (
-                                <button type="button" disabled={busy !== null} className={secondary} onClick={() => onAction(row.id, "carte")}>
-                                  {busy === `${row.id}:carte` ? "Envoi…" : row.cardLinkSentAt ? "Renvoyer le lien par e-mail" : "Envoyer le lien par e-mail"}
-                                </button>
-                              ) : null}
+                              <button type="button" disabled={busy !== null} className={secondary} onClick={() => onAction(row.id, "carte")}>
+                                {busy === `${row.id}:carte` ? "Envoi…" : link ? (row.cardLinkSentAt ? "Renvoyer le lien par e-mail" : "Envoyer le lien par e-mail") : "Relancer le paiement"}
+                              </button>
                             </div>
                             {expired ? <p className="text-xs text-amber-200">Lien de paiement expiré</p> : null}
                             {link && row.cardLinkSentAt ? <p className="text-xs text-sky-200">Envoyé le {showDate(row.cardLinkSentAt, dateTime)}</p> : null}
@@ -125,7 +127,11 @@ export function ClientEcheancePanel({
                               ) : null}
                             </div>
                           </div>
-                        ) : <span className="text-xs text-gray-300">{row.paid ? "Aucun lien nécessaire" : row.sepaInProgress ? "Attendre le résultat du prélèvement" : "Aucun lien disponible"}</span>}
+                        ) : canRecheck ? (
+                          <button type="button" disabled={busy !== null} className={secondary} onClick={() => onAction(row.id, "relancer")}>
+                            {busy === `${row.id}:relancer` ? "Vérification…" : "Vérifier et relancer"}
+                          </button>
+                        ) : <span className="text-xs text-gray-300">{row.paid && !row.unverifiedCardPointage ? "Aucun lien nécessaire" : "Aucun lien disponible"}</span>}
                       </td>
                     </tr>
                   )

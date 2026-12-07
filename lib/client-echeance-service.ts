@@ -7,6 +7,7 @@ import {
   attachOpenCardLinks,
   buildClientEcheances,
   installmentFromPaymentMetadata,
+  legacyCardPointageId,
   paymentMethodLabel,
   paidAttestationMoments,
   readOpenCardTarget,
@@ -84,9 +85,18 @@ function echeancesFromLoadedRecords(input: {
   const documentData = document ? parseJsonObject(document.data) : {}
   const documentPremium = positiveNumber(documentData.primeAnnuelle)
   const documentPeriodicite = typeof documentData.periodicitePrelevement === "string" ? documentData.periodicitePrelevement : null
-  const attestationPaidAt = paidAttestationMoments(payments)
+  const pointagesToVerify = new Set<string>()
+  const recheckedAttestations = new Set<string>()
+  const confirmedPayments = payments.filter((payment) => {
+    const target = legacyCardPointageId(payment)
+    if (target) pointagesToVerify.add(target)
+    const metadata = stringRecordFromMetadata(payment.metadata)
+    if (metadata.molliePointageVerifieAt && metadata.attestationId) recheckedAttestations.add(metadata.attestationId)
+    return !target
+  })
+  const attestationPaidAt = paidAttestationMoments(confirmedPayments)
   const otherSettlements = new Map<string, { paidAt: Date; method: string | null }>()
-  const explicitPaidInstallments = payments.flatMap((payment) => {
+  const explicitPaidInstallments = confirmedPayments.flatMap((payment) => {
     if (payment.status !== "paid") return []
     const paidAt = payment.paidAt ?? payment.createdAt
     const method = paymentMethodLabel(payment.metadata, payment.molliePaymentId)
@@ -125,7 +135,7 @@ function echeancesFromLoadedRecords(input: {
       if (!isAttestation) return []
       const paidAt = attestationPaidAt.get(document.id) ?? null
       const paid = paidAt != null
-      if (document.status !== "suspendu" && !paid) return []
+      if (document.status !== "suspendu" && !paid && !pointagesToVerify.has(`attestation:${document.id}`) && !recheckedAttestations.has(document.id)) return []
       return [{
         id: document.id,
         numero: document.numero,
@@ -136,8 +146,12 @@ function echeancesFromLoadedRecords(input: {
       }]
     }),
   }).map((row) => {
-    const settlement = row.paid && otherSettlements.get(row.id)
-    return settlement ? { ...row, paidAt: settlement.paidAt.toISOString(), paidMethod: settlement.method } : row
+    if (!row.paid && !otherSettlements.has(row.id) && pointagesToVerify.has(row.id)) {
+      // Tant que Gestion n'a pas vérifié ce pointage, aucun autre parcours ne doit redemander le règlement.
+      return { ...row, paid: true, unverifiedCardPointage: true }
+    }
+    const settlement = (row.paid || pointagesToVerify.has(row.id)) && otherSettlements.get(row.id)
+    return settlement ? { ...row, paid: true, paidAt: settlement.paidAt.toISOString(), paidMethod: settlement.method } : row
   }), payments)
 }
 

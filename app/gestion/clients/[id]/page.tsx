@@ -759,7 +759,7 @@ export default function ClientDetailPage() {
         })
         return
       }
-      if (action === "carte" && body.checkoutUrl && body.emailSent === false) {
+      if ((action === "carte" || action === "relancer") && body.checkoutUrl && body.emailSent === false) {
         setToast({
           message: `Email non envoyé. Lien de paiement : ${body.checkoutUrl}`,
           type: "warning",
@@ -788,7 +788,7 @@ export default function ClientDetailPage() {
       const lien = body.checkoutUrl ? ` Lien : ${body.checkoutUrl}` : ""
       setToast({
         message: body.alreadyPaid
-          ? "Échéance marquée comme réglée."
+          ? "Cette échéance est déjà réglée. Aucune relance n’a été envoyée."
           : body.reused
             ? `Lien déjà ouvert, renvoyé à ${body.sentTo || user.email}.${lien}`
             : `Lien de paiement envoyé à ${body.sentTo || user.email}.${lien}`,

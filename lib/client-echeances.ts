@@ -18,6 +18,7 @@ export type ClientEcheance = {
   paid: boolean
   paidAt: string | null
   paidMethod?: string | null
+  unverifiedCardPointage?: boolean
   installmentNumber: number | null
   sepaSubscriptionId: string | null
   avenantFeeId: string | null
@@ -237,6 +238,15 @@ export function readEcheanceCardLink(metadata: string | null | undefined): {
   }
 }
 
+/** Un pointage carte local sans preuve peut être revérifié, sans toucher aux virements manuels. */
+export function legacyCardPointageId(payment: { molliePaymentId: string; metadata: string | null; status: string }): string | null {
+  if (payment.status !== "paid" && payment.status !== "valide") return null
+  if (!/^tr_[A-Za-z0-9]+$/.test(payment.molliePaymentId) && !isPaymentLinkId(payment.molliePaymentId)) return null
+  const metadata = stringRecordFromMetadata(payment.metadata)
+  if (metadata.type !== "echeance_carte" || metadata.effectsApplied === "true" || metadata.molliePointageVerifieAt) return null
+  return readOpenCardTarget(payment.metadata)?.echeanceId ?? null
+}
+
 export function stringRecordFromMetadata(metadata: string | null | undefined): Record<string, string> {
   if (!metadata?.trim()) return {}
   try {
@@ -338,6 +348,7 @@ export function paidAttestationMoments(
 
 export function paymentStatusLabel(status: string, metadata?: string | null, now = new Date()): string {
   if (status === "paid") return "Payé"
+  if (status === "valide") return "À vérifier"
   if (status === "pending" && cardLinkIsExpired(metadata, now)) return "Lien expiré"
   if (status === "pending") return parseMetadataRecord(metadata)?.cardLinkEmailSent === "false" ? "Lien disponible" : "Lien envoyé"
   if (status === "failed" || status === "expired" || status === "canceled" || status === "cancelled") return "Échoué"

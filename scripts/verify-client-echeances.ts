@@ -10,6 +10,7 @@ import {
   describeClientPayment,
   echeanceReceiptLabel,
   installmentFromPaymentMetadata,
+  legacyCardPointageId,
   mollieCardLinkIsClosed,
   molliePaymentIsOpen,
   decennaleInstallmentReminder,
@@ -61,6 +62,11 @@ assert(history.find((row) => row.id === "sepa")?.methodLabel === "Prélèvement 
 assert(history.find((row) => row.id === "contract:direct")?.methodLabel === "Virement direct", "le virement manuel du contrat est classé à part")
 assert(history.find((row) => row.id === "contract:bank")?.methodLabel === "Virement Mollie", "le virement Mollie est identifié")
 assert(otherPendingCardPayments(historyPayments, new Set(["decennale:2", "decennale:3"]), historyNow).map((row) => row.id).join() === "open-first", "seul le lien carte hors échéancier encore exploitable est proposé")
+const unverified = historyPayments[1]!
+assert(legacyCardPointageId(unverified) === "decennale:2", "un ancien pointage carte local doit être revérifié")
+assert(history.find((row) => row.id === "collected")?.statusLabel === "À vérifier", "un pointage local n'est pas présenté comme encaissé")
+assert(legacyCardPointageId({ ...unverified, molliePaymentId: "virement_direct" }) === null, "un virement direct n'est pas vérifié chez Mollie")
+assert(legacyCardPointageId({ ...unverified, metadata: JSON.stringify({ ...JSON.parse(cardMetadata), effectsApplied: "true" }) }) === null, "le règlement traité par le webhook n'est pas à refaire")
 
 const open = buildClientEcheances({
   primeAnnuelle: 1200,

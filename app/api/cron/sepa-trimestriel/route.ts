@@ -152,6 +152,7 @@ export async function GET(request: NextRequest) {
 
         const echeanceRows = await loadClientEcheances(sub.userId)
         const installment = nextSepaInstallmentNumber(sub)
+        if (echeanceRows.some((row) => row.installmentNumber === installment && row.unverifiedCardPointage)) continue
         const reminder = decennaleInstallmentReminder(echeanceRows, installment)
         if (!reminder.send && reminder.reason === "paid") {
           await onSepaTrimestrePaid(sub)

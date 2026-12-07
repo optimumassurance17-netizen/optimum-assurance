@@ -1,4 +1,4 @@
-import { cardLinkIsExpired, collapseSettledCardLinkPayments, describeClientPayment, isDirectClientWire, molliePaymentIsOpen, readOpenCardTarget } from "@/lib/client-echeances"
+import { cardLinkIsExpired, collapseSettledCardLinkPayments, describeClientPayment, isDirectClientWire, legacyCardPointageId, molliePaymentIsOpen, readOpenCardTarget } from "@/lib/client-echeances"
 import { isPaymentLinkId } from "@/lib/card-link-lifetime"
 import { getInsuranceProductLabel } from "@/lib/insurance-product"
 
@@ -30,6 +30,7 @@ export function buildGestionPaymentHistory(payments: ClientPaymentRecord[], cont
       return {
         id, amount, status, paidAt, createdAt, ...described,
         methodLabel: described.methodLabel ?? (isPaymentLinkId(molliePaymentId) ? "Carte" : null),
+        statusLabel: legacyCardPointageId(payment) ? "À vérifier" : described.statusLabel,
       }
     }),
     ...contractPayments.map(({ id, amount, status, paidAt, createdAt, molliePaymentId, contract }) => ({

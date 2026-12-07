@@ -8,7 +8,7 @@ import { EMAIL_TEMPLATES, emailNotSentBody, sendEmail } from "@/lib/email"
 import { prisma } from "@/lib/prisma"
 import { logAdminActivity } from "@/lib/admin-activity"
 import { applyEcheancePaidEffects, loadClientEcheances } from "@/lib/client-echeance-service"
-import { findClientEcheance, normalizeVirementReference, readOpenCardTarget, stringRecordFromMetadata } from "@/lib/client-echeances"
+import { findClientEcheance, legacyCardPointageId, normalizeVirementReference, readOpenCardTarget, stringRecordFromMetadata, type ClientEcheance } from "@/lib/client-echeances"
 import { createStoredCardPayment, readRemoteCardLink, readRemotePaymentLock, retireRemoteCardLink } from "@/lib/gestion-card-link"
 import { sendEcheancePaidReceipt, sendSepaFailureNotice } from "@/lib/echeance-receipt"
 import { SITE_URL } from "@/lib/site-url"
@@ -40,6 +40,61 @@ type CardRefresh =
   | { kind: "paid" }
   | { kind: "cleared" }
   | { kind: "blocked"; message: string }
+
+type LegacyPointage = PendingCardRow & { status: string }
+
+async function checkLegacyPointage(mollie: MollieClient, userId: string, echeance: ClientEcheance) {
+  const rows = (await prisma.payment.findMany({
+    where: { userId, status: { in: ["paid", "valide"] } },
+    select: { id: true, molliePaymentId: true, metadata: true, amount: true, status: true },
+  })).filter((row) => legacyCardPointageId(row) === echeance.id)
+  const closed: LegacyPointage[] = []
+  let open: { row: LegacyPointage; checkoutUrl: string } | null = null
+  for (const row of rows) {
+    const metadata = stringRecordFromMetadata(row.metadata)
+    if (
+      row.amount.toFixed(2) !== echeance.amount.toFixed(2) ||
+      (metadata.userId && metadata.userId !== userId) ||
+      (metadata.sepaSubscriptionId || null) !== echeance.sepaSubscriptionId ||
+      (metadata.avenantFeeId || null) !== echeance.avenantFeeId ||
+      (metadata.attestationId || null) !== echeance.attestationId
+    ) return { error: "Ce paiement ne correspond pas au montant ou au dossier de l’échéance. Aucune relance n'a été envoyée." }
+
+    const remote = await readRemoteCardLink(mollie, row.molliePaymentId, undefined, {
+      userId, echeanceId: echeance.id, amount: echeance.amount, metadata,
+    })
+    if (remote.kind === "paid") {
+      if (!await updateLegacyPointage(row, "paid")) {
+        return { error: "Le pointage a changé. Actualisez la fiche avant de relancer." }
+      }
+      return { alreadyPaid: true } as const
+    }
+    if (remote.kind === "blocked") return { error: remote.message }
+    if (remote.kind === "debit-open" || (remote.kind === "card-open" && open)) {
+      return { error: "Un autre paiement est encore en cours pour cette échéance. Aucune relance n'a été envoyée." }
+    }
+    if (remote.kind === "card-open") open = { row, checkoutUrl: remote.checkoutUrl }
+    if (remote.kind === "closed") closed.push(row)
+  }
+  if (!rows.length) return { error: "Le pointage a changé. Actualisez la fiche avant de relancer." }
+  return { open, closed }
+}
+
+async function updateLegacyPointage(row: LegacyPointage, status: "paid" | "pending" | "failed", checkoutUrl?: string) {
+  const updated = await prisma.payment.updateMany({
+    where: { id: row.id, status: row.status, metadata: row.metadata },
+    data: {
+      status,
+      ...(status !== "paid" ? { paidAt: null } : {}),
+      metadata: JSON.stringify({
+        ...stringRecordFromMetadata(row.metadata),
+        molliePointageVerifieAt: new Date().toISOString(),
+        ...(checkoutUrl && { checkoutUrl }),
+      }),
+    },
+  })
+  return updated.count === 1
+}
 
 async function refreshPendingCardPayment(
   mollie: MollieClient | null,
@@ -176,8 +231,9 @@ export async function POST(
     }
     const raw = body as Record<string, unknown>
     const shouldSendCardEmail = raw.action !== "lien"
+    const recheckPointage = raw.action === "relancer"
     const action =
-      raw.action === "lien" ? "carte" :
+      raw.action === "lien" || recheckPointage ? "carte" :
       raw.action === "carte" || raw.action === "regler" || raw.action === "virement" || raw.action === "prevenir"
         ? raw.action
         : null
@@ -186,6 +242,34 @@ export async function POST(
       return NextResponse.json({ error: "Échéance ou action invalide." }, { status: 400 })
     }
 
+    const adminEmail = session.user.email
+    // Deux clics ou deux gestionnaires ne doivent pas créer deux liens sur la même fiche.
+    return await prisma.$transaction(async (tx) => {
+      const [lock] = await tx.$queryRaw<{ locked: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(hashtext('gestion_echeance'), hashtext(${userId})) AS locked
+      `
+      if (!lock?.locked) {
+        return NextResponse.json({ error: "Un pointage est déjà en cours sur cette fiche. Réessayez dans un instant." }, { status: 409 })
+      }
+      return pointEcheance({ userId, echeanceId, action, raw, shouldSendCardEmail, recheckPointage, adminEmail })
+    }, { timeout: 45_000 })
+  } catch (error) {
+    console.error("[gestion/clients/echeances]", error)
+    return NextResponse.json({ error: "Erreur serveur" }, { status: 500 })
+  }
+}
+
+async function pointEcheance({
+  userId, echeanceId, action, raw, shouldSendCardEmail, recheckPointage, adminEmail,
+}: {
+  userId: string
+  echeanceId: string
+  action: "carte" | "regler" | "virement" | "prevenir"
+  raw: Record<string, unknown>
+  shouldSendCardEmail: boolean
+  recheckPointage: boolean
+  adminEmail: string
+}) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, email: true, raisonSociale: true },
@@ -198,7 +282,10 @@ export async function POST(
     if (!echeance) {
       return NextResponse.json({ error: "Échéance introuvable." }, { status: 404 })
     }
-    if (echeance.paid) {
+    if (echeance.unverifiedCardPointage && !recheckPointage) {
+      return NextResponse.json({ error: "Utilisez « Vérifier et relancer » pour contrôler le pointage existant." }, { status: 409 })
+    }
+    if (echeance.paid && !echeance.unverifiedCardPointage) {
       return NextResponse.json({ ok: true, alreadyPaid: true, echeances: await loadClientEcheances(userId) })
     }
     if (!(echeance.amount > 0)) {
@@ -220,7 +307,7 @@ export async function POST(
         espaceUrl: `${SITE_URL}/espace-client/regularisation`,
       })
       await logAdminActivity({
-        adminEmail: session.user.email,
+        adminEmail,
         action: "echeance_refus_sepa_prevenu",
         targetType: "user",
         targetId: user.id,
@@ -259,12 +346,25 @@ export async function POST(
 
     const apiKey = process.env.MOLLIE_API_KEY
     const mollie = apiKey ? createMollieClient({ apiKey }) : null
+    const pointage = echeance.unverifiedCardPointage && mollie
+      ? await checkLegacyPointage(mollie, userId, echeance)
+      : null
+    if (echeance.unverifiedCardPointage && !pointage) {
+      return NextResponse.json({ error: "Mollie n'est pas joignable. Le pointage reste à vérifier." }, { status: 409 })
+    }
+    if (pointage?.error) return NextResponse.json({ error: pointage.error }, { status: 409 })
+    if (pointage?.alreadyPaid) {
+      return NextResponse.json({ ok: true, alreadyPaid: true, echeances: await loadClientEcheances(userId) })
+    }
     const refreshed = await refreshPendingCardPayment(mollie, userId, echeance.id, raisonSociale)
     if (refreshed.kind === "paid") {
       return NextResponse.json({ ok: true, alreadyPaid: true, echeances: await loadClientEcheances(userId) })
     }
     if (refreshed.kind === "blocked") {
       return NextResponse.json({ error: refreshed.message }, { status: 409 })
+    }
+    if (pointage?.open && refreshed.kind === "open" && refreshed.paymentId !== pointage.open.row.molliePaymentId) {
+      return NextResponse.json({ error: "Plusieurs liens sont encore ouverts sur cette échéance. Aucune relance n'a été envoyée." }, { status: 409 })
     }
     if (action === "regler" && refreshed.kind === "open") {
       return NextResponse.json(
@@ -297,6 +397,7 @@ export async function POST(
       })
     }
 
+    let replacedSepaPaymentId: string | null = null
     // Carte, « Régler » et « Virement reçu » ne doivent pas doubler un débit en cours.
     if (echeance.kind === "decennale" && echeance.sepaSubscriptionId) {
       const subscription = await prisma.sepaSubscription.findUnique({
@@ -310,7 +411,10 @@ export async function POST(
         pendingId &&
         echeance.installmentNumber === nextInstallment &&
         pendingId !== closedCardPaymentId &&
-        !(action === "carte" && refreshed.kind === "open" && refreshed.paymentId === pendingId)
+        !(action === "carte" && (
+          (refreshed.kind === "open" && refreshed.paymentId === pendingId) ||
+          pointage?.open?.row.molliePaymentId === pendingId
+        ))
       ) {
         const blockedAction = action === "carte" ? "Aucun lien carte n'a été envoyé." : "Le virement n'a pas été validé."
         if (!mollie) {
@@ -340,6 +444,7 @@ export async function POST(
         if (lock.kind === "blocked") {
           return NextResponse.json({ error: lock.message }, { status: 409 })
         }
+        if (lock.kind === "closed" && action === "carte") replacedSepaPaymentId = pendingId
       }
     }
 
@@ -363,7 +468,7 @@ export async function POST(
         amount: echeance.amount,
       })
       await logAdminActivity({
-        adminEmail: session.user.email,
+        adminEmail,
         action: action === "virement" ? "echeance_virement_externe" : "echeance_marquee_reglee",
         targetType: "user",
         targetId: user.id,
@@ -396,6 +501,13 @@ export async function POST(
     if (refreshed.kind === "open") {
       checkoutUrl = refreshed.checkoutUrl
       paymentId = refreshed.paymentId
+    } else if (pointage?.open) {
+      const { row, checkoutUrl: existingUrl } = pointage.open
+      if (!await updateLegacyPointage(row, "pending", existingUrl)) {
+        return NextResponse.json({ error: "Le pointage a changé. Actualisez la fiche avant de relancer." }, { status: 409 })
+      }
+      checkoutUrl = existingUrl
+      paymentId = row.molliePaymentId
     } else {
       if (!mollie) {
         return NextResponse.json({ error: "Mollie non configuré" }, { status: 500 })
@@ -415,6 +527,20 @@ export async function POST(
       paymentId = created.paymentId
     }
 
+    if (replacedSepaPaymentId && echeance.sepaSubscriptionId) {
+      await prisma.sepaSubscription.updateMany({
+        where: { id: echeance.sepaSubscriptionId, sepaPendingPaymentId: replacedSepaPaymentId },
+        data: { sepaPendingPaymentId: paymentId },
+      })
+    }
+
+    // Garder le pointage provisoire jusqu'à l'enregistrement du lien : le cron ne doit
+    // pas reprendre la main entre la correction du statut et la création du lien.
+    for (const row of pointage?.closed ?? []) {
+      if (!await updateLegacyPointage(row, "failed")) {
+        return NextResponse.json({ error: "Le pointage a changé. Aucun lien n'a été envoyé." }, { status: 409 })
+      }
+    }
     let sent = false
     if (shouldSendCardEmail) {
       const template = EMAIL_TEMPLATES.paiementEcheanceCarte(raisonSociale, echeance.label, echeance.amount, checkoutUrl, email)
@@ -439,13 +565,13 @@ export async function POST(
       }
     }
 
-    const reused = refreshed.kind === "open"
+    const reused = refreshed.kind === "open" || Boolean(pointage?.open)
     await logAdminActivity({
-      adminEmail: session.user.email,
+      adminEmail,
       action: "echeance_lien_carte",
       targetType: "user",
       targetId: user.id,
-      details: { echeanceId: echeance.id, amount: echeance.amount, paymentId, emailSent: sent, reused },
+      details: { echeanceId: echeance.id, amount: echeance.amount, paymentId, emailSent: sent, reused, pointageReverifie: Boolean(pointage) },
     })
 
     const echeances = await loadClientEcheances(userId)
@@ -461,8 +587,4 @@ export async function POST(
         ? { ...emailNotSentBody(), ...result }
         : { ok: true, emailSent: sent, ...(sent && { sentTo: email }), ...result }
     )
-  } catch (error) {
-    console.error("[gestion/clients/echeances]", error)
-    return NextResponse.json({ error: "Erreur serveur" }, { status: 500 })
-  }
 }
