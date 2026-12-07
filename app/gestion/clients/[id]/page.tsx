@@ -413,6 +413,9 @@ export default function ClientDetailPage() {
   const [virementModal, setVirementModal] = useState<{ echeanceId: string; label: string; amountLabel: string } | null>(null)
   const [virementReference, setVirementReference] = useState("")
   const [virementError, setVirementError] = useState<string | null>(null)
+  const [correctionPointage, setCorrectionPointage] = useState<GestionEcheance | null>(null)
+  const [correctionMotif, setCorrectionMotif] = useState("")
+  const [correctionError, setCorrectionError] = useState<string | null>(null)
   const [deleteModal, setDeleteModal] = useState(false)
   const [deleteConfirmEmail, setDeleteConfirmEmail] = useState("")
   const [deleteLoading, setDeleteLoading] = useState(false)
@@ -716,6 +719,7 @@ export default function ClientDetailPage() {
           echeanceId,
           action,
           ...(action === "virement" ? { virementReference: reference } : {}),
+          ...(action === "corriger" ? { motif: reference, paymentId: correctionPointage?.manualPointageId } : {}),
         }),
       })
       const body = await readResponseJson<{
@@ -735,6 +739,7 @@ export default function ClientDetailPage() {
       if (body.echeances) {
         setData((current) => (current ? { ...current, echeances: body.echeances } : current))
       }
+      if (action === "corriger") setCorrectionPointage(null)
       try {
         const reload = await fetch(`/api/gestion/clients/${clientId}`)
         if (reload.ok) setData(await readResponseJson<ClientData>(reload))
@@ -759,9 +764,9 @@ export default function ClientDetailPage() {
         })
         return
       }
-      if ((action === "carte" || action === "relancer") && body.checkoutUrl && body.emailSent === false) {
+      if ((action === "carte" || action === "relancer" || action === "corriger") && body.checkoutUrl && body.emailSent === false) {
         setToast({
-          message: `Email non envoyé. Lien de paiement : ${body.checkoutUrl}`,
+          message: `${action === "corriger" ? "Pointage corrigé. " : ""}Email non envoyé. Lien de paiement : ${body.checkoutUrl}`,
           type: "warning",
         })
         return
@@ -789,7 +794,9 @@ export default function ClientDetailPage() {
       setToast({
         message: body.alreadyPaid
           ? "Cette échéance est déjà réglée. Aucune relance n’a été envoyée."
-          : body.reused
+          : action === "corriger"
+            ? `Pointage corrigé. Lien de paiement envoyé à ${body.sentTo || user.email}.${lien}`
+            : body.reused
             ? `Lien déjà ouvert, renvoyé à ${body.sentTo || user.email}.${lien}`
             : `Lien de paiement envoyé à ${body.sentTo || user.email}.${lien}`,
         type: "success",
@@ -797,6 +804,7 @@ export default function ClientDetailPage() {
     } catch (err) {
       const message = err instanceof Error ? err.message : "Erreur sur l'échéance"
       if (action === "virement") setVirementError(message)
+      if (action === "corriger") setCorrectionError(message)
       setToast({
         message,
         type: "error",
@@ -1160,6 +1168,11 @@ export default function ClientDetailPage() {
             busy={echeanceBusy}
             onAction={(id, action) => void handleEcheance(id, action)}
             onCopy={(url) => void copyPaymentLink(url)}
+            onCorrect={(row) => {
+              setCorrectionMotif("")
+              setCorrectionError(null)
+              setCorrectionPointage(row)
+            }}
             onVirement={(row) => {
               setVirementReference("")
               setVirementError(null)
@@ -3173,6 +3186,33 @@ export default function ClientDetailPage() {
                 {emailLoading ? "Envoi..." : "Envoyer"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {correctionPointage && (
+        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/60">
+          <div role="dialog" aria-modal="true" aria-labelledby="titre-correction-pointage" className="mx-4 w-full max-w-md rounded-xl border border-gray-600 bg-[#252525] p-6">
+            <h3 id="titre-correction-pointage" className="mb-2 text-lg font-semibold text-white">Corriger le paiement validé</h3>
+            <p className="mb-4 text-sm text-gray-200">
+              {correctionPointage.label} · {correctionPointage.amount.toLocaleString("fr-FR")} €. Vérifiez sur le relevé bancaire que le paiement n’a pas été reçu.
+              Cette action annule le pointage et envoie un lien de paiement au client.
+            </p>
+            <form onSubmit={(event) => {
+              event.preventDefault()
+              void handleEcheance(correctionPointage.id, "corriger", correctionMotif)
+            }}>
+              <label htmlFor="motif-correction-pointage" className="mb-2 block text-sm text-gray-200">Motif de la correction</label>
+              <textarea id="motif-correction-pointage" autoFocus required maxLength={300} value={correctionMotif}
+                onChange={(event) => setCorrectionMotif(event.target.value)} className="w-full rounded-lg border border-gray-600 bg-[#1a1a1a] p-2 text-white" />
+              {correctionError ? <p role="alert" className="mt-2 text-sm text-red-200">{correctionError}</p> : null}
+              <div className="mt-4 flex justify-end gap-2">
+                <button type="button" disabled={echeanceBusy !== null} onClick={() => setCorrectionPointage(null)} className="rounded-lg border border-gray-500 px-4 py-2 text-white">Annuler</button>
+                <button type="submit" disabled={echeanceBusy !== null || !correctionMotif.trim()} className="rounded-lg bg-[#2563eb] px-4 py-2 text-white disabled:opacity-50">
+                  {echeanceBusy === `${correctionPointage.id}:corriger` ? "Vérification…" : "Confirmer et envoyer le lien"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

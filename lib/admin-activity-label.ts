@@ -9,6 +9,7 @@ const ACTION_LABELS: Record<string, string> = {
   echeance_virement_externe: "Virement externe validé",
   rc_payment_validated_manually: "Virement RC fabriquant validé",
   echeance_marquee_reglee: "Échéance marquée réglée",
+  echeance_pointage_annule: "Validation du paiement annulée",
   payment_paid: "Paiement confirmé",
   payment_rectified: "Paiement rectifié",
   installment_paid: "Échéance de contrat payée",

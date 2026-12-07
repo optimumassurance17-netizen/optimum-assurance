@@ -19,6 +19,9 @@ export type ClientEcheance = {
   paidAt: string | null
   paidMethod?: string | null
   unverifiedCardPointage?: boolean
+  manualPointageId?: string
+  canRecheckValidatedPointage?: boolean
+  pointageAnnule?: boolean
   installmentNumber: number | null
   sepaSubscriptionId: string | null
   avenantFeeId: string | null
@@ -241,10 +244,46 @@ export function readEcheanceCardLink(metadata: string | null | undefined): {
 /** Un pointage carte local sans preuve peut être revérifié, sans toucher aux virements manuels. */
 export function legacyCardPointageId(payment: { molliePaymentId: string; metadata: string | null; status: string }): string | null {
   if (payment.status !== "paid" && payment.status !== "valide") return null
-  if (!/^tr_[A-Za-z0-9]+$/.test(payment.molliePaymentId) && !isPaymentLinkId(payment.molliePaymentId)) return null
   const metadata = stringRecordFromMetadata(payment.metadata)
-  if (metadata.type !== "echeance_carte" || metadata.effectsApplied === "true" || metadata.molliePointageVerifieAt) return null
+  if (metadata.effectsApplied === "true" || metadata.molliePointageVerifieAt) return null
+  return cardPointageId(payment)
+}
+
+export function cardPointageId(payment: { molliePaymentId: string; metadata: string | null }): string | null {
+  if (!/^tr_[A-Za-z0-9]+$/.test(payment.molliePaymentId) && !isPaymentLinkId(payment.molliePaymentId)) return null
+  if (stringRecordFromMetadata(payment.metadata).type !== "echeance_carte") return null
   return readOpenCardTarget(payment.metadata)?.echeanceId ?? null
+}
+
+export function manualPointageTarget(payment: { molliePaymentId: string; metadata: string | null }): string | null {
+  const metadata = stringRecordFromMetadata(payment.metadata)
+  return ((payment.molliePaymentId.startsWith("virement_") && metadata.type === "virement_externe") ||
+    (payment.molliePaymentId.startsWith("manuel_") && metadata.type === "echeance_manuelle"))
+    ? metadata.echeanceId || null : null
+}
+
+export function paymentPointageTarget(metadata: string | null): string | null {
+  const details = stringRecordFromMetadata(metadata)
+  const installment = installmentFromPaymentMetadata(metadata)
+  return readOpenCardTarget(metadata)?.echeanceId || details.echeanceId ||
+    (details.avenantFeeId ? `avenant:${details.avenantFeeId}` : details.attestationId ? `attestation:${details.attestationId}` :
+      installment ? `decennale:${installment}` : null)
+}
+
+export function validatedMolliePointageTarget(payment: { molliePaymentId: string; metadata: string | null }): string | null {
+  const details = stringRecordFromMetadata(payment.metadata)
+  if (/^tr_[A-Za-z0-9]+$/.test(payment.molliePaymentId) && details.type === "sepa_trimestre" &&
+      details.sepaSubscriptionId && details.sepaInstallmentNumber && details.installmentNumber) {
+    return paymentPointageTarget(payment.metadata)
+  }
+  return cardPointageId(payment)
+}
+
+export function matchesPointageScope(metadata: string | null, echeance: ClientEcheance): boolean {
+  const details = stringRecordFromMetadata(metadata)
+  return (details.sepaSubscriptionId || null) === echeance.sepaSubscriptionId &&
+    (details.avenantFeeId || null) === echeance.avenantFeeId &&
+    (details.attestationId || null) === echeance.attestationId
 }
 
 export function stringRecordFromMetadata(metadata: string | null | undefined): Record<string, string> {
@@ -348,6 +387,7 @@ export function paidAttestationMoments(
 
 export function paymentStatusLabel(status: string, metadata?: string | null, now = new Date()): string {
   if (status === "paid") return "Payé"
+  if (status === "pointage_annule") return "Validation annulée"
   if (status === "valide") return "À vérifier"
   if (status === "pending" && cardLinkIsExpired(metadata, now)) return "Lien expiré"
   if (status === "pending") return parseMetadataRecord(metadata)?.cardLinkEmailSent === "false" ? "Lien disponible" : "Lien envoyé"

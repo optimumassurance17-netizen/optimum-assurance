@@ -9,12 +9,16 @@ import {
   buildClientEcheances,
   installmentFromPaymentMetadata,
   legacyCardPointageId,
+  manualPointageTarget,
+  matchesPointageScope,
+  paymentPointageTarget,
   paymentMethodLabel,
   paidAttestationMoments,
   readOpenCardTarget,
   sepaDebitIsInFlight,
   selectEcheancesASuivre,
   stringRecordFromMetadata,
+  validatedMolliePointageTarget,
   type ClientEcheance,
   type EcheanceASuivre,
 } from "@/lib/client-echeances"
@@ -55,6 +59,7 @@ type EcheanceSubscription = {
 } | null
 
 type EcheancePayment = {
+  id: string
   status: string
   paidAt: Date | null
   metadata: string | null
@@ -88,11 +93,22 @@ function echeancesFromLoadedRecords(input: {
   const documentPeriodicite = typeof documentData.periodicitePrelevement === "string" ? documentData.periodicitePrelevement : null
   const pointagesToVerify = new Set<string>()
   const recheckedAttestations = new Set<string>()
+  const settlements = new Map<string, EcheancePayment[]>()
+  const corrections = new Map<string, EcheancePayment[]>()
   const confirmedPayments = payments.filter((payment) => {
     const target = legacyCardPointageId(payment)
     if (target) pointagesToVerify.add(target)
     const metadata = stringRecordFromMetadata(payment.metadata)
-    if (metadata.molliePointageVerifieAt && metadata.attestationId) recheckedAttestations.add(metadata.attestationId)
+    if ((metadata.molliePointageVerifieAt || payment.status === "pointage_annule") && metadata.attestationId) {
+      recheckedAttestations.add(metadata.attestationId)
+    }
+    const id = paymentPointageTarget(payment.metadata)
+    const index = payment.status === "pointage_annule" ? corrections : payment.status === "paid" || payment.status === "valide" ? settlements : null
+    if (id && index) {
+      const entries = index.get(id) ?? []
+      entries.push(payment)
+      index.set(id, entries)
+    }
     return !target
   })
   const attestationPaidAt = paidAttestationMoments(confirmedPayments)
@@ -147,12 +163,23 @@ function echeancesFromLoadedRecords(input: {
       }]
     }),
   }).map((row) => {
+    const entries = settlements.get(row.id) ?? []
+    const wasCorrected = corrections.get(row.id)?.some((payment) => matchesPointageScope(payment.metadata, row))
+    // Un ancien compteur SEPA peut encore inclure le pointage annulé. Ne rouvrir
+    // que cette ligne, sans décaler les échéances suivantes ni leurs encaissements.
+    if (!entries.length && wasCorrected) {
+      return { ...row, paid: false, paidAt: null, paidMethod: null, pointageAnnule: true }
+    }
     if (!row.paid && !otherSettlements.has(row.id) && pointagesToVerify.has(row.id)) {
       // Tant que Gestion n'a pas vérifié ce pointage, aucun autre parcours ne doit redemander le règlement.
       return { ...row, paid: true, unverifiedCardPointage: true }
     }
     const settlement = (row.paid || pointagesToVerify.has(row.id)) && otherSettlements.get(row.id)
-    return settlement ? { ...row, paid: true, paidAt: settlement.paidAt.toISOString(), paidMethod: settlement.method } : row
+    const pointage = settlement ? { ...row, paid: true, paidAt: settlement.paidAt.toISOString(), paidMethod: settlement.method } : row
+    const payment = entries.length === 1 ? entries[0] : null
+    if (!pointage.paid || payment?.status !== "paid" || !matchesPointageScope(payment.metadata, row)) return pointage
+    if (manualPointageTarget(payment) === row.id) return { ...pointage, manualPointageId: payment.id }
+    return validatedMolliePointageTarget(payment) === row.id ? { ...pointage, canRecheckValidatedPointage: true } : pointage
   }), payments)
 }
 
@@ -161,7 +188,7 @@ export async function loadClientEcheances(userId: string, db: Prisma.Transaction
     db.sepaSubscription.findUnique({ where: { userId } }),
     db.payment.findMany({
       where: { userId },
-      select: { status: true, paidAt: true, metadata: true, createdAt: true, molliePaymentId: true },
+      select: { id: true, status: true, paidAt: true, metadata: true, createdAt: true, molliePaymentId: true },
       orderBy: { createdAt: "asc" },
     }),
     db.avenantFee.findMany({
@@ -282,7 +309,7 @@ export async function loadEcheancesASuivre(now = new Date()): Promise<EcheanceAS
       }),
       prisma.payment.findMany({
         where: { userId: { in: userIds } },
-        select: { userId: true, status: true, paidAt: true, metadata: true, createdAt: true, molliePaymentId: true },
+        select: { userId: true, id: true, status: true, paidAt: true, metadata: true, createdAt: true, molliePaymentId: true },
       }),
       prisma.avenantFee.findMany({
         where: { userId: { in: userIds } },

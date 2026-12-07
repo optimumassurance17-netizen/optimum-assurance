@@ -3,9 +3,9 @@
 import { echeanceDomId, type ClientEcheance } from "@/lib/client-echeances"
 
 export type GestionEcheance = Pick<ClientEcheance, "id" | "label" | "amount" | "dueDate" | "paid" | "paidAt"> &
-  Partial<Pick<ClientEcheance, "cardLinkStatus" | "checkoutUrl" | "cardLinkSentAt" | "sepaInProgress" | "sepaFailure" | "clientNotifiedAt" | "paidMethod" | "unverifiedCardPointage">>
+  Partial<Pick<ClientEcheance, "cardLinkStatus" | "checkoutUrl" | "cardLinkSentAt" | "sepaInProgress" | "sepaFailure" | "clientNotifiedAt" | "paidMethod" | "unverifiedCardPointage" | "manualPointageId" | "canRecheckValidatedPointage" | "pointageAnnule">>
 
-export type EcheanceAction = "carte" | "lien" | "regler" | "virement" | "prevenir" | "relancer"
+export type EcheanceAction = "carte" | "lien" | "regler" | "virement" | "prevenir" | "relancer" | "corriger"
 
 const euro = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" })
 const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeZone: "Europe/Paris" })
@@ -32,12 +32,13 @@ function pointage(row: GestionEcheance, today: string) {
 }
 
 export function ClientEcheancePanel({
-  rows, busy, onAction, onVirement, onCopy,
+  rows, busy, onAction, onVirement, onCorrect, onCopy,
 }: {
   rows: GestionEcheance[]
   busy: string | null
-  onAction: (id: string, action: Exclude<EcheanceAction, "virement">) => void
+  onAction: (id: string, action: Exclude<EcheanceAction, "virement" | "corriger">) => void
   onVirement: (row: GestionEcheance) => void
+  onCorrect: (row: GestionEcheance) => void
   onCopy: (url: string) => void
 }) {
   const today = parisDay.format(new Date())
@@ -73,7 +74,7 @@ export function ClientEcheancePanel({
                   const link = !row.paid && !row.sepaInProgress && row.cardLinkStatus === "open" ? row.checkoutUrl : null
                   const expired = !row.paid && row.cardLinkStatus === "expired"
                   const canAct = !row.paid && !row.unverifiedCardPointage && !row.sepaInProgress && row.amount > 0
-                  const canRecheck = row.amount > 0 && (row.unverifiedCardPointage || (!row.paid && row.sepaInProgress))
+                  const canRecheck = row.amount > 0 && (row.unverifiedCardPointage || row.canRecheckValidatedPointage || (!row.paid && row.sepaInProgress))
                   return (
                     <tr id={echeanceDomId(row.id)} key={row.id} className="scroll-mt-24 border-b border-gray-700/60 last:border-0 target:bg-sky-950/60">
                       <th scope="row" className="p-3 font-medium text-white">{row.label}</th>
@@ -81,6 +82,7 @@ export function ClientEcheancePanel({
                       <td className="whitespace-nowrap p-3">{euro.format(row.amount)}</td>
                       <td className="p-3">
                         <span className={`inline-flex rounded px-2 py-1 text-xs font-semibold ${status.color}`}>{status.label}</span>
+                        {row.pointageAnnule ? <p className="mt-1 text-xs text-amber-200">Validation précédente annulée</p> : null}
                         {row.paid && !row.unverifiedCardPointage && (row.paidAt || row.paidMethod) ? (
                           <p className="mt-1 whitespace-nowrap text-xs text-gray-200">
                             {[row.paidAt ? `Le ${showDate(row.paidAt)}` : null, row.paidMethod].filter(Boolean).join(" · ")}
@@ -127,6 +129,10 @@ export function ClientEcheancePanel({
                               ) : null}
                             </div>
                           </div>
+                        ) : row.paid && row.manualPointageId && row.amount > 0 ? (
+                          <button type="button" disabled={busy !== null} className={secondary} onClick={() => onCorrect(row)}>
+                            Corriger et relancer
+                          </button>
                         ) : canRecheck ? (
                           <button type="button" disabled={busy !== null} className={secondary} onClick={() => onAction(row.id, "relancer")}>
                             {busy === `${row.id}:relancer` ? "Vérification…" : "Vérifier et relancer"}

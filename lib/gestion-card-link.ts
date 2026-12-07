@@ -187,13 +187,38 @@ export async function readRemoteCardLink(
   }
 
   const metadata = remoteRecord(remote.metadata)
+  if (pointage?.metadata.type === "sepa_trimestre") {
+    if (remote.id !== mollieId || remote.method !== PaymentMethod.directdebit ||
+        !cardPointageMatchesAmount(remote.amount, pointage) ||
+        metadata.userId !== pointage.userId ||
+        metadata.type !== "sepa_trimestre" ||
+        metadata.sepaSubscriptionId !== pointage.metadata.sepaSubscriptionId ||
+        metadata.sepaInstallmentNumber !== pointage.metadata.sepaInstallmentNumber) return mismatched
+    if (remote.status === "paid") return { kind: "paid" }
+    if (mollieCardLinkIsClosed(remote.status)) return { kind: "closed" }
+    return { kind: "debit-open" }
+  }
+  if (pointage?.metadata.paymentLinkId) {
+    // Un paiement enfant n'a pas toujours les métadonnées métier. Vérifier son
+    // appartenance au lien d'origine avant de vérifier ce lien dans son ensemble.
+    const linkId = pointage.metadata.paymentLinkId
+    if (remote.id !== mollieId || !cardPointageMatchesAmount(remote.amount, pointage) ||
+        !isPaymentLinkId(linkId) || !pointage.metadata.linkRef ||
+        linkRefFromDescription(remote.description) !== pointage.metadata.linkRef) return mismatched
+    try {
+      const link = await mollie.paymentLinks.get(linkId)
+      if (link.id !== linkId || !(await link.getPayments().find((item) => item.id === mollieId))) return mismatched
+      return readRemoteCardLink(mollie, linkId, undefined, pointage)
+    } catch {
+      return mismatched
+    }
+  }
   if (remote.id !== mollieId || (pointage && (
     !cardPointageMatchesAmount(remote.amount, pointage) ||
     (remote.method != null && remote.method !== "creditcard") ||
     metadata.userId !== pointage.userId ||
     metadata.type !== "echeance_carte" ||
     readOpenCardTarget(JSON.stringify(metadata))?.echeanceId !== pointage.echeanceId ||
-    Boolean(pointage.metadata.paymentLinkId) ||
     ["sepaSubscriptionId", "avenantFeeId", "attestationId"].some(
       (key) => (metadata[key] || "") !== (pointage.metadata[key] || "")
     )

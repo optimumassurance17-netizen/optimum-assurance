@@ -1638,6 +1638,42 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
     await expect(disputed.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", checkoutUrl)
     await expect(panel.getByRole("status")).not.toContainText("à vérifier")
   })
+
+  test("Corrige un virement déjà validé uniquement après confirmation du motif", async ({ page }) => {
+    await mockGestionAuth(page)
+    const checkoutUrl = "https://checkout.example.com/virement-corrige"
+    const initial: import("../components/gestion/ClientEcheancePanel").GestionEcheance = {
+      id: "decennale:2", label: "Échéance 2", amount: 125, dueDate: null, paidAt: null, paid: true,
+      paidMethod: "Virement direct", manualPointageId: "virement-fixture",
+    }
+    let rows = [initial]
+    let attempts = 0
+    await page.route("**/api/gestion/clients/client_pointage_corrige", (route) => route.fulfill({
+      json: { ...buildGestionClientData({ user: { id: "client_pointage_corrige" } }), echeances: rows },
+    }))
+    await page.route("**/api/gestion/clients/client_pointage_corrige/echeances", async (route) => {
+      attempts++
+      expect(route.request().postDataJSON()).toEqual({
+        echeanceId: initial.id, action: "corriger", paymentId: "virement-fixture", motif: "Absent du relevé",
+      })
+      rows = [{ ...initial, paid: false, manualPointageId: undefined, pointageAnnule: true, cardLinkStatus: "open", checkoutUrl }]
+      await route.fulfill({ json: { ok: true, emailSent: true, checkoutUrl, echeances: rows } })
+    })
+    await page.goto("/gestion/clients/client_pointage_corrige")
+    const panel = page.getByRole("region", { name: "Pointage de l’échéancier de paiement" })
+    await expect(panel.getByText("Réglée", { exact: true })).toBeVisible()
+    await panel.getByRole("button", { name: "Corriger et relancer" }).click()
+    const dialog = page.getByRole("dialog", { name: "Corriger le paiement validé" })
+    await expect(dialog.getByRole("button", { name: "Confirmer et envoyer le lien" })).toBeDisabled()
+    await dialog.getByRole("button", { name: "Annuler" }).click()
+    expect(attempts).toBe(0)
+    await panel.getByRole("button", { name: "Corriger et relancer" }).click()
+    await dialog.getByLabel("Motif de la correction").fill("Absent du relevé")
+    await dialog.getByRole("button", { name: "Confirmer et envoyer le lien" }).click()
+    await expect(panel.getByText("Validation précédente annulée")).toBeVisible()
+    await expect(panel.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", checkoutUrl)
+    expect(attempts).toBe(1)
+  })
 })
 
 test.describe("Gestion CRM — nouvelles demandes", () => {
