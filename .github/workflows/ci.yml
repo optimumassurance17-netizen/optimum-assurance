@@ -5,7 +5,7 @@
 # 2. Root directory : racine du repo ; Build : npm run vercel-build (déjà dans vercel.json).
 # 3. Variables d’environnement : copier depuis .env.example / Vercel Settings.
 # Chaque push sur main déclenche un déploiement Vercel (si le dépôt est lié) + ce CI ; les PR ont des Preview URLs.
-# Job e2e : Postgres + migrations + build + Playwright (sans .env.e2e → test admin gestion ignoré).
+# Job e2e : Postgres éphémère, compte admin de test, build et Playwright.
 #
 name: CI
 
@@ -185,6 +185,9 @@ jobs:
       # --accept-data-loss : runner non interactif ; base vide / jetable uniquement.
       - name: Prisma — pousser le schéma vers Postgres (CI e2e)
         run: npx prisma db push --skip-generate --accept-data-loss
+
+      - name: Préparer le compte administrateur de test
+        run: E2E_ADMIN_PASSWORD="$(openssl rand -hex 24)" npm run e2e:seed-admin
 
       - name: Prisma generate + Next build
         run: npm run build
