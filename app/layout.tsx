@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
-import { Plus_Jakarta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { EQ_MENSUEL_MIN } from "@/lib/decennale-affichage-tarif";
@@ -19,13 +19,14 @@ export const viewport: Viewport = {
   maximumScale: 5,
 };
 
-const plusJakarta = Plus_Jakarta_Sans({
+// La police est livrée par npm : le build ne dépend pas de Google Fonts.
+const plusJakarta = localFont({
+  src: "../node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2",
   variable: "--font-jakarta",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: "400 700",
   display: "swap",
   /** Réduit le délai d’affichage LCP (texte) vs police web — métriques de secours plus proches. */
-  adjustFontFallback: true,
+  adjustFontFallback: "Arial",
   preload: true,
 });
 
