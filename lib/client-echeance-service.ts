@@ -1,5 +1,6 @@
 import { loadContratExcerpts, loadContratExcerptsForUsers } from "@/lib/client-dossier-excerpt"
 import { prisma } from "@/lib/prisma"
+import type { Prisma } from "@/lib/prisma-client"
 import { currentSepaCalendar, onSepaTrimestrePaid } from "@/lib/mollie-sepa"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
 import { primeEcheanceDecennale } from "@/lib/premium"
@@ -155,21 +156,21 @@ function echeancesFromLoadedRecords(input: {
   }), payments)
 }
 
-export async function loadClientEcheances(userId: string): Promise<ClientEcheance[]> {
+export async function loadClientEcheances(userId: string, db: Prisma.TransactionClient = prisma): Promise<ClientEcheance[]> {
   const [subscription, payments, fees, contrats, attestations] = await Promise.all([
-    prisma.sepaSubscription.findUnique({ where: { userId } }),
-    prisma.payment.findMany({
+    db.sepaSubscription.findUnique({ where: { userId } }),
+    db.payment.findMany({
       where: { userId },
       select: { status: true, paidAt: true, metadata: true, createdAt: true, molliePaymentId: true },
       orderBy: { createdAt: "asc" },
     }),
-    prisma.avenantFee.findMany({
+    db.avenantFee.findMany({
       where: { userId },
       select: { id: true, amount: true, status: true, paidAt: true, createdAt: true },
       orderBy: { createdAt: "desc" },
     }),
-    loadContratExcerpts(userId, 20),
-    prisma.document.findMany({
+    loadContratExcerpts(userId, 20, db),
+    db.document.findMany({
       where: { userId, type: { in: ["attestation", "attestation_nominative"] } },
       select: { id: true, type: true, numero: true, status: true, data: true, createdAt: true },
       orderBy: { createdAt: "desc" },
@@ -190,7 +191,7 @@ export async function loadClientEcheances(userId: string): Promise<ClientEcheanc
   let contractPremium: number | null = null
   let contractCreatedAt: Date | null = null
   try {
-    const contract = await prisma.insuranceContract.findFirst({
+    const contract = await db.insuranceContract.findFirst({
       where: { userId, productType: "decennale" },
       select: { premium: true, createdAt: true },
       orderBy: { createdAt: "desc" },
@@ -374,16 +375,16 @@ export async function loadEcheancesASuivre(now = new Date()): Promise<EcheanceAS
   }
 }
 
-export async function applyEcheancePaidEffects(metadata: Record<string, string>): Promise<void> {
+export async function applyEcheancePaidEffects(metadata: Record<string, string>, db: Prisma.TransactionClient = prisma): Promise<void> {
   if (metadata.avenantFeeId) {
-    await prisma.avenantFee.updateMany({
+    await db.avenantFee.updateMany({
       where: { id: metadata.avenantFeeId, status: { not: "paid" } },
       data: { status: "paid", paidAt: new Date() },
     })
   }
 
   if (metadata.attestationId) {
-    await prisma.document.updateMany({
+    await db.document.updateMany({
       where: { id: metadata.attestationId, status: "suspendu" },
       data: { status: "valide" },
     })
@@ -392,7 +393,7 @@ export async function applyEcheancePaidEffects(metadata: Record<string, string>)
   const installment = Number(metadata.installmentNumber)
   if (!metadata.sepaSubscriptionId || !Number.isInteger(installment) || installment < 1) return
 
-  const subscription = await prisma.sepaSubscription.findUnique({
+  const subscription = await db.sepaSubscription.findUnique({
     where: { id: metadata.sepaSubscriptionId },
   })
   if (!subscription || subscription.status === "cancelled") return
@@ -401,12 +402,12 @@ export async function applyEcheancePaidEffects(metadata: Record<string, string>)
   if (installment !== sequentialPaid + 1) return
 
   if (installment === 1) {
-    await prisma.sepaSubscription.updateMany({
+    await db.sepaSubscription.updateMany({
       where: currentSepaCalendar(subscription),
       data: { firstTrimesterPaidAt: new Date(), lastError: null },
     })
     return
   }
 
-  await onSepaTrimestrePaid(subscription)
+  await onSepaTrimestrePaid(subscription, db)
 }

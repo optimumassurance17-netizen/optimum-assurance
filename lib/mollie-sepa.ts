@@ -304,9 +304,9 @@ export function currentSepaCalendar(sub: SepaSubscription): Prisma.SepaSubscript
   }
 }
 
-export async function onSepaTrimestrePaid(sub: SepaSubscription): Promise<void> {
+export async function onSepaTrimestrePaid(sub: SepaSubscription, db: Pick<Prisma.TransactionClient, "sepaSubscription"> = prisma): Promise<void> {
   if (sub.status === "cancelled") return
-  await prisma.sepaSubscription.updateMany({
+  await db.sepaSubscription.updateMany({
     where: currentSepaCalendar(sub),
     data: nextSepaCalendar(sub),
   })

@@ -30,6 +30,7 @@ let remoteChildren: string[] = []
 let remoteLinkArchived = true
 let sepaLockKind = "debit-open"
 let pointageLocked = false
+let transactionInProgress = false
 
 const legacyMetadata = { type: "echeance_carte", userId, echeanceId: row.id, sepaSubscriptionId: row.sepaSubscriptionId! }
 function setLegacy(status: string, molliePaymentId = "tr_Legacy") {
@@ -81,7 +82,11 @@ stub("@mollie/api-client", {
 stub("../lib/email.ts", {
   EMAIL_TEMPLATES: { paiementEcheanceCarte: () => ({ subject: "Lien", text: "Lien" }) },
   emailNotSentBody: () => ({ ok: false, emailSent: false, warning: "Email non envoyé." }),
-  sendEmail: async () => { emails++; return emailSucceeds },
+  sendEmail: async () => {
+    assert.equal(transactionInProgress, false, "le lien doit être validé en base avant d'être envoyé")
+    emails++
+    return emailSucceeds
+  },
 })
 stub("../lib/admin-activity.ts", { logAdminActivity: async () => {} })
 stub("../lib/echeance-receipt.ts", {
@@ -116,9 +121,7 @@ const cardMocks = {
   readRemotePaymentLock: async () => ({ kind: sepaLockKind }),
   retireRemoteCardLink: async () => {},
 }
-stub("../lib/prisma.ts", {
-  prisma: {
-    $transaction: async (fn: (tx: object) => unknown) => fn({ $queryRaw: async () => [{ locked: !pointageLocked }] }),
+const transactionDb = {
     user: { findUnique: async () => ({ id: userId, email: "client@example.test", raisonSociale: "Client fictif" }) },
     sepaSubscription: {
       findUnique: async () => ({ firstTrimesterPaidAt: new Date(), trimestresSepaPayes: 0, sepaPendingPaymentId: pendingDebit }),
@@ -160,6 +163,18 @@ stub("../lib/prisma.ts", {
         assert.equal(JSON.parse(data.metadata).virementReference, "VIR 07/12")
         paid = true
       },
+    },
+}
+stub("../lib/prisma.ts", {
+  prisma: {
+    ...transactionDb,
+    $transaction: async (fn: (tx: object) => unknown) => {
+      transactionInProgress = true
+      try {
+        return await fn({ ...transactionDb, $queryRaw: async () => [{ locked: !pointageLocked }] })
+      } finally {
+        transactionInProgress = false
+      }
     },
   },
 })

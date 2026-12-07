@@ -68,7 +68,7 @@ export async function createStoredCardPayment(params: {
   description: string
   redirectTo: string
   metadata: Record<string, string>
-}): Promise<CreatedCardLink> {
+}, db: Pick<Prisma.TransactionClient, "payment"> = prisma): Promise<CreatedCardLink> {
   const linkRef = createCardLinkRef(randomBytes(4))
   const description = cardLinkDescription(params.description, linkRef)
   const expiresAt = cardLinkExpiresAt()
@@ -102,7 +102,7 @@ export async function createStoredCardPayment(params: {
     paymentLinkId: link.id,
   }
   try {
-    await prisma.payment.create({
+    await db.payment.create({
       data: {
         userId: params.userId,
         molliePaymentId: link.id,

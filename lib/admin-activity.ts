@@ -1,4 +1,5 @@
 import { prisma } from "./prisma"
+import type { Prisma } from "./prisma-client"
 
 export async function logAdminActivity(params: {
   adminEmail: string
@@ -6,9 +7,9 @@ export async function logAdminActivity(params: {
   targetType?: string
   targetId?: string
   details?: Record<string, unknown>
-}) {
+}, db: Pick<Prisma.TransactionClient, "adminActivityLog"> = prisma) {
   try {
-    await prisma.adminActivityLog.create({
+    await db.adminActivityLog.create({
       data: {
         adminEmail: params.adminEmail,
         action: params.action,

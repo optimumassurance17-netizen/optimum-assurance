@@ -29,9 +29,9 @@ export type PendingSignatureExcerpt = {
  * Contrats du client sans le PDF signé.
  * Le relire en entier fait échouer le mandat SEPA et le paiement.
  */
-export async function loadContratExcerpts(userId: string, limit = 20): Promise<ContratExcerpt[]> {
+export async function loadContratExcerpts(userId: string, limit = 20, db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma): Promise<ContratExcerpt[]> {
   const take = Math.min(200, Math.max(1, Math.floor(limit)))
-  const rows = await prisma.$queryRaw<
+  const rows = await db.$queryRaw<
     Array<{ id: string; userId: string; numero: string; status: string; createdAt: Date | string; excerpt: string | null }>
   >`
     SELECT id, "userId", numero, status, "createdAt",
