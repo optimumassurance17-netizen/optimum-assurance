@@ -3,16 +3,14 @@ import { SITE_URL } from "@/lib/site-url"
 import { contractBundleLegalParagraphs } from "@/lib/legal-branding"
 import { DEVOIR_CONSEIL_DECENNALE_PDF } from "@/lib/devoir-conseil"
 import type { InsuranceData } from "../types"
-import { validateDecennaleQuote } from "../shared/pdfUtils"
+import { formatEuro, formatGeneratedAt, validateDecennaleQuote } from "../shared/pdfUtils"
 import { embedStandardFonts } from "../shared/initPdf"
 import { loadAccelerantLogoImage } from "../shared/accelerantLogo"
 import { finalizeWithFooters } from "../shared/finalizePdf"
-import { drawOptimumHeader } from "../shared/drawHeader"
-import { ANTI_FRAUD_LINE, PDF_COLORS, PDF_PAGE } from "../shared/pdfLayout"
-import { drawTextPdf, drawWrappedText, formatEuro, formatGeneratedAt } from "../shared/pdfUtils"
+import { ANTI_FRAUD_LINE, PDF_COLORS } from "../shared/pdfLayout"
 import { appendDecennaleActivityDetailsAnnex } from "./activityDetailsAnnex"
 import { decennaleConditionsParticulieresLines } from "@/lib/conditions-particulieres"
-import { drawClausesPaginated } from "../shared/drawClauses"
+import { createPrintFlow } from "../shared/printFlow"
 import { QUOTE_VALIDITY_DAYS } from "@/lib/quote-validity"
 
 export type DecennaleQuotePolicyBundleMode = "proposition" | "contrat"
@@ -31,7 +29,7 @@ export async function generateDecennaleQuotePolicyBundle(
   const { font, fontBold } = await embedStandardFonts(pdfDoc)
   const accelerantLogo = await loadAccelerantLogoImage(pdfDoc)
 
-  const page1 = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
+  const layout = { pdf: pdfDoc, font, bold: fontBold, logo: accelerantLogo }
   const devisTitle =
     mode === "contrat"
       ? "CONTRAT D’ASSURANCE — Responsabilité civile décennale"
@@ -41,161 +39,47 @@ export async function generateDecennaleQuotePolicyBundle(
       ? "Document unique : devis et conditions particulières"
       : "Assurance décennale professionnelle"
 
-  let y = drawOptimumHeader(page1, font, fontBold, devisTitle, devisSub, accelerantLogo)
-
-  drawTextPdf(page1, `N° ${data.contractNumber}`, {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 10,
-    font: fontBold,
-    color: PDF_COLORS.text,
-  })
-  y -= 14
-  drawTextPdf(page1, `Émis le ${formatGeneratedAt(data.createdAt)}`, {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 9,
-    font,
-    color: PDF_COLORS.muted,
-  })
-  y -= 22
-
-  y = drawWrappedText(
-    page1,
+  const devis = createPrintFlow({ ...layout, title: devisTitle, reference: devisSub })
+  devis.text(`N° ${data.contractNumber}`, { bold: true })
+  devis.text(`Émis le ${formatGeneratedAt(data.createdAt)}`, { size: 9, gap: 10, color: PDF_COLORS.muted })
+  devis.text(
     "Assureur : Accelerant Insurance — Distribution : Optimum Courtage (ORIAS LPS 28931947).",
-    PDF_PAGE.marginX,
-    y,
-    PDF_PAGE.contentWidth,
-    font,
-    9,
-    12,
-    PDF_COLORS.muted
+    { size: 9, gap: 12, color: PDF_COLORS.muted }
   )
-  y -= 16
-
-  drawTextPdf(page1, "Client", { x: PDF_PAGE.marginX, y, size: 11, font: fontBold, color: PDF_COLORS.text })
-  y -= 14
-  y = drawWrappedText(page1, data.clientName, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, fontBold, 10, 13)
-  if (data.siret) {
-    y -= 4
-    y = drawWrappedText(page1, `SIRET : ${data.siret}`, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 10, 13)
-  }
-  y -= 8
-  y = drawWrappedText(page1, data.address, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 10, 13)
-  y -= 18
-
-  drawTextPdf(page1, "Activités déclarées", {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 11,
-    font: fontBold,
-    color: PDF_COLORS.text,
-  })
-  y -= 14
-  y = drawWrappedText(
-    page1,
-    data.activities!.join(", "),
-    PDF_PAGE.marginX,
-    y,
-    PDF_PAGE.contentWidth,
-    font,
-    10,
-    13
-  )
-  y -= 18
-
-  drawTextPdf(page1, "Prime TTC (indicative)", {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 11,
-    font: fontBold,
-    color: PDF_COLORS.text,
-  })
-  y -= 14
-  drawTextPdf(page1, formatEuro(data.premium), {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 12,
-    font: fontBold,
-    color: PDF_COLORS.primary,
-  })
-  y -= 16
+  devis.heading("Client")
+  devis.text(data.clientName, { bold: true })
+  if (data.siret) devis.text(`SIRET : ${data.siret}`)
+  devis.text(data.address, { gap: 12 })
+  devis.heading("Activités déclarées")
+  devis.text(data.activities!.join(", "), { gap: 12 })
+  devis.heading("Prime TTC (indicative)")
+  devis.text(formatEuro(data.premium), { size: 12, bold: true, gap: 8, color: PDF_COLORS.primary })
 
   if (mode === "proposition") {
-    drawTextPdf(page1, `Validité du devis : ${QUOTE_VALIDITY_DAYS} jours à compter de la date d'émission.`, {
-      x: PDF_PAGE.marginX,
-      y,
-      size: 9,
-      font: fontBold,
-      color: PDF_COLORS.text,
-    })
-    y -= 14
-    y = drawWrappedText(
-      page1,
-      "Devis non contractuel soumis à validation assureur.",
-      PDF_PAGE.marginX,
-      y,
-      PDF_PAGE.contentWidth,
-      fontBold,
-      10,
-      13,
-      PDF_COLORS.primary
-    )
-    y -= 12
+    devis.text(`Validité du devis : ${QUOTE_VALIDITY_DAYS} jours à compter de la date d'émission.`, { size: 9, bold: true })
+    devis.text("Devis non contractuel soumis à validation assureur.", { bold: true, gap: 12, color: PDF_COLORS.primary })
   } else {
-    y = drawWrappedText(
-      page1,
+    devis.text(
       "Le présent document matérialise le contrat d’assurance souscrit ; il s’applique conjointement aux conditions générales, sous réserve de la prise d’effet et du paiement conforme aux modalités convenues.",
-      PDF_PAGE.marginX,
-      y,
-      PDF_PAGE.contentWidth,
-      fontBold,
-      10,
-      13,
-      PDF_COLORS.primary
+      { bold: true, gap: 12, color: PDF_COLORS.primary }
     )
-    y -= 12
   }
 
-  y = drawWrappedText(page1, ANTI_FRAUD_LINE, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 9, 12, PDF_COLORS.muted)
-  y -= 14
-  y = drawWrappedText(
-    page1,
+  devis.text(ANTI_FRAUD_LINE, { size: 9, color: PDF_COLORS.muted })
+  devis.text(
     `CGV et conditions d’émission des attestations : ${SITE_URL}/cgv — ${SITE_URL}/conditions-attestations`,
-    PDF_PAGE.marginX,
-    y,
-    PDF_PAGE.contentWidth,
-    font,
-    8,
-    11,
-    PDF_COLORS.muted
+    { size: 8, color: PDF_COLORS.muted }
   )
 
-  const page2 = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
   const cpTitle =
     mode === "contrat"
       ? "CONDITIONS PARTICULIÈRES — Assurance décennale (contrat)"
       : "CONDITIONS PARTICULIÈRES — Assurance décennale"
   const cpSub = mode === "contrat" ? "Intégrées au document unique avec le devis" : "Contrat RC décennale"
 
-  y = drawOptimumHeader(page2, font, fontBold, cpTitle, cpSub, accelerantLogo)
-
-  drawTextPdf(page2, `Contrat N° ${data.contractNumber}`, {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 11,
-    font: fontBold,
-    color: PDF_COLORS.text,
-  })
-  y -= 14
-  drawTextPdf(page2, `Document généré le ${formatGeneratedAt(data.createdAt)}`, {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 9,
-    font,
-    color: PDF_COLORS.muted,
-  })
-  y -= 20
+  const conditions = createPrintFlow({ ...layout, title: cpTitle, reference: cpSub })
+  conditions.text(`Contrat N° ${data.contractNumber}`, { size: 11, bold: true })
+  conditions.text(`Document généré le ${formatGeneratedAt(data.createdAt)}`, { size: 9, gap: 10, color: PDF_COLORS.muted })
 
   const clauses: string[] = [
     "Assureur : Accelerant Insurance.",
@@ -213,36 +97,15 @@ export async function generateDecennaleQuotePolicyBundle(
     `Conditions générales et attestations : ${SITE_URL}/cgv — ${SITE_URL}/conditions-attestations`,
   ]
 
-  drawClausesPaginated({
-    pdfDoc,
-    page: page2,
-    y,
-    font,
-    fontBold,
-    logo: accelerantLogo,
-    clauses,
-    continuationTitle: "CONDITIONS PARTICULIÈRES (suite)",
-  })
+  for (const clause of clauses) conditions.text(clause, { size: 9, gap: 8 })
 
   if (mode === "contrat") {
-    let ap = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
-    y = drawOptimumHeader(
-      ap,
-      font,
-      fontBold,
-      "MENTIONS LÉGALES ET CONTRACTUELLES",
-      "Document devis et conditions particulières — contrat en vigueur",
-      accelerantLogo
-    )
-    y -= 8
+    const mentions = createPrintFlow({
+      ...layout, title: "MENTIONS LÉGALES ET CONTRACTUELLES",
+      reference: "Document devis et conditions particulières — contrat en vigueur",
+    })
     for (const para of contractBundleLegalParagraphs("decennale")) {
-      if (y < 120) {
-        ap = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
-        y = drawOptimumHeader(ap, font, fontBold, "MENTIONS (suite)", "", accelerantLogo)
-        y -= 8
-      }
-      y = drawWrappedText(ap, para, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 9, 12, PDF_COLORS.text)
-      y -= 12
+      mentions.text(para, { size: 9, gap: 12 })
     }
   }
 

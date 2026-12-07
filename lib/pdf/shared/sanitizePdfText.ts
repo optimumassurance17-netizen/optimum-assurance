@@ -20,7 +20,8 @@ export function sanitizeForPdfLib(text: string): string {
       out += " "
     } else if (c >= 32 && c <= 126) {
       out += s[i]
-    } else if (c >= 160 && c <= 255) {
+    } else if ((c >= 160 && c <= 255) || c === 0x0152 || c === 0x0153) {
+      // Œ et œ, comme dans « maître d'œuvre », sont encodables en WinAnsi.
       out += s[i]
     } else {
       out += " "

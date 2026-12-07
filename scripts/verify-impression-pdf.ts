@@ -8,9 +8,12 @@ import { DocumentsCombinedPDF } from "@/components/pdf/DocumentsCombinedPDF"
 import { renderFactureEcheancePdf } from "@/lib/facture-echeance-pdf"
 import { renderContractPdf } from "@/lib/insurance-contract-pdf"
 import { generateQuarterlyScheduleInsurancePdf } from "@/lib/insurance-contract-schedule-pdf"
+import { generateDecennaleQuotePolicyBundle } from "@/lib/pdf/decennale/generateQuotePolicyBundle"
 import { generateDOCertificate } from "@/lib/pdf/do/generateCertificate"
 import { generatePvReceptionVierge } from "@/lib/pdf/do/generatePvReceptionVierge"
+import { generateDOQuotePolicyBundle } from "@/lib/pdf/do/generateQuotePolicyBundle"
 import { PDF_PAGE } from "@/lib/pdf/shared/pdfLayout"
+import type { InsuranceCertificateData } from "@/lib/pdf/types"
 import type { InsuranceContract } from "@/lib/prisma-client"
 
 const require = createRequire(import.meta.url)
@@ -147,7 +150,7 @@ async function main() {
   find(signedContractSource, /3 000 000,00 €/)
   assertFollows(find(signedContractSource, /FinAdresse/), find(signedContractSource, /Article 2/), "contrat décennale")
 
-  const certificate = await printable("attestation dommages-ouvrage", await generateDOCertificate({
+  const doData: InsuranceCertificateData = {
     productType: "do",
     clientName: company, address, projectName: "Rénovation d'un immeuble mixte",
     projectAddress: address, constructionCost: 2400000,
@@ -155,13 +158,28 @@ async function main() {
     premium: 2400.5, contractNumber: "QA-DO-ATT", insurerValidated: true, paymentConfirmed: true,
     activityExclusions: Array.from({ length: 28 }, (_, index) =>
       `Exclusion ${index + 1} : opération distincte et travaux sur les bâtiments voisins, non déclarés au contrat.`),
-  }))
+  }
+  const certificate = await printable("attestation dommages-ouvrage", await generateDOCertificate(doData))
   const lastExclusion = find(certificate, /Exclusion 28/)
   const effect = find(certificate, /Conditions d'effet/)
   assertFollows(find(certificate, /Vérification en ligne/), find(certificate, /Projet de construction/), "attestation dommages-ouvrage")
   assertFollows(lastExclusion, effect, "attestation dommages-ouvrage")
   assert.ok(effect.y >= PDF_PAGE.marginBottom, "les conditions d'effet ne recouvrent pas le pied de page")
   assert.ok(find(certificate, /Document informatif ne remplaçant pas le contrat/).y >= PDF_PAGE.marginBottom)
+
+  const doQuote = await printable("devis dommages-ouvrage", await generateDOQuotePolicyBundle(doData, "proposition"))
+  assertFollows(find(doQuote, /Opération de construction/), find(doQuote, /Validité du devis/), "devis dommages-ouvrage")
+  assert.ok(find(doQuote, /Devoir de conseil/).y >= PDF_PAGE.marginBottom)
+  const decennalePolicy = await printable("contrat décennale plateforme", await generateDecennaleQuotePolicyBundle({
+    ...doData, productType: "decennale",
+    activities: Array.from({ length: 28 }, (_, index) =>
+      `Activité ${index + 1} : opération sur les ouvrages de gros œuvre, travaux et aménagement des locaux collectifs`),
+  }, "contrat"))
+  assertFollows(find(decennalePolicy, /Activité 28/), find(decennalePolicy, /Prime TTC \(indicative\)/), "contrat décennale plateforme")
+  find(decennalePolicy, /gros œuvre/)
+  find(decennalePolicy, /ANNEXE CONTRAT/)
+  find(decennalePolicy, /MENTIONS LÉGALES ET CONTRACTUELLES/)
+
   await printable("procès-verbal de réception vierge", await generatePvReceptionVierge())
   console.log("PDF d'impression : formats, marges, colonnes et pagination OK")
 }
