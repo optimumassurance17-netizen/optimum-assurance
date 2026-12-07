@@ -1470,7 +1470,7 @@ test.describe("Gestion CRM — factures en retard", () => {
     await page.locator("#factures-en-retard").getByRole("link", { name: "Échéance" }).click()
     await expect(page).toHaveURL(/\/gestion\/clients\/user_late#echeance-decennale-2/)
     await expect(page.locator("#echeance-decennale-2")).toBeInViewport()
-    await expect(page.getByRole("button", { name: "Règlement par carte bancaire" })).toBeVisible()
+    await expect(page.locator("#echeance-decennale-2").getByRole("button", { name: "Renouveler le lien" })).toBeVisible()
     await expect(page.getByRole("button", { name: "Virement reçu" })).toBeVisible()
   })
 })
@@ -1533,6 +1533,73 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
     await expect(panel.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", checkoutUrl)
     await page.reload()
     await expect(panel.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", checkoutUrl)
+  })
+
+  test("Pointe les échéances et crée, partage ou comptabilise le lien de la bonne ligne", async ({ page, context }) => {
+    await mockGestionAuth(page)
+    await context.grantPermissions(["clipboard-read", "clipboard-write"])
+    await page.clock.setFixedTime(new Date("2026-12-07T10:00:00Z"))
+    const url = "https://checkout.example.com/echeance-3"
+    const base = { amount: 125, paid: false, paidAt: null, cardLinkStatus: "none" as const, checkoutUrl: null }
+    let rows: import("../components/gestion/ClientEcheancePanel").GestionEcheance[] = [
+      { ...base, id: "decennale:1", label: "Échéance 1", dueDate: "2026-10-01", paid: true, paidAt: "2026-10-02", paidMethod: "Carte" },
+      { ...base, id: "decennale:2", label: "Échéance 2", dueDate: "2026-11-01", sepaInProgress: true },
+      { ...base, id: "decennale:3", label: "Échéance 3", dueDate: "2026-12-01", cardLinkStatus: "expired" },
+      { ...base, id: "avenant:abc", label: "Frais d’avenant", dueDate: "2026-12-07" },
+      { ...base, id: "decennale:4", label: "Échéance 4", dueDate: "2027-01-01" },
+    ]
+    const actions: unknown[] = []
+    await page.route("**/api/gestion/clients/client_pointage", (route) => route.fulfill({
+      json: { ...buildGestionClientData({ user: { id: "client_pointage" } }), echeances: rows },
+    }))
+    await page.route("**/api/gestion/clients/client_pointage/echeances", async (route) => {
+      const request = route.request().postDataJSON()
+      actions.push(request)
+      const sent = request.action === "carte"
+      const wire = request.action === "virement"
+      rows = rows.map((row) => row.id !== request.echeanceId ? row : wire
+        ? { ...row, paid: true, paidAt: "2026-12-07", paidMethod: "Virement direct" }
+        : { ...row, cardLinkStatus: "open", checkoutUrl: url, ...(sent && { cardLinkSentAt: "2026-12-07T10:00:00Z" }) })
+      await route.fulfill({
+        json: { ok: true, ...(wire ? {} : { checkoutUrl: url, reused: sent }), emailSent: sent || wire, echeances: rows },
+      })
+    })
+
+    await page.goto("/gestion/clients/client_pointage")
+    const pointage = page.getByRole("region", { name: "Pointage de l’échéancier de paiement" })
+    const paid = pointage.getByRole("row", { name: /^Échéance 1/ })
+    await expect(paid.getByText("Réglée", { exact: true })).toBeVisible()
+    await expect(paid.getByText(/Le .* · Carte/)).toBeVisible()
+    await expect(paid.getByRole("button")).toHaveCount(0)
+    const inProgress = pointage.getByRole("row", { name: /^Échéance 2/ })
+    await expect(inProgress.getByText("Prélèvement SEPA en cours")).toBeVisible()
+    await expect(inProgress.getByRole("button")).toHaveCount(0)
+    await expect(pointage.getByRole("row", { name: /^Échéance 4/ }).getByText("À venir")).toBeVisible()
+
+    const late = pointage.getByRole("row", { name: /^Échéance 3/ })
+    await expect(late.getByText("En retard")).toBeVisible()
+    await late.getByRole("button", { name: "Renouveler le lien" }).click()
+    await expect(late.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", url)
+    await expect(late.getByText(/Envoyé le/)).toHaveCount(0)
+    await late.getByRole("button", { name: "Copier le lien" }).click()
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(url)
+    await late.getByRole("button", { name: "Envoyer le lien par e-mail", exact: true }).click()
+    await expect(late.getByText(/Envoyé le/)).toBeVisible()
+
+    const fee = pointage.getByRole("row", { name: /^Frais d’avenant/ })
+    await fee.getByRole("button", { name: "Virement reçu" }).click()
+    await page.getByLabel("Libellé ou date de la banque").fill("VIR 07/12")
+    await page.getByRole("button", { name: "Valider le virement" }).click()
+    await expect(pointage.getByRole("status")).toHaveText("2 échéances réglées · 3 échéances non réglées")
+    await expect(fee.getByText(/· Virement direct/)).toBeVisible()
+    expect(actions).toEqual([
+      { echeanceId: "decennale:3", action: "lien" },
+      { echeanceId: "decennale:3", action: "carte" },
+      { echeanceId: "avenant:abc", action: "virement", virementReference: "VIR 07/12" },
+    ])
+    await page.reload()
+    await expect(late.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", url)
+    await expect(fee.getByText("Réglée", { exact: true })).toBeVisible()
   })
 })
 

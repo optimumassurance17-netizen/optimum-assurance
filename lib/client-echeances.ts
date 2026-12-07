@@ -17,6 +17,7 @@ export type ClientEcheance = {
   dueDate: string | null
   paid: boolean
   paidAt: string | null
+  paidMethod?: string | null
   installmentNumber: number | null
   sepaSubscriptionId: string | null
   avenantFeeId: string | null
@@ -24,6 +25,7 @@ export type ClientEcheance = {
   cardLinkStatus: "none" | "open" | "expired"
   checkoutUrl: string | null
   cardLinkSentAt: string | null
+  sepaInProgress?: boolean
   sepaFailure: string | null
   clientNotifiedAt: string | null
 }
@@ -32,11 +34,13 @@ export type ClientEcheanceSource = {
   primeAnnuelle: number | null
   anchorDate: Date | null
   firstTrimesterPaidAt: Date | null
+  nextSepaDue?: Date | null
   trimestresSepaPayes: number
   sepaSubscriptionId: string | null
   sepaLastError?: string | null
   periodicite?: PeriodiciteCotisationDecennale | string | null
-  explicitPaidInstallments: { installment: number; paidAt: Date | null }[]
+  sepaInProgress?: boolean
+  explicitPaidInstallments: { installment: number; paidAt: Date | null; method?: string | null }[]
   avenantFees: { id: string; amount: number; status: string; paidAt: Date | null; createdAt: Date }[]
   suspendedAttestations: {
     id: string
@@ -95,9 +99,9 @@ export function buildClientEcheances(source: ClientEcheanceSource): ClientEchean
     const installmentsPerYear = nombreEcheancesAnnuellesDecennale(periodicite)
     const paidNumbers = new Set<number>()
     const paidAtByNumber = new Map<number, Date>()
+    const paidMethodByNumber = new Map<number, string>()
     if (source.firstTrimesterPaidAt) {
       paidNumbers.add(1)
-      paidAtByNumber.set(1, source.firstTrimesterPaidAt)
     }
     const sepaPaid = Math.max(0, Math.floor(source.trimestresSepaPayes))
     for (let index = 1; index <= sepaPaid; index += 1) {
@@ -106,26 +110,33 @@ export function buildClientEcheances(source: ClientEcheanceSource): ClientEchean
     for (const entry of source.explicitPaidInstallments) {
       if (entry.installment < 1 || entry.installment > 40) continue
       paidNumbers.add(entry.installment)
-      if (entry.paidAt) paidAtByNumber.set(entry.installment, entry.paidAt)
+      const currentAt = paidAtByNumber.get(entry.installment)
+      if (entry.paidAt && (!currentAt || entry.paidAt >= currentAt)) {
+        paidAtByNumber.set(entry.installment, entry.paidAt)
+        if (entry.method) paidMethodByNumber.set(entry.installment, entry.method)
+        else paidMethodByNumber.delete(entry.installment)
+      }
     }
     const maxPaid = paidNumbers.size > 0 ? Math.max(...paidNumbers) : 0
     const count = Math.max(installmentsPerYear, maxPaid >= installmentsPerYear ? maxPaid + 1 : installmentsPerYear)
     const anchor = source.anchorDate ?? source.firstTrimesterPaidAt
     const failureText = source.sepaLastError?.trim() || null
-    const failureInstallment = source.sepaSubscriptionId && failureText
-      ? (source.firstTrimesterPaidAt ? 1 : 0) + Math.max(0, Math.floor(source.trimestresSepaPayes)) + 1
-      : null
+    const nextSepaInstallment = nextSepaInstallmentNumber(source)
     for (let installment = 1; installment <= count; installment += 1) {
       const paid = paidNumbers.has(installment)
-      const paidAt = paidAtByNumber.get(installment) ?? null
+      const paidAt = paidAtByNumber.get(installment) ?? (installment === 1 ? source.firstTrimesterPaidAt : null)
+      const dueDate = source.nextSepaDue && installment >= nextSepaInstallment
+        ? addMonths(source.nextSepaDue, (installment - nextSepaInstallment) * stepMonths)
+        : anchor && addMonths(anchor, (installment - 1) * stepMonths)
       rows.push({
         id: `decennale:${installment}`,
         kind: "decennale",
         label: `Échéance ${installment}`,
         amount,
-        dueDate: anchor ? addMonths(anchor, (installment - 1) * stepMonths).toISOString() : null,
+        dueDate: dueDate?.toISOString() ?? null,
         paid,
         paidAt: paidAt ? paidAt.toISOString() : null,
+        paidMethod: paidMethodByNumber.get(installment) ?? null,
         installmentNumber: installment,
         sepaSubscriptionId: source.sepaSubscriptionId,
         avenantFeeId: null,
@@ -133,7 +144,8 @@ export function buildClientEcheances(source: ClientEcheanceSource): ClientEchean
         cardLinkStatus: "none",
         checkoutUrl: null,
         cardLinkSentAt: null,
-        sepaFailure: !paid && failureInstallment === installment && failureText ? shortenSepaFailure(failureText) : null,
+        sepaInProgress: !paid && source.sepaInProgress === true && installment === nextSepaInstallment,
+        sepaFailure: !paid && source.sepaSubscriptionId && installment === nextSepaInstallment && failureText ? shortenSepaFailure(failureText) : null,
         clientNotifiedAt: null,
       })
     }
@@ -258,8 +270,9 @@ export function attachOpenCardLinks(
   payments: PendingCardPayment[],
   now = new Date()
 ): ClientEcheance[] {
-  const openLinks = new Map<string, { checkoutUrl: string | null; createdAt: number }>()
-  const expiredLinks = new Map<string, { checkoutUrl: string | null; createdAt: number }>()
+  type StoredLink = { checkoutUrl: string | null; createdAt: number; sentAt: string | null }
+  const openLinks = new Map<string, StoredLink>()
+  const expiredLinks = new Map<string, StoredLink>()
   for (const payment of payments) {
     if (payment.status !== "pending") continue
     const paymentId = payment.molliePaymentId
@@ -270,7 +283,11 @@ export function attachOpenCardLinks(
     const bucket = cardLinkIsExpired(payment.metadata, now) ? expiredLinks : openLinks
     const previous = bucket.get(link.echeanceId)
     if (!previous || createdAt >= previous.createdAt) {
-      bucket.set(link.echeanceId, { checkoutUrl: link.checkoutUrl, createdAt })
+      const metadata = parseMetadataRecord(payment.metadata)
+      const delivery = typeof metadata?.cardLinkSentAt === "string" ? Date.parse(metadata.cardLinkSentAt) : NaN
+      const sentAt = Number.isFinite(delivery) ? new Date(delivery).toISOString()
+        : metadata?.cardLinkEmailSent === "false" ? null : payment.createdAt.toISOString()
+      bucket.set(link.echeanceId, { checkoutUrl: link.checkoutUrl, createdAt, sentAt })
     }
   }
 
@@ -282,7 +299,7 @@ export function attachOpenCardLinks(
         ...row,
         cardLinkStatus: "open",
         checkoutUrl: openLink.checkoutUrl,
-        cardLinkSentAt: new Date(openLink.createdAt).toISOString(),
+        cardLinkSentAt: openLink.sentAt,
       }
     }
     const expiredLink = expiredLinks.get(row.id)
@@ -291,7 +308,7 @@ export function attachOpenCardLinks(
         ...row,
         cardLinkStatus: "expired",
         checkoutUrl: null,
-        cardLinkSentAt: new Date(expiredLink.createdAt).toISOString(),
+        cardLinkSentAt: expiredLink.sentAt,
       }
     }
     return { ...row, cardLinkStatus: "none", checkoutUrl: null, cardLinkSentAt: null }
@@ -322,7 +339,7 @@ export function paidAttestationMoments(
 export function paymentStatusLabel(status: string, metadata?: string | null, now = new Date()): string {
   if (status === "paid") return "Payé"
   if (status === "pending" && cardLinkIsExpired(metadata, now)) return "Lien expiré"
-  if (status === "pending") return "Lien envoyé"
+  if (status === "pending") return parseMetadataRecord(metadata)?.cardLinkEmailSent === "false" ? "Lien disponible" : "Lien envoyé"
   if (status === "failed" || status === "expired" || status === "canceled" || status === "cancelled") return "Échoué"
   return status
 }
@@ -561,7 +578,7 @@ export function clientPaymentStatusLabel(
   if (status === "failed" || status === "expired" || status === "canceled" || status === "cancelled") return "Échoué"
   const waiting = status === "pending" || status === "open" || status === "authorized"
   if (waiting && methodLabel === "Carte" && cardLinkIsExpired(metadata, now)) return "Lien expiré"
-  if (waiting) return methodLabel === "Carte" ? "Lien envoyé" : "En attente"
+  if (waiting) return methodLabel === "Carte" ? paymentStatusLabel("pending", metadata, now) : "En attente"
   return paymentStatusLabel(status, metadata, now)
 }
 
@@ -728,11 +745,11 @@ export function echeanceFicheHref(userId: string, echeanceId: string): string {
 }
 
 export function clientEcheanceStatusLabel(
-  row: { paid: boolean; dueDate: string | null; cardLinkStatus: "none" | "open" | "expired" },
+  row: { paid: boolean; dueDate: string | null; cardLinkStatus: "none" | "open" | "expired"; cardLinkSentAt?: string | null },
   now = new Date()
-): "Réglé" | "Lien envoyé" | "Lien expiré" | "À venir" | "À régler" {
+): "Réglé" | "Lien disponible" | "Lien envoyé" | "Lien expiré" | "À venir" | "À régler" {
   if (row.paid) return "Réglé"
-  if (row.cardLinkStatus === "open") return "Lien envoyé"
+  if (row.cardLinkStatus === "open") return row.cardLinkSentAt === null ? "Lien disponible" : "Lien envoyé"
   if (row.cardLinkStatus === "expired") return "Lien expiré"
   if (!row.dueDate) return "À venir"
   const due = Date.parse(row.dueDate)

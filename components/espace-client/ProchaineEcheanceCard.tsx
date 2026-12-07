@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import type { clientEcheanceStatusLabel } from "@/lib/client-echeances"
 import { readResponseJson } from "@/lib/read-response-json"
 
 type ClientEcheanceRow = {
@@ -11,12 +12,12 @@ type ClientEcheanceRow = {
   paid: boolean
   cardLinkStatus: "none" | "open" | "expired"
   cardLinkSentAt: string | null
-  statusLabel: "Réglé" | "Lien envoyé" | "Lien expiré" | "À venir" | "À régler"
+  statusLabel: ReturnType<typeof clientEcheanceStatusLabel>
 }
 
 function statusClass(label: ClientEcheanceRow["statusLabel"]): string {
   if (label === "Réglé") return "bg-emerald-100 text-emerald-800"
-  if (label === "Lien envoyé") return "bg-blue-100 text-blue-900"
+  if (label === "Lien envoyé" || label === "Lien disponible") return "bg-blue-100 text-blue-900"
   if (label === "Lien expiré") return "bg-amber-100 text-amber-900"
   if (label === "À régler") return "bg-orange-100 text-orange-900"
   return "bg-gray-100 text-gray-700"
@@ -115,7 +116,7 @@ export function ProchaineEcheanceCard() {
                         onClick={() => void pay(echeance.id)}
                         className="rounded-xl bg-[#2563eb] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1d4ed8] disabled:opacity-50"
                       >
-                        {busyId === echeance.id ? "Ouverture…" : "Payer avec le lien déjà envoyé"}
+                        {busyId === echeance.id ? "Ouverture…" : echeance.statusLabel === "Lien disponible" ? "Payer en ligne" : "Payer avec le lien déjà envoyé"}
                       </button>
                     ) : null}
                   </div>

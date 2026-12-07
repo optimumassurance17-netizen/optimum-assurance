@@ -76,6 +76,24 @@ assert(open.length === 4, "une prime annuelle ouvre 4 échéances")
 assert(open.every((row) => row.amount === 300 && !row.paid), "chaque échéance ouverte vaut le trimestre")
 assert(open[1]?.dueDate?.startsWith("2026-04-15"), "la deuxième échéance est trois mois plus tard")
 
+const liveSchedule = buildClientEcheances({
+  primeAnnuelle: 1200,
+  anchorDate: new Date("2026-01-31T12:00:00Z"),
+  firstTrimesterPaidAt: new Date("2026-01-31T12:01:00Z"),
+  nextSepaDue: new Date("2026-03-03T12:00:00Z"),
+  trimestresSepaPayes: 0,
+  sepaSubscriptionId: "sepa-1",
+  periodicite: "mensuel",
+  sepaInProgress: true,
+  explicitPaidInstallments: [{ installment: 1, paidAt: new Date("2026-01-31T12:00:00Z"), method: "Virement direct" }],
+  avenantFees: [],
+  suspendedAttestations: [],
+})
+assert(liveSchedule[0]?.paidMethod === "Virement direct", "le pointage affiche le mode du paiement enregistré")
+assert(liveSchedule[1]?.dueDate?.startsWith("2026-03-03"), "la prochaine échéance reprend la date SEPA enregistrée")
+assert(liveSchedule[2]?.dueDate?.startsWith("2026-04-03"), "les dates indicatives suivantes suivent la prochaine échéance")
+assert(liveSchedule.filter((row) => row.sepaInProgress).map((row) => row.id).join() === "decennale:2", "seule l'échéance en prélèvement est bloquée")
+
 const partial = buildClientEcheances({
   primeAnnuelle: 800,
   anchorDate: new Date("2026-01-01T00:00:00.000Z"),
@@ -481,9 +499,10 @@ const dashboard = readFileSync(new URL("../app/api/gestion/dashboard/route.ts", 
 assert(dashboard.includes("loadEcheancesASuivre"), "le tableau de bord charge les échéances à suivre")
 assert(!dashboard.includes("payments.create") && !dashboard.includes("paymentLinks.create"), "la liste à suivre n'appelle pas Mollie")
 const fiche = readFileSync(new URL("../app/gestion/clients/[id]/page.tsx", import.meta.url), "utf8")
-assert(fiche.includes("virementReference") && fiche.includes("Lien expiré"), "la fiche saisit la référence et montre le lien expiré")
-assert(fiche.includes("echeance.checkoutUrl") && fiche.includes("Copier le lien"), "la fiche affiche le lien de paiement à copier")
-assert(fiche.includes("Prévenu le"), "la fiche affiche la date du dernier avertissement")
+const pointage = readFileSync(new URL("../components/gestion/ClientEcheancePanel.tsx", import.meta.url), "utf8")
+assert(fiche.includes("virementReference") && pointage.includes("Lien de paiement expiré"), "la fiche saisit la référence et montre le lien expiré")
+assert(pointage.includes("row.checkoutUrl") && pointage.includes("Copier le lien"), "la fiche affiche le lien de paiement à copier")
+assert(pointage.includes("Prévenu le"), "la fiche affiche la date du dernier avertissement")
 assert(fiche.includes("Suspendre le QR code"), "la fiche peut suspendre le QR code de l'attestation décennale")
 assert(fiche.includes("Remettre en service"), "la fiche peut remettre le QR code en service")
 assert(fiche.includes('status: "suspendu"') && fiche.includes('status: "valide"'), "la suspension et la remise passent par le statut lu par le QR code")
@@ -532,6 +551,13 @@ assert(
   clientEcheanceStatusLabel({ paid: false, dueDate: "2026-01-01T00:00:00.000Z", cardLinkStatus: "expired" }) === "Lien expiré",
   "un lien expiré garde ce statut dans le calendrier"
 )
+const createdOnly = attachOpenCardLinks(open, [{
+  status: "pending",
+  molliePaymentId: "pl_SansEmail",
+  createdAt: new Date("2026-10-01T10:00:00Z"),
+  metadata: '{"type":"echeance_carte","echeanceId":"decennale:1","checkoutUrl":"https://pay.example/link","cardLinkEmailSent":"false"}',
+}])[0]
+assert(createdOnly?.cardLinkSentAt === null && clientEcheanceStatusLabel(createdOnly) === "Lien disponible", "un lien créé sans email est ouvert mais pas présenté comme envoyé")
 assert(adminActivityLabel("echeance_virement_externe") === "Virement externe validé", "le journal nomme le virement")
 assert(
   adminActivityClientHref({ targetType: "user", targetId: "cm1234567890abcd" }) === "/gestion/clients/cm1234567890abcd",
@@ -634,7 +660,7 @@ assert(
   "une facture en retard ouvre l'échéance sur la fiche"
 )
 assert(echeanceFicheHref("  ", "decennale:2") === "/gestion#factures-en-retard", "sans fiche, on reste sur la liste")
-assert(fiche.includes("id={echeanceDomId(echeance.id)}"), "la ligne d'échéance a l'ancre ouverte depuis la gestion")
+assert(pointage.includes("id={echeanceDomId(row.id)}"), "la ligne d'échéance a l'ancre ouverte depuis la gestion")
 assert(gestionPage.includes("echeanceFicheHref"), "la liste des factures en retard ouvre l'échéance")
 
 console.log("Échéances fiche client : OK")

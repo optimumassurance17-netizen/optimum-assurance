@@ -114,6 +114,7 @@ jobs:
           npx tsx scripts/verify-gestion-dashboard-sepa.ts
           npx tsx scripts/verify-card-link-lifetime.ts
           npx tsx scripts/verify-client-echeances.ts
+          npx tsx scripts/verify-gestion-echeance-payment.ts
 
       - name: Vérification de l'échéancier décennale
         run: npm run test:echeancier-decennale

@@ -81,6 +81,28 @@ async function mockClientApis(page: Page, draftDeletes: string[]) {
   })
 }
 
+test("Espace client : un lien disponible peut être payé sans courrier préalable", async ({ page }) => {
+  await mockSession(page)
+  await mockClientApis(page, [])
+  await page.route("**/api/documents/list", (route) => route.fulfill({ json: [] }))
+  await page.route("**/api/client/prochaine-echeance", (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({ echeanceId: "decennale:2" })
+      return route.fulfill({ json: { checkoutUrl: "/?paiement=simule" } })
+    }
+    return route.fulfill({ json: { echeances: [{
+      id: "decennale:2", label: "Échéance 2", amount: 125, dueDate: "2026-12-01",
+      paid: false, cardLinkStatus: "open", cardLinkSentAt: null, statusLabel: "Lien disponible",
+    }] } })
+  })
+
+  await page.goto("/espace-client")
+  const row = page.getByRole("row", { name: /^Échéance 2/ })
+  await expect(row.getByText("Lien disponible")).toBeVisible()
+  await row.getByRole("button", { name: "Payer en ligne" }).click()
+  await expect(page).toHaveURL(/\/\?paiement=simule$/)
+})
+
 test.describe("Espace client — facture RC fabriquant", () => {
   test.beforeEach(async ({ page }) => {
     await mockSession(page)
