@@ -4,6 +4,7 @@
 import React from "react"
 import { Image, Text, View, StyleSheet } from "@react-pdf/renderer"
 import { LEGAL_ORIAS_LINE } from "@/lib/legal-branding"
+import { PDF_PAGE } from "@/lib/pdf/shared/pdfLayout"
 import {
   ACCELERANT_LOGO_HEIGHT_PT,
   ACCELERANT_LOGO_WIDTH_PT,
@@ -12,7 +13,8 @@ import {
 
 export const pdfTheme = StyleSheet.create({
   page: {
-    padding: 40,
+    paddingVertical: 40,
+    paddingHorizontal: PDF_PAGE.marginX,
     fontSize: 10,
     color: "#171717",
     fontFamily: "Helvetica",
@@ -65,6 +67,7 @@ export const pdfTheme = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: "#bfdbfe",
   },
+  amountHeader: { width: 110, textAlign: "right" },
   tableHeaderText: {
     fontSize: 9,
     fontFamily: "Helvetica-Bold",
@@ -146,7 +149,7 @@ const brandStyles = StyleSheet.create({
 export function PdfBrandHeader({ tagline }: { tagline: string }) {
   const accelerantLogoUri = getAccelerantLogoDataUriSync()
   return (
-    <View style={brandStyles.header}>
+    <View style={brandStyles.header} wrap={false}>
       {accelerantLogoUri ? (
         <View style={brandStyles.logoWrap}>
           {/* eslint-disable-next-line jsx-a11y/alt-text -- @react-pdf/Image : logo marque */}
@@ -164,6 +167,69 @@ export function PdfBrandHeader({ tagline }: { tagline: string }) {
       </View>
       <View style={brandStyles.accentBar} />
       <Text style={brandStyles.tagline}>{tagline}</Text>
+    </View>
+  )
+}
+
+const pdfAmount = new Intl.NumberFormat("fr-FR", {
+  style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2,
+})
+
+export function pdfHelveticaText(value: string): string {
+  // Helvetica standard n'encode pas l’espace fine U+202F utilisée par Intl.
+  return value.replace(/\u202F/g, "\u00A0")
+}
+
+export function formatPdfAmount(value: number): string {
+  return pdfHelveticaText(pdfAmount.format(value))
+}
+
+export function hyphenatePdfField(word: string): string[] {
+  // Les références et adresses peuvent contenir un bloc sans espace plus large que la page.
+  return word.match(/.{1,24}/gu) ?? [word]
+}
+
+export function PdfInvoiceRecipient({ name, siret, email, address }: {
+  name?: string | null
+  siret?: string | null
+  email?: string | null
+  address?: string | null
+}) {
+  return (
+    <View style={pdfTheme.section}>
+      <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold" }]} hyphenationCallback={hyphenatePdfField}>
+        Client : {pdfHelveticaText(name ?? "—")}
+      </Text>
+      {siret ? <Text style={pdfTheme.p}>SIRET : {siret}</Text> : null}
+      {email ? <Text style={pdfTheme.p} hyphenationCallback={hyphenatePdfField}>{email}</Text> : null}
+      {address ? <Text style={pdfTheme.p} hyphenationCallback={hyphenatePdfField}>{pdfHelveticaText(address)}</Text> : null}
+    </View>
+  )
+}
+
+export function PdfInvoiceTable({
+  rows, totalLabel, total,
+}: {
+  rows: readonly { label: string; amount: number }[]
+  totalLabel: string
+  total: number
+}) {
+  return (
+    <View style={pdfTheme.tableCard} wrap={false}>
+      <View style={[pdfTheme.tableHeader, { flexDirection: "row" }]}>
+        <Text style={[pdfTheme.tableHeaderText, { flex: 1 }]}>Désignation</Text>
+        <Text style={[pdfTheme.tableHeaderText, pdfTheme.amountHeader]}>Montant TTC</Text>
+      </View>
+      {rows.map(({ label, amount }) => (
+        <View key={label} style={pdfTheme.row}>
+          <Text style={pdfTheme.cellLeft} hyphenationCallback={hyphenatePdfField}>{pdfHelveticaText(label)}</Text>
+          <Text style={pdfTheme.cellRight}>{formatPdfAmount(amount)}</Text>
+        </View>
+      ))}
+      <View style={pdfTheme.rowLast}>
+        <Text style={[pdfTheme.cellLeft, { fontFamily: "Helvetica-Bold" }]}>{totalLabel}</Text>
+        <Text style={pdfTheme.cellRight}>{formatPdfAmount(total)}</Text>
+      </View>
     </View>
   )
 }

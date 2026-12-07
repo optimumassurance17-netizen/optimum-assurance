@@ -11,13 +11,13 @@ import type { InsuranceCertificateData, InsuranceData } from "@/lib/pdf/types"
 import { invoiceSettlementCopy } from "@/lib/contract-client-documents"
 import { factureDecennaleLignes } from "@/lib/facture-montants"
 import { FRAIS_GESTION_PRELEVEMENT } from "@/lib/types"
-import { LEGAL_DELEGATION_MANDATORY, ORIAS_NUMBER } from "@/lib/legal-branding"
 import { SITE_URL } from "@/lib/site-url"
 import { parseActivitiesJson, parseExclusionsJson } from "@/lib/insurance-contract-activities"
 import { parseDoConstructionCost } from "@/lib/do-attestation-facts"
-import { drawAccelerantLogoOnPage, loadAccelerantLogoImage } from "@/lib/pdf/shared/accelerantLogo"
+import { loadAccelerantLogoImage } from "@/lib/pdf/shared/accelerantLogo"
 import { formatEuro } from "@/lib/pdf/shared/pdfUtils"
-import { sanitizeForPdfLib } from "@/lib/pdf/shared/sanitizePdfText"
+import { createPrintFlow } from "@/lib/pdf/shared/printFlow"
+import { finalizeWithFooters } from "@/lib/pdf/shared/finalizePdf"
 import { generateQuarterlyScheduleInsurancePdf } from "@/lib/insurance-contract-schedule-pdf"
 import { periodiciteSepaDecennale } from "@/lib/decennale-sepa-periodicite"
 import { primeEcheanceDecennale } from "@/lib/premium"
@@ -110,38 +110,23 @@ async function generateSimpleInvoicePdf(c: InsuranceContract): Promise<Uint8Arra
   const pdf = await PDFDocument.create()
   const font = await pdf.embedFont(StandardFonts.Helvetica)
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold)
-  const page = pdf.addPage([595.28, 841.89])
   const accelLogo = await loadAccelerantLogoImage(pdf)
-  let y = 800
-  if (accelLogo) {
-    const { imgBottom } = drawAccelerantLogoOnPage(page, accelLogo)
-    y = imgBottom - 22
-  }
-  page.drawText(sanitizeForPdfLib("FACTURE ACQUITTÉE"), { x: 50, y, size: 14, font: bold })
-  y -= 28
-  page.drawText(sanitizeForPdfLib(`Contrat ${c.contractNumber}`), { x: 50, y, size: 10, font })
-  y -= 16
   const invoicePaid = Boolean(c.paidAt)
-  page.drawText(
-    sanitizeForPdfLib(invoicePaid ? "Statut : PAYÉ / ACQUITTÉ" : "Statut : NON PAYÉ / À RÉGLER"),
-    { x: 50, y, size: 11, font: bold, maxWidth: 500 }
-  )
-  y -= 18
+  const flow = createPrintFlow({
+    pdf, font, bold, logo: accelLogo,
+    title: invoicePaid ? "FACTURE ACQUITTÉE" : "FACTURE",
+    reference: `Contrat ${c.contractNumber}`,
+  })
   const produitLib =
     c.productType === "rc_fabriquant"
-      ? "RC Fabriquant (devis signe)"
+      ? "RC Fabriquant (devis signé)"
       : c.productType === "assurance_titre"
         ? "Assurance titre"
         : getInsuranceProductLabel(c.productType)
-  page.drawText(sanitizeForPdfLib(`Produit : ${produitLib}`), {
-    x: 50,
-    y,
-    size: 10,
-    font,
-  })
-  y -= 16
-  page.drawText(sanitizeForPdfLib(`Client : ${c.clientName}`), { x: 50, y, size: 10, font })
-  y -= 14
+  flow.text(invoicePaid ? "Statut : PAYÉ / ACQUITTÉ" : "Statut : NON PAYÉ / À RÉGLER", { size: 11, bold: true })
+  flow.text(`Produit : ${produitLib}`)
+  flow.text(`Client : ${c.clientName}`)
+  if (c.address) flow.text(`Adresse : ${c.address}`)
   const decennalePeriodicite =
     c.productType === "decennale" ? await periodiciteSepaDecennale(c.userId) : null
   const lignesDecennale =
@@ -155,77 +140,29 @@ async function generateSimpleInvoicePdf(c: InsuranceContract): Promise<Uint8Arra
         })
       : null
   if (lignesDecennale) {
-    page.drawText(sanitizeForPdfLib(`${lignesDecennale.libelleEcheance} : ${formatEuro(lignesDecennale.montantEcheance)}`), {
-      x: 50,
-      y,
-      size: 10,
-      font,
-      maxWidth: 500,
-    })
-    y -= 16
-    page.drawText(sanitizeForPdfLib(`Frais de gestion prélèvement : ${formatEuro(lignesDecennale.fraisGestion)}`), {
-      x: 50,
-      y,
-      size: 10,
-      font,
-    })
-    y -= 16
-    page.drawText(sanitizeForPdfLib(`Total TTC réglé : ${formatEuro(lignesDecennale.montantTotalPaye)}`), {
-      x: 50,
-      y,
-      size: 11,
-      font: bold,
-    })
-    y -= 16
-    page.drawText(
-      sanitizeForPdfLib(
-        `${lignesDecennale.libelleSuite}. Prime annuelle de référence ${formatEuro(c.premium)} TTC.`
-      ),
-      { x: 50, y, size: 9, font, maxWidth: 500 }
-    )
-    y -= 22
+    flow.table(["Désignation", "Montant TTC"], [
+      [lignesDecennale.libelleEcheance, formatEuro(lignesDecennale.montantEcheance)],
+      ["Frais de gestion prélèvement", formatEuro(lignesDecennale.fraisGestion)],
+      [invoicePaid ? "Total TTC réglé" : "Total TTC à régler", formatEuro(lignesDecennale.montantTotalPaye)],
+    ], 2)
+    flow.text(`${lignesDecennale.libelleSuite}. Prime annuelle de référence ${formatEuro(c.premium)} TTC.`, { size: 9 })
   } else {
-    page.drawText(sanitizeForPdfLib(`Montant TTC : ${formatEuro(c.premium)}`), { x: 50, y, size: 11, font: bold })
-    y -= 20
+    flow.table(["Désignation", "Montant TTC"], [[produitLib, formatEuro(c.premium)]], 0)
   }
-  y -= 14
   const settlement = lignesDecennale
     ? {
         method: "Carte bancaire (Mollie), puis prélèvement SEPA",
         note: lignesDecennale.libelleSuite,
       }
     : invoiceSettlementCopy(c.productType)
-  page.drawText(sanitizeForPdfLib(`Moyen de paiement : ${settlement.method}`), {
-    x: 50,
-    y,
-    size: 10,
-    font,
-  })
-  y -= 14
-  page.drawText(sanitizeForPdfLib(settlement.note), { x: 50, y, size: 9, font, maxWidth: 500 })
-  y -= 14
+  flow.text(`Moyen de paiement : ${settlement.method}`)
+  flow.text(settlement.note, { size: 9 })
   if (c.paidAt) {
-    page.drawText(
-      sanitizeForPdfLib(`Date de règlement : ${c.paidAt.toLocaleString("fr-FR")}`),
-      { x: 50, y, size: 9, font }
-    )
-    y -= 14
+    flow.text(`Date de règlement : ${c.paidAt.toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}`, { size: 9 })
   } else {
-    page.drawText(
-      sanitizeForPdfLib("Cette facture n’est pas acquittée tant que le règlement n’est pas confirmé."),
-      { x: 50, y, size: 9, font: bold, maxWidth: 500 }
-    )
-    y -= 14
+    flow.text("Cette facture n’est pas acquittée tant que le règlement n’est pas confirmé.", { size: 9, bold: true })
   }
-  page.drawText(sanitizeForPdfLib(LEGAL_DELEGATION_MANDATORY), {
-    x: 50,
-    y: 76,
-    size: 8,
-    font: bold,
-    maxWidth: 500,
-  })
-  page.drawText(sanitizeForPdfLib(`ORIAS ${ORIAS_NUMBER}`), { x: 50, y: 62, size: 8, font, maxWidth: 500 })
-  page.drawText(sanitizeForPdfLib(`Références : ${SITE_URL}/cgv`), { x: 50, y: 46, size: 8, font })
+  flow.text(`Références : ${SITE_URL}/cgv`, { size: 8 })
   if (c.productType === "do") {
     const legalPage = pdf.addPage([PDF_PAGE.width, PDF_PAGE.height])
     const legalY = drawOptimumHeader(
@@ -247,7 +184,7 @@ async function generateSimpleInvoicePdf(c: InsuranceContract): Promise<Uint8Arra
       continuationTitle: "FACTURE — conditions (suite)",
     })
   }
-  return pdf.save()
+  return finalizeWithFooters(pdf, font, bold)
 }
 
 export type DocPdfType = "quote" | "fic" | "policy" | "certificate" | "invoice" | "schedule"

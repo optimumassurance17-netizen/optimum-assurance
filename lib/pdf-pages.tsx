@@ -5,11 +5,12 @@
 import React from "react"
 import { Page, Text, View, Image } from "@react-pdf/renderer"
 import { pdfLegalLinksLine } from "@/lib/pdf-legal-links"
-import { pdfTheme, PdfBrandHeader } from "@/lib/pdf/react-pdf-brand"
+import {
+  formatPdfAmount, pdfHelveticaText, pdfTheme, PdfBrandHeader, PdfInvoiceRecipient, PdfInvoiceTable,
+} from "@/lib/pdf/react-pdf-brand"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
 import { decennaleGarantieRows } from "@/lib/decennale-garanties-affichage"
-import { formatEurosGroupes } from "@/lib/garanties-data"
 import { afficherValiditeDecennale } from "@/lib/decennale-validite"
 import { ActivitesDescriptifPages } from "@/components/pdf/ActivitesDescriptifPdf"
 import { DO_GARANTIES_LEGALES } from "@/lib/nomenclature-activites"
@@ -65,7 +66,7 @@ function DecennaleGarantiesPdf({ data }: { data: Record<string, unknown> }) {
               style={{ width: "100%", fontSize: 8, textAlign: "right", fontFamily: "Helvetica-Bold", color: "#0f172a" }}
               hyphenationCallback={keepWord}
             >
-              {row.plafond}
+              {pdfHelveticaText(row.plafond)}
             </Text>
           </View>
           <View style={{ width: GARANTIE_COL.franchise }}>
@@ -73,7 +74,7 @@ function DecennaleGarantiesPdf({ data }: { data: Record<string, unknown> }) {
               style={{ width: "100%", fontSize: 8, textAlign: "right", fontFamily: "Helvetica-Bold", color: "#0f172a" }}
               hyphenationCallback={keepWord}
             >
-              {row.franchise}
+              {pdfHelveticaText(row.franchise)}
             </Text>
           </View>
           </View>
@@ -122,7 +123,7 @@ function CpLines({ lines }: { lines: readonly string[] }) {
     <View style={{ marginTop: 8 }}>
       {lines.map((line) => (
         <Text key={line} style={pdfTheme.p}>
-          • {line}
+          • {pdfHelveticaText(line)}
         </Text>
       ))}
     </View>
@@ -225,15 +226,15 @@ export function ContratPDFPage({
           </View>
           <View style={pdfTheme.row}>
             <Text style={pdfTheme.cellLeft}>Prime annuelle</Text>
-            <Text style={pdfTheme.cellRight}>{(d.primeAnnuelle ?? 0).toLocaleString("fr-FR")} € TTC</Text>
+            <Text style={pdfTheme.cellRight}>{formatPdfAmount(d.primeAnnuelle ?? 0)} TTC</Text>
           </View>
           <View style={pdfTheme.row}>
             <Text style={pdfTheme.cellLeft}>Franchise</Text>
-            <Text style={pdfTheme.cellRight}>{(d.franchise ?? 0).toLocaleString("fr-FR")} €</Text>
+            <Text style={pdfTheme.cellRight}>{formatPdfAmount(d.franchise ?? 0)}</Text>
           </View>
           <View style={pdfTheme.rowLast}>
             <Text style={pdfTheme.cellLeft}>Plafond</Text>
-            <Text style={pdfTheme.cellRight}>{(d.plafond ?? 0).toLocaleString("fr-FR")} €</Text>
+            <Text style={pdfTheme.cellRight}>{formatPdfAmount(d.plafond ?? 0)}</Text>
           </View>
         </View>
         <DecennaleGarantiesPdf data={data} />
@@ -305,7 +306,7 @@ export function AttestationPDFPage({
           Période de validité : du {validite.dateEffet} au {validite.dateEcheance}
         </Text>
         <Text style={pdfTheme.p}>Renouvelable automatiquement du 01/01 au 31/12 des années suivantes.</Text>
-        <Text style={pdfTheme.p}>Prime annuelle : {formatEurosGroupes(d.primeAnnuelle ?? 0)} TTC</Text>
+        <Text style={pdfTheme.p}>Prime annuelle : {formatPdfAmount(d.primeAnnuelle ?? 0)} TTC</Text>
         <DecennaleGarantiesPdf data={data} />
       </View>
       <View style={{ flexDirection: "row", marginTop: 14, alignItems: "flex-start" }}>
@@ -395,7 +396,7 @@ export function AttestationNominativePDFPage({
         <Text style={pdfTheme.p}>
           Période de validité : du {validite.dateEffet} au {validite.dateEcheance}. Renouvelable automatiquement du 01/01 au 31/12 des années suivantes.
         </Text>
-        <Text style={pdfTheme.p}>Prime annuelle : {formatEurosGroupes(d.primeAnnuelle ?? 0)} TTC</Text>
+        <Text style={pdfTheme.p}>Prime annuelle : {formatPdfAmount(d.primeAnnuelle ?? 0)} TTC</Text>
         <DecennaleGarantiesPdf data={data} />
       </View>
 
@@ -443,7 +444,7 @@ export function AttestationDoPDFPage({
   const lotsCouverts = normaliserLotsCouverts(d.lotsCouverts)
   const facts = readDoDocumentAttestation(data)
   const guaranteeLabel =
-    facts.guaranteeAmount != null ? `${facts.guaranteeAmount.toLocaleString("fr-FR")} €` : "Non renseigné"
+    facts.guaranteeAmount != null ? formatPdfAmount(facts.guaranteeAmount) : "Non renseigné"
   const cpPages = chunkLinesByLength(doCadreCompletLines(), 1400)
   return (
     <>
@@ -478,7 +479,7 @@ export function AttestationDoPDFPage({
         {lotsCouverts.length > 0 ? (
           <Text style={pdfTheme.p}>Lots couverts : {libelleLotsCouverts(lotsCouverts)}</Text>
         ) : null}
-        <Text style={pdfTheme.p}>Prime : {(d.primeAnnuelle ?? 0).toLocaleString("fr-FR")} € TTC</Text>
+        <Text style={pdfTheme.p}>Prime : {formatPdfAmount(d.primeAnnuelle ?? 0)} TTC</Text>
         <DoGarantiesPdf />
       </View>
       <Text style={[pdfTheme.legalText, { marginTop: 14 }]}>{pdfLegalLinksLine()}</Text>
@@ -531,33 +532,14 @@ export function FactureDecennalePDFPage({
       <Text style={pdfTheme.subtitleCenter}>
         N° {numero} — {d.datePaiement ?? ""}
       </Text>
-      <View style={pdfTheme.section}>
-        <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold" }]}>Client : {d.raisonSociale ?? "—"}</Text>
-        {d.siret ? <Text style={pdfTheme.p}>SIRET : {d.siret}</Text> : null}
-        {d.email ? <Text style={pdfTheme.p}>{d.email}</Text> : null}
-        {(d.adresse || d.codePostal || d.ville) && (
-          <Text style={pdfTheme.p}>{[d.adresse, d.codePostal, d.ville].filter(Boolean).join(", ")}</Text>
-        )}
-      </View>
-      <View style={pdfTheme.tableCard}>
-        <View style={pdfTheme.tableHeader}>
-          <Text style={pdfTheme.tableHeaderText}>Désignation</Text>
-        </View>
-        <View style={pdfTheme.row}>
-          <Text style={pdfTheme.cellLeft}>{lignes.libelleEcheance}</Text>
-          <Text style={pdfTheme.cellRight}>{lignes.montantEcheance.toLocaleString("fr-FR")} €</Text>
-        </View>
-        <View style={pdfTheme.row}>
-          <Text style={pdfTheme.cellLeft}>Frais de gestion prélèvement</Text>
-          <Text style={pdfTheme.cellRight}>{lignes.fraisGestion.toLocaleString("fr-FR")} €</Text>
-        </View>
-        <View style={pdfTheme.rowLast}>
-          <Text style={pdfTheme.cellLeft}>Total TTC réglé</Text>
-          <Text style={pdfTheme.cellRight}>{lignes.montantTotalPaye.toLocaleString("fr-FR")} €</Text>
-        </View>
-      </View>
+      <PdfInvoiceRecipient name={d.raisonSociale} siret={d.siret} email={d.email}
+        address={[d.adresse, d.codePostal, d.ville].filter(Boolean).join(", ")} />
+      <PdfInvoiceTable rows={[
+        { label: lignes.libelleEcheance, amount: lignes.montantEcheance },
+        { label: "Frais de gestion prélèvement", amount: lignes.fraisGestion },
+      ]} totalLabel="Total TTC réglé" total={lignes.montantTotalPaye} />
       <Text style={[pdfTheme.p, { marginTop: 10, fontSize: 8, color: "#64748b" }]}>
-        {lignes.libelleSuite}. Prime annuelle de référence : {lignes.primeAnnuelle.toLocaleString("fr-FR")} €. Les
+        {lignes.libelleSuite}. Prime annuelle de référence : {formatPdfAmount(lignes.primeAnnuelle)}. Les
         garanties, la franchise et les plafonds sont ceux des conditions particulières du contrat.
       </Text>
       <Text style={[pdfTheme.legalText, { marginTop: 16 }]}>{pdfLegalLinksLine()}</Text>
@@ -612,37 +594,13 @@ export function FactureDoPDFPage({
       <Text style={pdfTheme.subtitleCenter}>
         N° {numero} — {d.datePaiement ?? ""}
       </Text>
-      <View style={pdfTheme.section}>
-        <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold" }]}>Client : {d.raisonSociale ?? "—"}</Text>
-        {(d.adresse || d.codePostal || d.ville) && (
-          <Text style={pdfTheme.p}>{[d.adresse, d.codePostal, d.ville].filter(Boolean).join(", ")}</Text>
-        )}
-      </View>
-      <View style={pdfTheme.tableCard}>
-        <View style={pdfTheme.tableHeader}>
-          <Text style={pdfTheme.tableHeaderText}>Détail</Text>
-        </View>
-        <View style={pdfTheme.row}>
-          <Text style={pdfTheme.cellLeft}>Assurance DO — {typeGarantie}</Text>
-          <Text style={pdfTheme.cellRight}>{lignes.prime.toLocaleString("fr-FR")} €</Text>
-        </View>
-        {lignes.fraisGestion > 0 ? (
-          <View style={pdfTheme.row}>
-            <Text style={pdfTheme.cellLeft}>Frais de gestion</Text>
-            <Text style={pdfTheme.cellRight}>{lignes.fraisGestion.toLocaleString("fr-FR")} €</Text>
-          </View>
-        ) : null}
-        {lignes.fraisCourtage > 0 ? (
-          <View style={pdfTheme.row}>
-            <Text style={pdfTheme.cellLeft}>Frais de courtage</Text>
-            <Text style={pdfTheme.cellRight}>{lignes.fraisCourtage.toLocaleString("fr-FR")} €</Text>
-          </View>
-        ) : null}
-        <View style={pdfTheme.rowLast}>
-          <Text style={pdfTheme.cellLeft}>Total TTC</Text>
-          <Text style={pdfTheme.cellRight}>{lignes.total.toLocaleString("fr-FR")} €</Text>
-        </View>
-      </View>
+      <PdfInvoiceRecipient name={d.raisonSociale}
+        address={[d.adresse, d.codePostal, d.ville].filter(Boolean).join(", ")} />
+      <PdfInvoiceTable rows={[
+        { label: `Assurance DO — ${typeGarantie}`, amount: lignes.prime },
+        ...(lignes.fraisGestion > 0 ? [{ label: "Frais de gestion", amount: lignes.fraisGestion }] : []),
+        ...(lignes.fraisCourtage > 0 ? [{ label: "Frais de courtage", amount: lignes.fraisCourtage }] : []),
+      ]} totalLabel="Total TTC" total={lignes.total} />
       <Text style={[pdfTheme.p, { marginTop: 10, fontSize: 8, color: "#64748b" }]}>
         Seule la garantie obligatoire est acquise, sauf mention contraire aux conditions particulières. Franchise :
         aucune sur cette garantie. Habitation : coût de réparation. Hors habitation : dans la limite du coût total de
@@ -747,7 +705,7 @@ export function DocumentResumePDFPage({
       <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#1e40af" }]}>N° {numero}</Text>
       {d.raisonSociale && <Text style={pdfTheme.p}>Client : {d.raisonSociale}</Text>}
       {d.primeAnnuelle != null && (
-        <Text style={pdfTheme.p}>Prime : {d.primeAnnuelle.toLocaleString("fr-FR")} € TTC</Text>
+        <Text style={pdfTheme.p}>Prime : {formatPdfAmount(d.primeAnnuelle)} TTC</Text>
       )}
       {d.dateEffet && <Text style={pdfTheme.p}>Date d&apos;effet : {d.dateEffet}</Text>}
       {activities.length > 0 && (

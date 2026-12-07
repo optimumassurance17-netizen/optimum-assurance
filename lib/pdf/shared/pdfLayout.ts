@@ -9,6 +9,7 @@ export const PDF_PAGE = {
   height: 841.89,
   marginX: 50,
   marginTop: 52,
+  logoInsetTop: 30,
   marginBottom: 88,
   contentWidth: 595.28 - 50 * 2,
 } as const
@@ -19,6 +20,8 @@ export const PDF_COLORS = {
   text: rgb(0.09, 0.09, 0.09),
   muted: rgb(0.25, 0.25, 0.25),
   white: rgb(1, 1, 1),
+  paperTint: rgb(0.95, 0.96, 0.97),
+  rule: rgb(0.65, 0.68, 0.71),
 } as const
 
 export { LEGAL_FOOTER_LINES }

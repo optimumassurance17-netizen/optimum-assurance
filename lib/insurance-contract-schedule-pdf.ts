@@ -3,13 +3,13 @@ import type { InsuranceContract } from "@/lib/prisma-client"
 import {
   COMPANY_BRAND,
   INSURER_NAME,
-  LEGAL_ORIAS_LINE,
   QUARTERLY_SCHEDULE_LEGAL_PARAGRAPHS,
 } from "@/lib/legal-branding"
 import { SITE_URL } from "@/lib/site-url"
-import { drawAccelerantLogoOnPage, loadAccelerantLogoImage } from "@/lib/pdf/shared/accelerantLogo"
+import { loadAccelerantLogoImage } from "@/lib/pdf/shared/accelerantLogo"
+import { finalizeWithFooters } from "@/lib/pdf/shared/finalizePdf"
+import { createPrintFlow } from "@/lib/pdf/shared/printFlow"
 import { formatEuro } from "@/lib/pdf/shared/pdfUtils"
-import { sanitizeForPdfLib } from "@/lib/pdf/shared/sanitizePdfText"
 import { PdfValidationError } from "@/lib/pdf/errors"
 import { periodiciteSepaDecennale } from "@/lib/decennale-sepa-periodicite"
 import { normalizeInsurancePlatformProductType } from "@/lib/insurance-product"
@@ -94,44 +94,6 @@ function parseRcFabPeriodicityFromExclusionsJson(raw: string | null | undefined)
   return null
 }
 
-function wrapLine(text: string, maxChars: number): string[] {
-  const words = text.split(/\s+/).filter(Boolean)
-  const lines: string[] = []
-  let cur = ""
-  for (const w of words) {
-    const next = cur ? `${cur} ${w}` : w
-    if (next.length <= maxChars) cur = next
-    else {
-      if (cur) lines.push(cur)
-      cur = w
-    }
-  }
-  if (cur) lines.push(cur)
-  return lines
-}
-
-function drawLines(
-  page: { drawText: (t: string, o: Record<string, unknown>) => void },
-  lines: string[],
-  x: number,
-  yStart: number,
-  lineHeight: number,
-  font: { widthOfTextAtSize: (t: string, s: number) => number },
-  size: number,
-  maxWidth: number
-): number {
-  let y = yStart
-  for (const raw of lines) {
-    const sublines = wrapLine(raw, 92)
-    for (const sub of sublines) {
-      page.drawText(sanitizeForPdfLib(sub), { x, y, size, font, maxWidth })
-      y -= lineHeight
-    }
-    y -= 4
-  }
-  return y
-}
-
 async function scheduleAmounts(
   c: InsuranceContract,
   periodiciteHint?: string | null
@@ -211,16 +173,6 @@ export async function generateQuarterlyScheduleInsurancePdf(
   const font = await pdf.embedFont(StandardFonts.Helvetica)
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold)
 
-  let page = pdf.addPage([595.28, 841.89])
-  const margin = 50
-  const maxW = 495
-  const accelLogo = await loadAccelerantLogoImage(pdf)
-  let y = 800
-  if (accelLogo) {
-    const { imgBottom } = drawAccelerantLogoOnPage(page, accelLogo)
-    y = imgBottom - 20
-  }
-
   const scheduleTitle =
     scheduleLabel === "mensuel"
       ? "ÉCHÉANCIER ANNUEL DE COTISATION (MENSUEL)"
@@ -229,34 +181,15 @@ export async function generateQuarterlyScheduleInsurancePdf(
         : scheduleLabel === "annuel"
           ? "ÉCHÉANCIER ANNUEL DE COTISATION (ANNUEL)"
           : "ÉCHÉANCIER ANNUEL DE COTISATION (TRIMESTRIEL)"
-  page.drawText(sanitizeForPdfLib(scheduleTitle), {
-    x: margin,
-    y,
-    size: 14,
-    font: bold,
+  const flow = createPrintFlow({
+    pdf, font, bold, logo: await loadAccelerantLogoImage(pdf), title: scheduleTitle,
+    reference: `Contrat n° ${c.contractNumber}`,
   })
-  y -= 26
-  page.drawText(sanitizeForPdfLib(`${COMPANY_BRAND} — ${INSURER_NAME}`), { x: margin, y, size: 10, font })
-  y -= 18
-  page.drawText(sanitizeForPdfLib(`Contrat n° ${c.contractNumber}`), { x: margin, y, size: 10, font: bold })
-  y -= 14
-  page.drawText(sanitizeForPdfLib(`Produit : ${produitLib}`), { x: margin, y, size: 10, font })
-  y -= 14
-  page.drawText(sanitizeForPdfLib(`Souscripteur : ${c.clientName}`), { x: margin, y, size: 10, font })
-  y -= 14
-  page.drawText(sanitizeForPdfLib(`Adresse : ${c.address}`), { x: margin, y, size: 10, font, maxWidth: maxW })
-  y -= 20
-  page.drawText(sanitizeForPdfLib(`Période de référence : du ${t1.toLocaleDateString("fr-FR")} au ${addMonths(t1, 12).toLocaleDateString("fr-FR")} (12 mois)`), {
-    x: margin,
-    y,
-    size: 9,
-    font,
-    maxWidth: maxW,
-  })
-  y -= 28
-
-  page.drawText(sanitizeForPdfLib("Tableau des échéances"), { x: margin, y, size: 11, font: bold })
-  y -= 18
+  flow.text(`${COMPANY_BRAND} — ${INSURER_NAME}`)
+  flow.text(`Produit : ${produitLib}`)
+  flow.text(`Souscripteur : ${c.clientName}`)
+  flow.text(`Adresse : ${c.address}`)
+  flow.text(`Période de référence : du ${t1.toLocaleDateString("fr-FR")} au ${addMonths(t1, 12).toLocaleDateString("fr-FR")} (12 mois)`, { size: 9, gap: 12 })
 
   const rows: [string, string, string][] =
     scheduleLabel === "mensuel"
@@ -278,69 +211,18 @@ export async function generateQuarterlyScheduleInsurancePdf(
               ["4e trimestre (T4)", t4.toLocaleDateString("fr-FR"), formatEuro(perQuarter)],
             ]
 
-  page.drawText(sanitizeForPdfLib("Échéance"), { x: margin, y, size: 9, font: bold })
-  page.drawText(sanitizeForPdfLib("Date indicative"), { x: margin + 200, y, size: 9, font: bold })
-  page.drawText(sanitizeForPdfLib("Montant TTC / terme"), { x: margin + 360, y, size: 9, font: bold })
-  y -= 14
-  page.drawLine({ start: { x: margin, y: y + 4 }, end: { x: margin + maxW, y: y + 4 }, thickness: 0.5 })
-  y -= 8
-
-  for (const [label, date, amt] of rows) {
-    page.drawText(sanitizeForPdfLib(label), { x: margin, y, size: 9, font })
-    page.drawText(sanitizeForPdfLib(date), { x: margin + 200, y, size: 9, font })
-    page.drawText(sanitizeForPdfLib(amt), { x: margin + 360, y, size: 9, font: bold })
-    y -= 16
-  }
-
-  y -= 10
+  flow.table(["Échéance", "Date indicative", "Montant TTC / terme"], rows)
   const totalIndicatif = rows.length * perQuarter
-  page.drawText(sanitizeForPdfLib(`Total indicatif sur 12 mois (${rows.length} × échéance) : ${formatEuro(totalIndicatif)}`), {
-    x: margin,
-    y,
-    size: 9,
-    font: bold,
-  })
-  y -= 14
-  page.drawText(sanitizeForPdfLib(`Prime annuelle de référence (indicatif) : ${formatEuro(annualIndicative)}`), {
-    x: margin,
-    y,
-    size: 8,
-    font,
-    maxWidth: maxW,
-  })
-  y -= 28
+  flow.text(`Total indicatif sur 12 mois (${rows.length} × échéance) : ${formatEuro(totalIndicatif)}`, { size: 9, bold: true })
+  flow.text(`Prime annuelle de référence (indicatif) : ${formatEuro(annualIndicative)}`, { size: 9, gap: 12 })
+  flow.heading("Modalités de règlement")
+  flow.text(modeLabel, { size: 9 })
+  flow.text(assumptionNote, { size: 9, gap: 12 })
 
-  page.drawText(sanitizeForPdfLib("Modalités de règlement"), { x: margin, y, size: 10, font: bold })
-  y -= 14
-  y = drawLines(page, [modeLabel, assumptionNote], margin, y, 11, font, 8, maxW)
-
-  y -= 8
-  page.drawText(sanitizeForPdfLib("MENTIONS LÉGALES"), { x: margin, y, size: 11, font: bold })
-  y -= 16
-
+  flow.heading("MENTIONS LÉGALES")
   for (const para of QUARTERLY_SCHEDULE_LEGAL_PARAGRAPHS) {
-    if (y < 100) {
-      page = pdf.addPage([595.28, 841.89])
-      y = 800
-      if (accelLogo) {
-        const { imgBottom } = drawAccelerantLogoOnPage(page, accelLogo)
-        y = imgBottom - 20
-      }
-    }
-    y = drawLines(page, [para], margin, y, 10, font, 8, maxW)
+    flow.text(para, { size: 9 })
   }
-
-  if (y < 72) {
-    page = pdf.addPage([595.28, 841.89])
-    y = 800
-    if (accelLogo) {
-      const { imgBottom } = drawAccelerantLogoOnPage(page, accelLogo)
-      y = imgBottom - 20
-    }
-  }
-  y = Math.min(y, 120)
-  page.drawText(sanitizeForPdfLib(LEGAL_ORIAS_LINE), { x: margin, y: 62, size: 8, font: bold, maxWidth: maxW })
-  page.drawText(sanitizeForPdfLib(`CGV / informations : ${SITE_URL}/cgv`), { x: margin, y: 46, size: 8, font, maxWidth: maxW })
-
-  return pdf.save()
+  flow.text(`CGV / informations : ${SITE_URL}/cgv`, { size: 8 })
+  return finalizeWithFooters(pdf, font, bold)
 }

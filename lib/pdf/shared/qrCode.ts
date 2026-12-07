@@ -34,7 +34,7 @@ export function drawAttestationQrRow(
     font: fontBold,
     color: PDF_COLORS.primary,
   })
-  drawWrappedText(
+  const afterUrl = drawWrappedText(
     page,
     verifyUrl,
     textX,
@@ -45,7 +45,7 @@ export function drawAttestationQrRow(
     10,
     PDF_COLORS.muted
   )
-  return y - size - 16
+  return Math.min(y - size, afterUrl) - 16
 }
 
 /**

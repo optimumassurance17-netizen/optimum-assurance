@@ -32,6 +32,7 @@
     "check:boundaries": "node scripts/check-client-server-boundaries.mjs",
     "typecheck": "tsc --noEmit",
     "test:pdf-contractual": "tsx scripts/verify-pdf-contractual-mentions.ts",
+    "test:pdf-impression": "tsx scripts/verify-impression-pdf.ts",
     "test:decennale-attestation-pdf": "tsx scripts/verify-decennale-certificate-layout.ts",
     "test:plafond-decennale": "tsx scripts/verify-plafond-decennale.ts",
     "test:descriptifs-activites": "tsx scripts/verify-descriptifs-activites.ts",

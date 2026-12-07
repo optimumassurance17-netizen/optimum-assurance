@@ -26,8 +26,7 @@ export function drawAccelerantLogoOnPage(page: PDFPage, image: PDFImage): { imgB
   const pageH = PDF_PAGE.height
   const maxW = Math.min(ACCELERANT_LOGO_WIDTH_PT, PDF_PAGE.contentWidth * 0.92)
   const drawH = (image.height / image.width) * maxW
-  const topInset = 16
-  const imgBottom = pageH - topInset - drawH
+  const imgBottom = pageH - PDF_PAGE.logoInsetTop - drawH
   page.drawImage(image, {
     x: (pageW - maxW) / 2,
     y: imgBottom,

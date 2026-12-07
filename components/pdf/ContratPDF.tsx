@@ -1,6 +1,6 @@
 import React from "react"
 import { Document, Page, Text, View } from "@react-pdf/renderer"
-import { pdfTheme, PdfBrandHeader } from "@/lib/pdf/react-pdf-brand"
+import { formatPdfAmount, hyphenatePdfField, pdfHelveticaText, pdfTheme, PdfBrandHeader } from "@/lib/pdf/react-pdf-brand"
 import { pdfLegalLinksLine } from "@/lib/pdf-legal-links"
 import { DEVOIR_CONSEIL_TEXT_BY_PRODUCT } from "@/lib/devoir-conseil"
 import { DECENNALE_CUSTOM_LEGAL_CLAUSES } from "@/lib/decennale-legal-clauses"
@@ -49,10 +49,14 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
         <View style={pdfTheme.section}>
           <Text style={pdfTheme.h3}>Article 1 - Parties</Text>
           <Text style={pdfTheme.p}>L&apos;Assureur : {INSURER_NAME}</Text>
-          <Text style={pdfTheme.p}>L&apos;Assuré : {data.raisonSociale}</Text>
+          <Text style={pdfTheme.p} hyphenationCallback={hyphenatePdfField}>
+            L&apos;Assuré : {pdfHelveticaText(data.raisonSociale ?? "")}
+          </Text>
           <Text style={pdfTheme.p}>SIRET : {data.siret}</Text>
           {(data.adresse || data.codePostal || data.ville) && (
-            <Text style={pdfTheme.p}>{[data.adresse, data.codePostal, data.ville].filter(Boolean).join(" ")}</Text>
+            <Text style={pdfTheme.p} hyphenationCallback={hyphenatePdfField}>
+              {pdfHelveticaText([data.adresse, data.codePostal, data.ville].filter(Boolean).join(" "))}
+            </Text>
           )}
           <Text style={pdfTheme.p}>
             Représenté par : {data.civilite || ""} {data.representantLegal || "—"}
@@ -82,7 +86,7 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
             </View>
             <View style={pdfTheme.row}>
               <Text style={pdfTheme.cellLeft}>Prime annuelle</Text>
-              <Text style={pdfTheme.cellRight}>{(data.primeAnnuelle ?? 0).toLocaleString("fr-FR")} € TTC</Text>
+              <Text style={pdfTheme.cellRight}>{formatPdfAmount(data.primeAnnuelle ?? 0)} TTC</Text>
             </View>
             {data.modePaiement === "prelevement" && (
               <>
@@ -95,7 +99,7 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
                 {data.fraisGestionPrelevement != null && (
                   <View style={pdfTheme.row}>
                     <Text style={pdfTheme.cellLeft}>Frais de gestion (1er prélèvement)</Text>
-                    <Text style={pdfTheme.cellRight}>{data.fraisGestionPrelevement} €</Text>
+                    <Text style={pdfTheme.cellRight}>{formatPdfAmount(data.fraisGestionPrelevement)}</Text>
                   </View>
                 )}
                 <View style={pdfTheme.row}>
@@ -105,24 +109,23 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
                       : "Montant par échéance mensuelle"}
                   </Text>
                   <Text style={pdfTheme.cellRight}>
-                    {(data.periodicitePrelevement === "trimestriel"
+                    {formatPdfAmount(data.periodicitePrelevement === "trimestriel"
                       ? (data.primeTrimestrielle ??
                         (data.primeAnnuelle != null ? Math.round((data.primeAnnuelle / 4) * 100) / 100 : 0))
                       : (data.primeMensuelle ??
                         (data.primeAnnuelle != null ? Math.round((data.primeAnnuelle / 12) * 100) / 100 : 0))
-                    ).toLocaleString("fr-FR")}{" "}
-                    €
+                    )}
                   </Text>
                 </View>
               </>
             )}
             <View style={pdfTheme.row}>
               <Text style={pdfTheme.cellLeft}>Franchise</Text>
-              <Text style={pdfTheme.cellRight}>{(data.franchise ?? 0).toLocaleString("fr-FR")} €</Text>
+              <Text style={pdfTheme.cellRight}>{formatPdfAmount(data.franchise ?? 0)}</Text>
             </View>
             <View style={pdfTheme.rowLast}>
               <Text style={pdfTheme.cellLeft}>Plafond de garantie</Text>
-              <Text style={pdfTheme.cellRight}>{(data.plafond ?? 0).toLocaleString("fr-FR")} €</Text>
+              <Text style={pdfTheme.cellRight}>{formatPdfAmount(data.plafond ?? 0)}</Text>
             </View>
           </View>
         </View>
@@ -130,7 +133,7 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
         <View style={pdfTheme.section}>
           <Text style={pdfTheme.h3}>Article 5 - Déclaration</Text>
           <Text style={pdfTheme.p}>
-            Chiffre d&apos;affaires annuel déclaré : {data.chiffreAffaires?.toLocaleString("fr-FR")} €
+            Chiffre d&apos;affaires annuel déclaré : {data.chiffreAffaires != null ? formatPdfAmount(data.chiffreAffaires) : "—"}
           </Text>
         </View>
 
@@ -191,7 +194,7 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
           <Text style={pdfTheme.h3}>Article 10 - Exclusions et déchéance de garantie</Text>
           {DECENNALE_CUSTOM_LEGAL_CLAUSES.map((clause, idx) => (
             <Text key={idx} style={pdfTheme.p}>
-              {clause}
+              {pdfHelveticaText(clause)}
             </Text>
           ))}
         </View>

@@ -56,6 +56,9 @@ jobs:
       - name: Vérification mentions contractuelles PDF
         run: npm run test:pdf-contractual
 
+      - name: Vérification du rendu A4 des PDF d'impression
+        run: npm run test:pdf-impression
+
       - name: Vérification mise en page attestation décennale
         run: npm run test:decennale-attestation-pdf
 

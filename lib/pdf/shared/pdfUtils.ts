@@ -33,13 +33,27 @@ export function wrapLines(text: string, maxWidth: number, font: PDFFont, fontSiz
   const words = text.split(/\s+/).filter(Boolean)
   const lines: string[] = []
   let current = ""
+  const fits = (value: string) => font.widthOfTextAtSize(value, fontSize) <= maxWidth
   for (const word of words) {
     const test = current ? `${current} ${word}` : word
-    if (font.widthOfTextAtSize(test, fontSize) <= maxWidth) {
+    if (fits(test)) {
       current = test
     } else {
       if (current) lines.push(current)
-      current = word
+      current = ""
+      if (fits(word)) {
+        current = word
+        continue
+      }
+      // Une référence, un nom composé ou une URL sans séparateur peut dépasser
+      // la largeur disponible à lui seul.
+      for (const character of word) {
+        if (current && !fits(current + character)) {
+          lines.push(current)
+          current = ""
+        }
+        current += character
+      }
     }
   }
   if (current) lines.push(current)
@@ -60,7 +74,7 @@ export function drawWrappedText(
   const safe = sanitizeForPdfLib(text)
   let y = startY
   for (const line of wrapLines(safe, maxWidth, font, fontSize)) {
-    drawTextPdf(page, line, { x, y, size: fontSize, font, color, maxWidth })
+    drawTextPdf(page, line, { x, y, size: fontSize, font, color })
     y -= lineHeight
   }
   return y

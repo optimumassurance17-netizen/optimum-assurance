@@ -1,7 +1,7 @@
 import React from "react"
-import { Document, Page, Text, View, renderToBuffer } from "@react-pdf/renderer"
+import { Document, Page, Text, renderToBuffer } from "@react-pdf/renderer"
 import { pdfLegalLinksLine } from "@/lib/pdf-legal-links"
-import { PdfBrandHeader, pdfTheme } from "@/lib/pdf/react-pdf-brand"
+import { PdfBrandHeader, PdfInvoiceRecipient, PdfInvoiceTable, pdfTheme } from "@/lib/pdf/react-pdf-brand"
 
 export type FactureEcheancePdfData = {
   numero: string
@@ -25,25 +25,9 @@ function FactureEcheancePDFPage({ data }: { data: FactureEcheancePdfData }) {
       <Text style={pdfTheme.subtitleCenter}>
         N° {data.numero} — échéance du {data.echeanceLe}
       </Text>
-      <View style={pdfTheme.section}>
-        <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold" }]}>Client : {data.raisonSociale}</Text>
-        {data.siret ? <Text style={pdfTheme.p}>SIRET : {data.siret}</Text> : null}
-        {data.email ? <Text style={pdfTheme.p}>{data.email}</Text> : null}
-        {address ? <Text style={pdfTheme.p}>{address}</Text> : null}
-      </View>
-      <View style={pdfTheme.tableCard}>
-        <View style={pdfTheme.tableHeader}>
-          <Text style={pdfTheme.tableHeaderText}>Désignation</Text>
-        </View>
-        <View style={pdfTheme.row}>
-          <Text style={pdfTheme.cellLeft}>Assurance décennale — {data.label}</Text>
-          <Text style={pdfTheme.cellRight}>{data.amount.toLocaleString("fr-FR")} €</Text>
-        </View>
-        <View style={pdfTheme.rowLast}>
-          <Text style={pdfTheme.cellLeft}>Total TTC à régler</Text>
-          <Text style={pdfTheme.cellRight}>{data.amount.toLocaleString("fr-FR")} €</Text>
-        </View>
-      </View>
+      <PdfInvoiceRecipient name={data.raisonSociale} siret={data.siret} email={data.email} address={address} />
+      <PdfInvoiceTable rows={[{ label: `Assurance décennale — ${data.label}`, amount: data.amount }]}
+        totalLabel="Total TTC à régler" total={data.amount} />
       <Text style={[pdfTheme.p, { marginTop: 12 }]}>
         Cette facture accompagne l’échéance du {data.echeanceLe}. Ce n’est pas une facture acquittée : le règlement
         intervient à cette date, par prélèvement si le mandat SEPA est actif.
