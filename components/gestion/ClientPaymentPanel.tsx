@@ -108,7 +108,7 @@ export function ClientPaymentPanel({
                     <span className={`rounded px-2 py-1 text-xs ${
                       row.status === "paid" ? "bg-green-900/50 text-green-300" :
                         row.statusLabel === "Échoué" ? "bg-red-900/50 text-red-200" :
-                          row.statusLabel === "Lien expiré" ? "bg-amber-900/40 text-amber-200" : "bg-blue-900/50 text-sky-200"
+                          row.status === "a_verifier" || row.statusLabel === "Lien expiré" ? "bg-amber-900/40 text-amber-200" : "bg-blue-900/50 text-sky-200"
                     }`}>
                       {row.statusLabel || (row.status === "paid" ? "Payé" : row.status === "pending" ? "En attente" : row.status)}
                     </span>

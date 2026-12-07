@@ -27,10 +27,13 @@ export function buildGestionPaymentHistory(payments: ClientPaymentRecord[], cont
     ...collapseSettledCardLinkPayments(payments).map((payment) => {
       const { id, amount, status, paidAt, createdAt, metadata, molliePaymentId } = payment
       const described = describeClientPayment({ metadata, molliePaymentId, status })
+      const needsVerification = Boolean(legacyCardPointageId(payment))
       return {
-        id, amount, status, paidAt, createdAt, ...described,
+        id, amount, createdAt, ...described,
+        status: needsVerification ? "a_verifier" : status,
+        paidAt: needsVerification ? null : paidAt,
         methodLabel: described.methodLabel ?? (isPaymentLinkId(molliePaymentId) ? "Carte" : null),
-        statusLabel: legacyCardPointageId(payment) ? "À vérifier" : described.statusLabel,
+        statusLabel: needsVerification ? "À vérifier" : described.statusLabel,
       }
     }),
     ...contractPayments.map(({ id, amount, status, paidAt, createdAt, molliePaymentId, contract }) => ({
