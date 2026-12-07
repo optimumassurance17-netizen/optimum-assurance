@@ -8,7 +8,7 @@ import { EMAIL_TEMPLATES, emailNotSentBody, sendEmail } from "@/lib/email"
 import { prisma } from "@/lib/prisma"
 import { logAdminActivity } from "@/lib/admin-activity"
 import { applyEcheancePaidEffects, loadClientEcheances } from "@/lib/client-echeance-service"
-import { findClientEcheance, normalizeVirementReference, readEcheanceCardLink, stringRecordFromMetadata } from "@/lib/client-echeances"
+import { findClientEcheance, normalizeVirementReference, readOpenCardTarget, stringRecordFromMetadata } from "@/lib/client-echeances"
 import { createStoredCardPayment, readRemoteCardLink, readRemotePaymentLock, retireRemoteCardLink } from "@/lib/gestion-card-link"
 import { sendEcheancePaidReceipt, sendSepaFailureNotice } from "@/lib/echeance-receipt"
 import { SITE_URL } from "@/lib/site-url"
@@ -30,7 +30,7 @@ async function listPendingCardPayments(userId: string, echeanceId: string): Prom
   })
   return rows.filter((row) => {
     if (!row.molliePaymentId || row.molliePaymentId.startsWith("manuel_")) return false
-    return readEcheanceCardLink(row.metadata)?.echeanceId === echeanceId
+    return readOpenCardTarget(row.metadata)?.echeanceId === echeanceId
   })
 }
 
@@ -175,7 +175,9 @@ export async function POST(
       return NextResponse.json({ error: "Objet JSON attendu" }, { status: 400 })
     }
     const raw = body as Record<string, unknown>
+    const shouldSendCardEmail = raw.action !== "lien"
     const action =
+      raw.action === "lien" ? "carte" :
       raw.action === "carte" || raw.action === "regler" || raw.action === "virement" || raw.action === "prevenir"
         ? raw.action
         : null
@@ -380,121 +382,85 @@ export async function POST(
           ok: true,
           emailSent: false,
           warning:
-            "Virement direct enregistré, mais le reçu n'a pas pu être envoyé.",
+            action === "virement"
+              ? "Virement direct enregistré, mais le reçu n'a pas pu être envoyé."
+              : "Règlement manuel enregistré, mais le reçu n'a pas pu être envoyé.",
           echeances,
         })
       }
       return NextResponse.json({ ok: true, emailSent: true, sentTo: email, echeances })
     }
 
+    let checkoutUrl: string
+    let paymentId: string
     if (refreshed.kind === "open") {
-      const template = EMAIL_TEMPLATES.paiementEcheanceCarte(
-        raisonSociale,
-        echeance.label,
-        echeance.amount,
-        refreshed.checkoutUrl,
-        email
-      )
-      const sent = await sendEmail({
-        to: email,
-        subject: template.subject,
-        text: template.text,
-        html: template.html,
-      })
-      await logAdminActivity({
-        adminEmail: session.user.email,
-        action: "echeance_lien_carte",
-        targetType: "user",
-        targetId: user.id,
-        details: {
-          echeanceId: echeance.id,
-          amount: echeance.amount,
-          paymentId: refreshed.paymentId,
-          emailSent: sent,
-          reused: true,
-        },
-      })
-      const echeances = await loadClientEcheances(userId)
-      if (!sent) {
-        return NextResponse.json({
-          ...emailNotSentBody(),
-          reused: true,
-          checkoutUrl: refreshed.checkoutUrl,
-          amount: echeance.amount,
-          paymentId: refreshed.paymentId,
-          echeances,
-        })
+      checkoutUrl = refreshed.checkoutUrl
+      paymentId = refreshed.paymentId
+    } else {
+      if (!mollie) {
+        return NextResponse.json({ error: "Mollie non configuré" }, { status: 500 })
       }
-      return NextResponse.json({
-        ok: true,
-        reused: true,
-        sentTo: email,
+      const created = await createStoredCardPayment({
+        mollie,
+        userId: user.id,
         amount: echeance.amount,
-        paymentId: refreshed.paymentId,
-        checkoutUrl: refreshed.checkoutUrl,
-        echeances,
+        description: `${echeance.label} — carte — ${raisonSociale}`,
+        redirectTo: "/espace-client",
+        metadata: { ...metadata, cardLinkEmailSent: "false" },
       })
+      if (created.kind === "blocked") {
+        return NextResponse.json({ error: created.message }, { status: 502 })
+      }
+      checkoutUrl = created.checkoutUrl
+      paymentId = created.paymentId
     }
 
-    if (!mollie) {
-      return NextResponse.json({ error: "Mollie non configuré" }, { status: 500 })
+    let sent = false
+    if (shouldSendCardEmail) {
+      const template = EMAIL_TEMPLATES.paiementEcheanceCarte(raisonSociale, echeance.label, echeance.amount, checkoutUrl, email)
+      sent = await sendEmail({ to: email, subject: template.subject, text: template.text, html: template.html })
+      if (sent) {
+        const row = await prisma.payment.findUnique({
+          where: { molliePaymentId: paymentId },
+          select: { metadata: true },
+        })
+        if (row) {
+          await prisma.payment.updateMany({
+            where: { userId, molliePaymentId: paymentId, status: "pending", metadata: row.metadata },
+            data: {
+              metadata: JSON.stringify({
+                ...stringRecordFromMetadata(row.metadata),
+                cardLinkEmailSent: "true",
+                cardLinkSentAt: new Date().toISOString(),
+              }),
+            },
+          })
+        }
+      }
     }
 
-    const created = await createStoredCardPayment({
-      mollie,
-      userId: user.id,
-      amount: echeance.amount,
-      description: `${echeance.label} — carte — ${raisonSociale}`,
-      redirectTo: "/espace-client",
-      metadata,
-    })
-    if (created.kind === "blocked") {
-      return NextResponse.json({ error: created.message }, { status: 502 })
-    }
-    const checkoutUrl = created.checkoutUrl
-    const paymentId = created.paymentId
-
-    const template = EMAIL_TEMPLATES.paiementEcheanceCarte(
-      raisonSociale,
-      echeance.label,
-      echeance.amount,
-      checkoutUrl,
-      email
-    )
-    const sent = await sendEmail({
-      to: email,
-      subject: template.subject,
-      text: template.text,
-      html: template.html,
-    })
-
+    const reused = refreshed.kind === "open"
     await logAdminActivity({
       adminEmail: session.user.email,
       action: "echeance_lien_carte",
       targetType: "user",
       targetId: user.id,
-      details: { echeanceId: echeance.id, amount: echeance.amount, paymentId, emailSent: sent },
+      details: { echeanceId: echeance.id, amount: echeance.amount, paymentId, emailSent: sent, reused },
     })
 
     const echeances = await loadClientEcheances(userId)
-    if (!sent) {
-      return NextResponse.json({
-        ...emailNotSentBody(),
-        checkoutUrl,
-        amount: echeance.amount,
-        paymentId,
-        echeances,
-      })
-    }
-
-    return NextResponse.json({
-      ok: true,
-      sentTo: email,
+    const result = {
+      reused,
       amount: echeance.amount,
       paymentId,
       checkoutUrl,
       echeances,
-    })
+    }
+    return NextResponse.json(
+      shouldSendCardEmail && !sent
+        ? { ...emailNotSentBody(), ...result }
+        : { ok: true, emailSent: sent, ...(sent && { sentTo: email }), ...result }
+    )
   } catch (error) {
     console.error("[gestion/clients/echeances]", error)
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 })

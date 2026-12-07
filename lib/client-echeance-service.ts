@@ -7,8 +7,12 @@ import {
   attachOpenCardLinks,
   buildClientEcheances,
   installmentFromPaymentMetadata,
+  paymentMethodLabel,
   paidAttestationMoments,
+  readOpenCardTarget,
+  sepaDebitIsInFlight,
   selectEcheancesASuivre,
+  stringRecordFromMetadata,
   type ClientEcheance,
   type EcheanceASuivre,
 } from "@/lib/client-echeances"
@@ -38,6 +42,7 @@ function annualPremiumFromDocument(data: string): number | null {
 
 type EcheanceSubscription = {
   id: string
+  status?: string
   primeAnnuelle: number
   firstTrimesterPaidAt: Date | null
   trimestresSepaPayes: number
@@ -74,28 +79,43 @@ function echeancesFromLoadedRecords(input: {
   contractCreatedAt: Date | null
 }): ClientEcheance[] {
   const { subscription, payments, fees, documents, contractPremium, contractCreatedAt } = input
-  const documentPremium = documents
-    .map((document) => annualPremiumFromDocument(document.data))
-    .find((value): value is number => value != null) ?? null
-  const documentAnchor = documents.find((document) => annualPremiumFromDocument(document.data) != null)?.createdAt ?? null
+  const document = documents.find((row) => annualPremiumFromDocument(row.data) != null)
+  const documentData = document ? parseJsonObject(document.data) : {}
+  const documentPremium = positiveNumber(documentData.primeAnnuelle)
+  const documentPeriodicite = typeof documentData.periodicitePrelevement === "string" ? documentData.periodicitePrelevement : null
   const attestationPaidAt = paidAttestationMoments(payments)
+  const otherSettlements = new Map<string, { paidAt: Date; method: string | null }>()
   const explicitPaidInstallments = payments.flatMap((payment) => {
     if (payment.status !== "paid") return []
-    const installment = installmentFromPaymentMetadata(payment.metadata)
-    if (!installment) return []
-    return [{ installment, paidAt: payment.paidAt ?? payment.createdAt }]
+    const paidAt = payment.paidAt ?? payment.createdAt
+    const method = paymentMethodLabel(payment.metadata, payment.molliePaymentId)
+    const adoptedId = readOpenCardTarget(payment.metadata)?.echeanceId
+    const match = /^decennale:(\d{1,2})$/.exec(adoptedId ?? "")
+    const installment = installmentFromPaymentMetadata(payment.metadata) ?? (match ? Number(match[1]) : null)
+    if (installment) return [{ installment, paidAt, method }]
+    const metadata = stringRecordFromMetadata(payment.metadata)
+    const id = metadata.echeanceId || adoptedId ||
+      (metadata.avenantFeeId ? `avenant:${metadata.avenantFeeId}` : metadata.attestationId ? `attestation:${metadata.attestationId}` : null)
+    const previous = id && otherSettlements.get(id)
+    if (id && (!previous || previous.paidAt <= paidAt)) otherSettlements.set(id, { paidAt, method })
+    return []
   })
+  const pendingId = subscription?.sepaPendingPaymentId?.trim()
 
   return attachOpenCardLinks(buildClientEcheances({
     primeAnnuelle: subscription && subscription.primeAnnuelle > 0
       ? subscription.primeAnnuelle
       : documentPremium ?? contractPremium,
-    anchorDate: subscription?.firstTrimesterPaidAt ?? documentAnchor ?? contractCreatedAt,
+    anchorDate: subscription?.firstTrimesterPaidAt ?? document?.createdAt ?? contractCreatedAt,
     firstTrimesterPaidAt: subscription?.firstTrimesterPaidAt ?? null,
     trimestresSepaPayes: subscription?.trimestresSepaPayes ?? 0,
     sepaSubscriptionId: subscription?.id ?? null,
     sepaLastError: subscription?.lastError ?? null,
-    periodicite: subscription?.periodicite,
+    periodicite: subscription ? subscription.periodicite : documentPeriodicite,
+    sepaInProgress: subscription?.status !== "cancelled" && sepaDebitIsInFlight({
+      sepaPendingPaymentId: pendingId,
+      localPayment: pendingId ? payments.find((payment) => payment.molliePaymentId === pendingId) : null,
+    }),
     explicitPaidInstallments,
     avenantFees: fees,
     suspendedAttestations: documents.flatMap((document) => {
@@ -113,6 +133,9 @@ function echeancesFromLoadedRecords(input: {
         paidAt,
       }]
     }),
+  }).map((row) => {
+    const settlement = row.paid && otherSettlements.get(row.id)
+    return settlement ? { ...row, paidAt: settlement.paidAt.toISOString(), paidMethod: settlement.method } : row
   }), payments)
 }
 
@@ -230,6 +253,7 @@ export async function loadEcheancesASuivre(now = new Date()): Promise<EcheanceAS
         select: {
           id: true,
           userId: true,
+          status: true,
           primeAnnuelle: true,
           periodicite: true,
           firstTrimesterPaidAt: true,

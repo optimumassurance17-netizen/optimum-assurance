@@ -23,7 +23,6 @@ import {
   insuranceProductHasFic,
   insuranceContractScheduleDownloadable,
 } from "@/lib/insurance-product"
-import { echeanceDomId } from "@/lib/client-echeances"
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import {
   canValidateDoPaymentManually,
@@ -32,6 +31,7 @@ import {
 } from "@/components/gestion/ValidateDoPaymentButton"
 import { ValidateRcPaymentButton } from "@/components/gestion/ValidateRcPaymentButton"
 import { ClientPaymentPanel, type ClientPaymentHistoryRow } from "@/components/gestion/ClientPaymentPanel"
+import { ClientEcheancePanel, type EcheanceAction, type GestionEcheance } from "@/components/gestion/ClientEcheancePanel"
 import type { GestionPaymentLink } from "@/lib/gestion-payment-history"
 import { rcManualPaymentAction } from "@/lib/rc-manual-payment"
 import { readResponseJson } from "@/lib/read-response-json"
@@ -238,19 +238,7 @@ interface ClientData {
   payments: ClientPaymentHistoryRow[]
   otherPaymentLinks?: GestionPaymentLink[]
   avenantFees: { id: string; amount: number; status: string; createdAt: string }[]
-  echeances?: {
-    id: string
-    label: string
-    amount: number
-    dueDate: string | null
-    paid: boolean
-    paidAt: string | null
-    cardLinkStatus?: "none" | "open" | "expired"
-    checkoutUrl?: string | null
-    cardLinkSentAt?: string | null
-    sepaFailure?: string | null
-    clientNotifiedAt?: string | null
-  }[]
+  echeances?: GestionEcheance[]
   sepa?: {
     present: boolean
     status: string | null
@@ -515,15 +503,15 @@ export default function ClientDetailPage() {
 
   const { user, documents, payments, avenantFees } = data
   const echeances = data.echeances ?? []
-  const echeanceLinks = echeances.flatMap(({ id, label, amount, paid, cardLinkStatus, checkoutUrl }) =>
-    !paid && cardLinkStatus === "open" && checkoutUrl ? [{ id, label, amount, checkoutUrl }] : []
+  const echeanceLinks = echeances.flatMap(({ id, label, amount, paid, sepaInProgress, cardLinkStatus, checkoutUrl }) =>
+    !paid && !sepaInProgress && cardLinkStatus === "open" && checkoutUrl ? [{ id, label, amount, checkoutUrl }] : []
   )
   const liensPaiement = [...new Map([...echeanceLinks, ...(data.otherPaymentLinks ?? [])]
     .map((link) => [link.checkoutUrl, link])).values()]
   const prochaineEcheance = echeances.find((echeance) => !echeance.paid && echeance.amount > 0) ?? null
   const sepaEnCours = data.sepa?.pendingLabel === "Prélèvement SEPA"
   const prochaineEcheanceImpayee = prochaineEcheance && liensPaiement.length === 0 &&
-    !(prochaineEcheance.id.startsWith("decennale:") && sepaEnCours)
+    !prochaineEcheance.sepaInProgress && !(prochaineEcheance.id.startsWith("decennale:") && sepaEnCours)
     ? prochaineEcheance : null
   const copyPaymentLink = async (url: string) => {
     try {
@@ -712,7 +700,7 @@ export default function ClientDetailPage() {
 
   const handleEcheance = async (
     echeanceId: string,
-    action: "carte" | "regler" | "virement" | "prevenir",
+    action: EcheanceAction,
     reference?: string
   ) => {
     if (action === "virement" && !reference?.trim()) {
@@ -747,9 +735,20 @@ export default function ClientDetailPage() {
       if (body.echeances) {
         setData((current) => (current ? { ...current, echeances: body.echeances } : current))
       }
-      const reload = await fetch(`/api/gestion/clients/${clientId}`)
-      if (reload.ok) {
-        setData(await readResponseJson<ClientData>(reload))
+      try {
+        const reload = await fetch(`/api/gestion/clients/${clientId}`)
+        if (reload.ok) setData(await readResponseJson<ClientData>(reload))
+      } catch {
+        // Le résultat de l'action reste affiché même si le rechargement de la fiche échoue.
+      }
+      if (action === "lien") {
+        setToast({
+          message: body.alreadyPaid ? "Cette échéance est déjà réglée."
+            : body.reused ? "Lien de paiement existant récupéré. Aucun e-mail envoyé."
+              : "Lien de paiement créé. Aucun e-mail envoyé.",
+          type: "success",
+        })
+        return
       }
       if (action === "prevenir") {
         setToast({
@@ -777,7 +776,7 @@ export default function ClientDetailPage() {
           setToast({ message: "Cette échéance est déjà réglée.", type: "success" })
           return
         }
-        const recorded = "Virement direct enregistré"
+        const recorded = action === "virement" ? "Virement direct enregistré" : "Règlement manuel enregistré"
         setToast({
           message: body.emailSent === false
             ? body.warning || `${recorded}. Le reçu n'a pas pu être envoyé.`
@@ -1114,7 +1113,7 @@ export default function ClientDetailPage() {
               </a>
             ) : null}
             <a href="#echeances-client" className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#2d2d2d] text-gray-200 border border-gray-600 hover:text-white">
-              Échéances
+              Échéancier
             </a>
             <a href="#paiements-client" className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#2d2d2d] text-gray-200 border border-gray-600 hover:text-white">
               Paiements
@@ -1154,6 +1153,21 @@ export default function ClientDetailPage() {
             onCopy={(url) => void copyPaymentLink(url)}
             onCreate={() => {
               if (prochaineEcheanceImpayee) void handleEcheance(prochaineEcheanceImpayee.id, "carte")
+            }}
+          />
+          <ClientEcheancePanel
+            rows={echeances}
+            busy={echeanceBusy}
+            onAction={(id, action) => void handleEcheance(id, action)}
+            onCopy={(url) => void copyPaymentLink(url)}
+            onVirement={(row) => {
+              setVirementReference("")
+              setVirementError(null)
+              setVirementModal({
+                echeanceId: row.id,
+                label: row.label,
+                amountLabel: `${row.amount.toLocaleString("fr-FR")} €`,
+              })
             }}
           />
           <div className="mb-4 rounded-xl border border-gray-700 bg-[#202020] p-4">
@@ -2695,15 +2709,7 @@ export default function ClientDetailPage() {
           </div>
         </section>
 
-        <section id="echeances-client" className="scroll-mt-24">
-          <h2 className="text-lg font-semibold text-white mb-2">Échéances</h2>
-          <p className="text-sm text-gray-300 mb-4">
-            Chaque échéance peut être envoyée en règlement par carte bancaire, marquée réglée, ou validée
-            lorsqu’un virement est arrivé sur le compte en dehors de Mollie. Un lien carte encore ouvert est renvoyé,
-            sans créer un second paiement. Après 7 jours, le lien déjà enregistré s’affiche comme expiré. Valider le
-            virement demande le libellé ou la date de la banque, ferme un lien carte encore ouvert et n’appelle pas
-            Mollie pour encaisser.
-          </p>
+        <section id="suivi-sepa-client" aria-label="Suivi du prélèvement SEPA" className="scroll-mt-24">
           {data.sepa ? (
             <div className="mb-4 rounded-xl border border-gray-700 bg-[#252525] p-4 text-sm text-gray-200">
               <p className="font-medium text-white">Prélèvement SEPA</p>
@@ -2727,137 +2733,6 @@ export default function ClientDetailPage() {
               ) : null}
             </div>
           ) : null}
-          <div className="bg-[#252525] rounded-xl overflow-hidden border border-gray-700">
-            {echeances.length === 0 ? (
-              <p className="p-4 text-gray-200">Aucune échéance sur cette fiche.</p>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-700">
-                    <th className="text-left p-4 font-medium">Échéance</th>
-                    <th className="text-left p-4 font-medium">Date</th>
-                    <th className="text-left p-4 font-medium">Montant</th>
-                    <th className="text-left p-4 font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {echeances.map((echeance) => (
-                    <tr id={echeanceDomId(echeance.id)} key={echeance.id} className="scroll-mt-24 border-b border-gray-700/50">
-                      <td className="p-4 text-white">
-                        <div>{echeance.label}</div>
-                        {echeance.sepaFailure ? (
-                          <p className="mt-1 max-w-sm text-xs text-red-300">Prélèvement refusé — {echeance.sepaFailure}</p>
-                        ) : null}
-                        {echeance.sepaFailure && echeance.clientNotifiedAt ? (
-                          <p className="mt-1 text-xs text-amber-100">
-                            Prévenu le {new Date(echeance.clientNotifiedAt).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}
-                          </p>
-                        ) : null}
-                      </td>
-                      <td className="p-4">
-                        {echeance.dueDate ? new Date(echeance.dueDate).toLocaleDateString("fr-FR") : "—"}
-                      </td>
-                      <td className="p-4">{echeance.amount.toLocaleString("fr-FR")} €</td>
-                      <td className="p-4">
-                        {echeance.paid ? (
-                          <span className="inline-flex rounded-lg bg-green-900/50 px-3 py-1.5 text-xs font-semibold text-green-200">
-                            Réglé
-                          </span>
-                        ) : (
-                          <div className="flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              disabled={echeanceBusy !== null}
-                              title={echeance.cardLinkStatus === "open" ? "Renvoyer le lien déjà ouvert" : "Envoyer un lien de paiement par carte"}
-                              onClick={() => void handleEcheance(echeance.id, "carte")}
-                              className="rounded-lg bg-[#2563eb] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1d4ed8] disabled:opacity-50"
-                            >
-                              {echeanceBusy === `${echeance.id}:carte`
-                                ? "Envoi…"
-                                : echeance.cardLinkStatus === "open"
-                                  ? "Lien envoyé"
-                                  : "Règlement par carte bancaire"}
-                            </button>
-                            {echeance.cardLinkStatus === "open" && echeance.checkoutUrl ? (
-                              <span className="flex min-w-[12rem] max-w-xs flex-col gap-1 self-center">
-                                <a
-                                  href={echeance.checkoutUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="break-all text-xs text-sky-300 underline"
-                                >
-                                  {echeance.checkoutUrl}
-                                </a>
-                                <button
-                                  type="button"
-                                  onClick={() => void copyPaymentLink(echeance.checkoutUrl!)}
-                                  className="self-start text-[11px] font-medium text-emerald-300 hover:text-emerald-200"
-                                >
-                                  Copier le lien
-                                </button>
-                                {echeance.cardLinkSentAt ? (
-                                  <span className="text-xs text-sky-200">
-                                    Envoyé le {new Date(echeance.cardLinkSentAt).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}
-                                  </span>
-                                ) : null}
-                              </span>
-                            ) : echeance.cardLinkStatus === "open" && echeance.cardLinkSentAt ? (
-                              <span className="self-center text-xs text-sky-200">
-                                Envoyé le {new Date(echeance.cardLinkSentAt).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}
-                              </span>
-                            ) : null}
-                            {echeance.cardLinkStatus === "expired" ? (
-                              <span className="self-center text-xs text-amber-200">
-                                Lien expiré
-                                {echeance.cardLinkSentAt
-                                  ? ` · envoyé le ${new Date(echeance.cardLinkSentAt).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}`
-                                  : ""}
-                              </span>
-                            ) : null}
-                            {echeance.sepaFailure ? (
-                              <button
-                                type="button"
-                                disabled={echeanceBusy !== null}
-                                onClick={() => void handleEcheance(echeance.id, "prevenir")}
-                                className="rounded-lg border border-red-400 px-3 py-1.5 text-xs font-semibold text-red-100 hover:border-red-300 disabled:opacity-50"
-                              >
-                                {echeanceBusy === `${echeance.id}:prevenir` ? "Envoi…" : "Prévenir le client"}
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              disabled={echeanceBusy !== null}
-                              title="Le virement est arrivé sur le compte, en dehors de Mollie"
-                              onClick={() => {
-                                setVirementReference("")
-                                setVirementError(null)
-                                setVirementModal({
-                                  echeanceId: echeance.id,
-                                  label: echeance.label,
-                                  amountLabel: `${echeance.amount.toLocaleString("fr-FR")} €`,
-                                })
-                              }}
-                              className="rounded-lg border border-emerald-600 px-3 py-1.5 text-xs font-semibold text-emerald-100 hover:border-emerald-400 disabled:opacity-50"
-                            >
-                              {echeanceBusy === `${echeance.id}:virement` ? "…" : "Virement reçu"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={echeanceBusy !== null}
-                              onClick={() => void handleEcheance(echeance.id, "regler")}
-                              className="rounded-lg border border-gray-500 px-3 py-1.5 text-xs font-semibold text-white hover:border-green-400 disabled:opacity-50"
-                            >
-                              {echeanceBusy === `${echeance.id}:regler` ? "…" : "Régler"}
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
         </section>
 
         <section id="supprimer-fiche" className="scroll-mt-24 border border-red-900/60 rounded-xl p-6 bg-red-950/20">
