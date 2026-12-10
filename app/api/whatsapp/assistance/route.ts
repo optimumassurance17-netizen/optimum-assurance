@@ -10,6 +10,6 @@ export function GET(request: NextRequest) {
 
   return NextResponse.redirect(buildWhatsAppExternalUrl(getWhatsAppSupportNumber(), message), {
     status: 302,
-    headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+    headers: { "Cache-Control": "no-store" },
   })
 }
