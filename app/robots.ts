@@ -1,4 +1,4 @@
-import { MetadataRoute } from "next"
+import type { MetadataRoute } from "next"
 import { SITE_URL } from "@/lib/site-url"
 
 /**
@@ -17,6 +17,18 @@ export default function robots(): MetadataRoute.Robots {
         // Googlebot doit pouvoir récupérer ces endpoints, sinon GSC signale une ressource bloquée.
         allow: ["/", "/api/auth/"],
         disallow: ["/api/"],
+      },
+      {
+        // Ne pas inclure les agents de recherche (Googlebot, OAI-SearchBot, Claude-SearchBot, Applebot).
+        userAgent: [
+          "GPTBot",
+          "ClaudeBot",
+          "CCBot", // Archive publique Common Crawl, réutilisée pour l’entraînement.
+          "Applebot-Extended",
+          "Google-Extended", // Entraînement et ancrage hors Google Search.
+          "__usage_ai-training", // Signal d’opposition commun pour les fournisseurs qui le reconnaissent.
+        ],
+        disallow: "/",
       },
     ],
     host,
