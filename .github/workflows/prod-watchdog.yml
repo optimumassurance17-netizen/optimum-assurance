@@ -22,29 +22,30 @@ jobs:
 
       - name: Run production watchdog
         id: watchdog
-        continue-on-error: true
+        # Le shell bash explicite active pipefail : tee ne masque pas un échec de Node.
+        shell: bash
         env:
           PROD_WATCHDOG_URL: https://www.optimum-assurance.fr
         run: |
           node scripts/prod-watchdog.mjs 2>&1 | tee watchdog.log
-          status=${PIPESTATUS[0]}
-          {
-            echo "status=$status"
-            echo "log<<'EOF'"
-            cat watchdog.log
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-          exit 0
 
       - name: Create or update incident issue
-        if: steps.watchdog.outputs.status != '0'
+        if: failure() && steps.watchdog.outcome == 'failure'
         uses: actions/github-script@v8
         with:
           script: |
             const marker = '<!-- optimum-prod-watchdog -->'
             const title = '🚨 Production watchdog failed'
-            const log = `${{ steps.watchdog.outputs.log }}`
+            // Le rapport est une donnée : ne pas l'insérer dans le code JavaScript exécuté.
+            const fs = require('node:fs')
+            let log
+            try {
+              log = fs.readFileSync('watchdog.log', 'utf8')
+            } catch {
+              log = 'Rapport local indisponible. Consulter le journal du workflow.'
+            }
             const clipped = log.length > 50000 ? log.slice(-50000) : log
+            const fence = '`'.repeat(Math.max(2, ...(clipped.match(/`+/g) ?? []).map(run => run.length)) + 1)
             const body = `${marker}
             ## Production watchdog failed
 
@@ -62,9 +63,9 @@ jobs:
 
             ### Rapport
 
-            \`\`\`text
+            ${fence}text
             ${clipped}
-            \`\`\`
+            ${fence}
             `
 
             const { data: issues } = await github.rest.issues.listForRepo({
@@ -91,7 +92,3 @@ jobs:
                 labels: ['production-watchdog', 'bug'],
               })
             }
-
-      - name: Fail workflow on watchdog error
-        if: steps.watchdog.outputs.status != '0'
-        run: exit 1
