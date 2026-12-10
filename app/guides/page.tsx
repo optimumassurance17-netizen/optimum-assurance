@@ -27,7 +27,7 @@ const guidesIndexJsonLd = seoJsonLdGraph([
 export const metadata = {
   title: "Guides assurance décennale & dommage ouvrage | Obligation, sinistre, DO",
   description: truncateForDescription(
-    "Guides pratiques sur l'assurance décennale et la dommage ouvrage : obligation, sinistre, résiliation, auto-construction, clos et couvert. Pour pros BTP et maîtres d'ouvrage.",
+    "Guides pratiques sur l'assurance décennale et l’assurance dommages-ouvrage : obligation, sinistre, résiliation, auto-construction, clos et couvert. Pour pros BTP et maîtres d'ouvrage.",
     158
   ),
   alternates: { canonical: `${seoBaseUrl}/guides` },
@@ -62,7 +62,7 @@ export default function GuidesPage() {
           Guides assurance décennale et dommage ouvrage
         </h1>
         <p className="text-lg text-[#171717] mb-12">
-          Deux guides expliquent le fonctionnement de l&apos;assurance décennale et de la dommage ouvrage. Les autres précisent l&apos;obligation, le prix, l&apos;attestation et le dossier.
+          Deux guides expliquent le fonctionnement de l&apos;assurance décennale et de l’assurance dommages-ouvrage. Les autres précisent l&apos;obligation, le prix, l&apos;attestation et le dossier.
         </p>
 
         <div className="grid gap-4 sm:grid-cols-2 mb-12">

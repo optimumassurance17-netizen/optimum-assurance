@@ -21,7 +21,7 @@ export default function FAQPage() {
       <div className="max-w-2xl mx-auto px-6 py-12">
         <h1 className="text-3xl font-semibold mb-2 text-[#0a0a0a]">Questions fréquentes</h1>
         <p className="text-[#171717] mb-8">
-          Retrouvez les réponses sur l&apos;assurance décennale, le dommage ouvrage et les parcours de souscription.
+          Retrouvez les réponses sur l’assurance décennale, l’assurance dommages-ouvrage et les parcours de souscription.
           Liens directs :{" "}
           <a href="#parcours-client" className="text-[#2563eb] font-medium hover:underline">parcours client</a>
           {" · "}
@@ -42,7 +42,7 @@ export default function FAQPage() {
             href="/guides/fonctionnement-dommage-ouvrage"
             className="rounded-xl border border-slate-200 bg-white p-4 hover:border-[#2563eb]/40 hover:bg-slate-50 transition-all"
           >
-            <p className="font-semibold text-[#0a0a0a]">Comment fonctionne la dommage ouvrage</p>
+            <p className="font-semibold text-[#0a0a0a]">Comment fonctionne l’assurance dommages-ouvrage</p>
             <p className="mt-1 text-sm text-[#171717]">Préfinancement des réparations et délais de l&apos;assureur.</p>
           </Link>
           <Link

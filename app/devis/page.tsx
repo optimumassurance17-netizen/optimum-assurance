@@ -410,7 +410,7 @@ function DevisPageContent() {
         <div className="grid gap-3 sm:grid-cols-3 mb-8">
           {[
             ["Tarif indicatif immédiat", "Après saisie du SIRET, du CA et d'au moins une activité."],
-            ["SIRET pré-rempli", "Les 14 chiffres récupèrent automatiquement les coordonnées de l'entreprise."],
+            ["Coordonnées préremplies", "Saisissez les 14 chiffres de votre SIRET pour retrouver automatiquement les coordonnées de votre entreprise."],
             ["Reprise par email", `Après calcul du tarif, sauvegardez votre devis ${QUOTE_VALIDITY_DAYS} jours pour revenir plus tard.`],
           ].map(([title, body]) => (
             <div key={title} className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
@@ -453,7 +453,7 @@ function DevisPageContent() {
               </button>
             </div>
             <p className="text-sm text-[#171717] mt-2">
-              Les 14 chiffres remplissent automatiquement les coordonnées. Remplir relance la recherche.
+              La recherche démarre dès que les 14 chiffres sont saisis. Cliquez sur « Remplir » pour la relancer.
             </p>
             {sirene.error && (
               <p className="mt-3 text-sm text-red-600 font-medium">

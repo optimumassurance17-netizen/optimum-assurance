@@ -136,7 +136,7 @@ export const GUIDES_SEO = [
           "Un désordre purement esthétique, sans atteinte à la solidité ni à l'usage.",
           "Les dommages aux tiers pendant le chantier, qui relèvent de la responsabilité civile exploitation ou professionnelle.",
           "Un lot qui n'est pas écrit sur l'attestation.",
-          "La dommage ouvrage du client : elle préfinance les réparations du maître d'ouvrage, elle ne dispense pas l'entreprise d'être assurée.",
+          "L’assurance dommages-ouvrage du client : elle préfinance les réparations du maître d'ouvrage, elle ne dispense pas l'entreprise d'être assurée.",
         ],
       },
       {
@@ -168,7 +168,7 @@ export const GUIDES_SEO = [
       },
       {
         type: "p",
-        text: "Le maître d'ouvrage, lui, souscrit la dommage ouvrage avant l'ouverture du chantier. Les deux assurances se lisent ensemble : l'une couvre la responsabilité de l'entreprise, l'autre permet au propriétaire d'être indemnisé sans attendre le débat sur les responsabilités.",
+        text: "Le maître d'ouvrage, lui, souscrit l’assurance dommages-ouvrage avant l'ouverture du chantier. Les deux assurances se lisent ensemble : l'une couvre la responsabilité de l'entreprise, l'autre permet au propriétaire d'être indemnisé sans attendre le débat sur les responsabilités.",
       },
     ],
   },
@@ -345,7 +345,7 @@ export const GUIDES_SEO = [
     slug: "fonctionnement-dommage-ouvrage",
     title: "Comment fonctionne l'assurance dommage ouvrage ?",
     description:
-      "Le fonctionnement de la dommage ouvrage : souscription avant les travaux, préfinancement des réparations, délais de l'assureur et transmission à l'acquéreur.",
+      "Le fonctionnement de l’assurance dommages-ouvrage : souscription avant les travaux, préfinancement des réparations, délais de l'assureur et transmission à l'acquéreur.",
     h1: "Comment fonctionne l'assurance dommage ouvrage ?",
     shortAnswer:
       "Le maître d'ouvrage la souscrit avant l'ouverture du chantier. Elle paie les réparations de nature décennale sans attendre de désigner un responsable. L'assureur se prononce en principe sous 60 jours et présente une offre d'indemnité sous 90 jours, puis se retourne vers les constructeurs et leurs assureurs.",
@@ -354,7 +354,7 @@ export const GUIDES_SEO = [
     content: [
       {
         type: "p",
-        text: "La dommage ouvrage ne remplace pas l'assurance décennale des entreprises. Elle protège celui qui fait construire : particulier, vendeur, promoteur, mandataire du propriétaire ou syndic. Son rôle est de financer vite les réparations graves, puis de laisser l'assureur chercher les responsables. Ce guide décrit cet enchaînement. Le contrat souscrit précise les ouvrages, le montant et les exclusions.",
+        text: "L’assurance dommages-ouvrage ne remplace pas l'assurance décennale des entreprises. Elle protège celui qui fait construire : particulier, vendeur, promoteur, mandataire du propriétaire ou syndic. Son rôle est de financer vite les réparations graves, puis de laisser l'assureur chercher les responsables. Ce guide décrit cet enchaînement. Le contrat souscrit précise les ouvrages, le montant et les exclusions.",
       },
       {
         type: "h2",
@@ -396,7 +396,7 @@ export const GUIDES_SEO = [
       },
       {
         type: "p",
-        text: "La garantie joue pleinement après la garantie de parfait achèvement, donc un an après la réception. Pendant cette première année, c'est l'entrepreneur qui répare les défauts signalés. La dommage ouvrage peut toutefois financer les réparations plus tôt dans deux cas.",
+        text: "La garantie joue pleinement après la garantie de parfait achèvement, donc un an après la réception. Pendant cette première année, c'est l'entrepreneur qui répare les défauts signalés. L’assurance dommages-ouvrage peut toutefois financer les réparations plus tôt dans deux cas.",
       },
       {
         type: "ul",
@@ -460,7 +460,7 @@ export const GUIDES_SEO = [
       },
       {
         type: "p",
-        text: "Le maître d'ouvrage peut saisir le Bureau central de tarification. Celui-ci fixe le tarif de la dommage ouvrage auprès de l'assureur choisi. Ce recours ne dispense pas de constituer un dossier : permis, coût, plans, étude de sol lorsqu'elle existe, et attestations des entreprises.",
+        text: "Le maître d'ouvrage peut saisir le Bureau central de tarification. Celui-ci fixe le tarif de l’assurance dommages-ouvrage auprès de l'assureur choisi. Ce recours ne dispense pas de constituer un dossier : permis, coût, plans, étude de sol lorsqu'elle existe, et attestations des entreprises.",
       },
       {
         type: "h2",
@@ -489,7 +489,7 @@ export const GUIDES_SEO = [
       "Tout savoir sur l'obligation d'assurance dommage ouvrage : qui doit souscrire, quand, sanctions. Constructeurs, promoteurs, particuliers en auto-construction.",
     h1: "L'assurance dommage ouvrage est-elle obligatoire ?",
     shortAnswer:
-      "Oui. La dommage ouvrage doit être souscrite par le maître d'ouvrage avant le début des travaux. Elle sert à préfinancer rapidement les réparations relevant de la garantie décennale.",
+      "Oui. L’assurance dommages-ouvrage doit être souscrite par le maître d'ouvrage avant le début des travaux. Elle sert à préfinancer rapidement les réparations relevant de la garantie décennale.",
     content: [
       { type: "p", text: "Oui. L'assurance dommage ouvrage (DO) est obligatoire pour tout maître d'ouvrage qui fait réaliser des travaux de construction. Elle couvre les dommages matériels affectant la solidité de l'ouvrage, pendant la construction et jusqu'à 10 ans après réception." },
       { type: "h2", text: "Qui est concerné ?" },
@@ -499,7 +499,7 @@ export const GUIDES_SEO = [
       { type: "h2", text: "Quelles sanctions ?" },
       { type: "p", text: "Sans assurance dommage ouvrage, vous ne pouvez pas faire réaliser les travaux. Les entreprises BTP exigent l'attestation avant de signer. En cas de sinistre non couvert, vous assumez seul les dommages." },
       { type: "h2", text: "Pourquoi la DO accélère-t-elle l'indemnisation ?" },
-      { type: "p", text: "La dommage ouvrage a pour objectif de préfinancer rapidement les réparations relevant de la garantie décennale, sans attendre qu'un tribunal détermine les responsabilités de chaque intervenant. C'est ce qui la rend précieuse pour un maître d'ouvrage qui veut sécuriser son chantier et son budget." },
+      { type: "p", text: "L’assurance dommages-ouvrage a pour objectif de préfinancer rapidement les réparations relevant de la garantie décennale, sans attendre qu'un tribunal détermine les responsabilités de chaque intervenant. C'est ce qui la rend précieuse pour un maître d'ouvrage qui veut sécuriser son chantier et son budget." },
       { type: "h2", text: "Est-ce utile pour un particulier qui garde le bien ?" },
       { type: "p", text: "Oui. Même si vous n'envisagez pas de vendre immédiatement, la DO protège votre patrimoine en cas de désordre lourd pendant les 10 années suivant la réception. Elle reste aussi un argument fort si vous revendez le bien avant la fin de la période décennale." },
     ],
@@ -677,16 +677,16 @@ export const GUIDES_SEO = [
     slug: "decennale-ou-dommage-ouvrage",
     title: "Décennale ou dommage ouvrage : qui souscrit quoi ?",
     description:
-      "La décennale est l'assurance du constructeur. La dommage ouvrage est celle du maître d'ouvrage. Les deux se complètent et ne se remplacent pas.",
-    h1: "Faut-il une décennale ou une dommage ouvrage ?",
+      "La décennale est l'assurance du constructeur. L’assurance dommages-ouvrage est celle du maître d'ouvrage. Les deux se complètent et ne se remplacent pas.",
+    h1: "Faut-il une assurance décennale ou une assurance dommages-ouvrage ?",
     shortAnswer:
-      "L'entreprise qui réalise les travaux souscrit la décennale. La personne qui fait construire ou qui vend l'ouvrage souscrit la dommage ouvrage. L'une ne remplace pas l'autre.",
+      "L'entreprise qui réalise les travaux souscrit la décennale. La personne qui fait construire ou qui vend l'ouvrage souscrit l’assurance dommages-ouvrage. L'une ne remplace pas l'autre.",
     datePublished: "2026-10-01T09:30:00+02:00",
     dateModified: "2026-10-01T09:30:00+02:00",
     content: [
       {
         type: "p",
-        text: "Ces deux assurances portent sur les mêmes grands désordres de construction, mais elles ne protègent pas la même personne. La décennale couvre la responsabilité du professionnel du bâtiment. La dommage ouvrage permet au maître d'ouvrage d'être indemnisé pour la réparation, sans attendre que les responsabilités soient tranchées entre les intervenants.",
+        text: "Ces deux assurances portent sur les mêmes grands désordres de construction, mais elles ne protègent pas la même personne. La décennale couvre la responsabilité du professionnel du bâtiment. L’assurance dommages-ouvrage permet au maître d'ouvrage d'être indemnisé pour la réparation, sans attendre que les responsabilités soient tranchées entre les intervenants.",
       },
       {
         type: "h2",
@@ -702,7 +702,7 @@ export const GUIDES_SEO = [
       },
       {
         type: "p",
-        text: "Particulier qui fait construire, vendeur d'un immeuble à construire, constructeur de maison individuelle ou promoteur : la dommage ouvrage est en principe obligatoire avant l'ouverture du chantier. En cas de désordre grave après réception, elle finance les travaux de réparation, puis l'assureur se retourne vers les responsables et leurs assureurs décennaux.",
+        text: "Particulier qui fait construire, vendeur d'un immeuble à construire, constructeur de maison individuelle ou promoteur : l’assurance dommages-ouvrage est en principe obligatoire avant l'ouverture du chantier. En cas de désordre grave après réception, elle finance les travaux de réparation, puis l'assureur se retourne vers les responsables et leurs assureurs décennaux.",
       },
       {
         type: "h2",
@@ -710,7 +710,7 @@ export const GUIDES_SEO = [
       },
       {
         type: "p",
-        text: "Sans dommage ouvrage, le propriétaire peut rester bloqué le temps d'un débat sur la responsabilité. Sans décennale, l'entreprise n'a pas le droit d'intervenir et la dommage ouvrage devient plus difficile à placer. Sur un même chantier, les attestations des entreprises et le contrat dommage ouvrage se lisent ensemble.",
+        text: "Sans dommage ouvrage, le propriétaire peut rester bloqué le temps d'un débat sur la responsabilité. Sans décennale, l'entreprise n'a pas le droit d'intervenir et l’assurance dommages-ouvrage devient plus difficile à placer. Sur un même chantier, les attestations des entreprises et le contrat dommage ouvrage se lisent ensemble.",
       },
     ],
   },
@@ -719,10 +719,10 @@ export const GUIDES_SEO = [
     slug: "quand-souscrire-dommage-ouvrage",
     title: "Quand souscrire l'assurance dommage ouvrage ?",
     description:
-      "La dommage ouvrage se prépare avant l'ouverture du chantier. Permis, coût des travaux et intervenants doivent être assez avancés pour lancer l'étude.",
-    h1: "À quel moment souscrire la dommage ouvrage ?",
+      "L’assurance dommages-ouvrage se prépare avant l'ouverture du chantier. Permis, coût des travaux et intervenants doivent être assez avancés pour lancer l'étude.",
+    h1: "À quel moment souscrire l’assurance dommages-ouvrage ?",
     shortAnswer:
-      "La dommage ouvrage se souscrit avant l'ouverture du chantier, dès que le projet, le coût et les intervenants sont suffisamment connus. Attendre la fin du gros œuvre complique le placement et peut retarder les travaux.",
+      "L’assurance dommages-ouvrage se souscrit avant l'ouverture du chantier, dès que le projet, le coût et les intervenants sont suffisamment connus. Attendre la fin du gros œuvre complique le placement et peut retarder les travaux.",
     datePublished: "2026-10-01T09:40:00+02:00",
     dateModified: "2026-10-01T09:40:00+02:00",
     content: [
@@ -752,7 +752,7 @@ export const GUIDES_SEO = [
       },
       {
         type: "p",
-        text: "Le contrat se signe électroniquement. Le règlement de la dommage ouvrage se fait par virement. L'attestation est délivrée après réception des fonds, pas au moment de la simple demande de devis. Le maître d'ouvrage peut ensuite la remettre à la banque, au notaire ou aux entreprises.",
+        text: "Le contrat se signe électroniquement. Le règlement de l’assurance dommages-ouvrage se fait par virement. L'attestation est délivrée après réception des fonds, pas au moment de la simple demande de devis. Le maître d'ouvrage peut ensuite la remettre à la banque, au notaire ou aux entreprises.",
       },
     ],
   },
@@ -761,8 +761,8 @@ export const GUIDES_SEO = [
     slug: "dossier-dommage-ouvrage",
     title: "Dossier dommage ouvrage : les pièces à préparer",
     description:
-      "Permis, plans, coût des travaux, étude de sol et attestations des entreprises : les pièces qui permettent d'étudier une dommage ouvrage sans retard.",
-    h1: "Quelles pièces préparer pour une dommage ouvrage ?",
+      "Permis, plans, coût des travaux, étude de sol et attestations des entreprises : les pièces à fournir pour faire étudier votre demande d’assurance dommages-ouvrage.",
+    h1: "Quelles pièces préparer pour une demande d’assurance dommages-ouvrage ?",
     shortAnswer:
       "Un dossier dommage ouvrage décrit l'opération, son coût, le terrain et les intervenants. Permis, plans, étude de sol et attestations décennales des entreprises évitent les allers-retours.",
     datePublished: "2026-10-01T09:50:00+02:00",
@@ -770,7 +770,7 @@ export const GUIDES_SEO = [
     content: [
       {
         type: "p",
-        text: "La dommage ouvrage n'est pas tarifée comme un produit instantané. L'étude a besoin de savoir ce qui est construit, pour quel montant, par qui, et sur quel terrain. Un dossier incomplet n'est pas refusé d'office, mais il allonge le délai avant un prix ferme.",
+        text: "L’assurance dommages-ouvrage n'est pas tarifée comme un produit instantané. L'étude a besoin de savoir ce qui est construit, pour quel montant, par qui, et sur quel terrain. Un dossier incomplet n'est pas refusé d'office, mais il allonge le délai avant un prix ferme.",
       },
       {
         type: "h2",

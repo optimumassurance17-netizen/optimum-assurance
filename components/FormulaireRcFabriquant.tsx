@@ -175,7 +175,7 @@ export function FormulaireRcFabriquant() {
       <div className="rounded-2xl border border-emerald-200 bg-emerald-50/90 p-8 text-center">
         <p className="text-lg font-semibold text-emerald-900 mb-2">Demande envoyée</p>
         <p className="text-slate-700 text-sm mb-6">
-          Nous avons bien reçu votre demande de devis RC Fabriquant. Un conseiller vous recontacte en général sous{" "}
+          Nous avons bien reçu votre demande de devis RC fabricant. Un conseiller vous recontacte en général sous{" "}
           <strong>24 à 48 h ouvrées</strong>. Un email de confirmation vient de vous être envoyé.
         </p>
         <Link href="/" className="text-blue-600 font-semibold hover:underline">

@@ -131,7 +131,7 @@ export function HeaderClient() {
                 Devis décennale — 3 min
               </Link>
               <div className="border-b border-slate-200 px-4 py-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">RC fabriquant</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">RC fabricant</p>
               </div>
               <Link
                 href="/devis-rc-fabriquant"
@@ -139,7 +139,7 @@ export function HeaderClient() {
                 onClick={() => setDevisOpen(false)}
                 className="flex min-h-[44px] items-center whitespace-nowrap px-4 py-3.5 font-medium text-slate-900 hover:bg-teal-50 active:bg-teal-50"
               >
-                Demande RC fabriquant — étude
+                Demande RC fabricant — étude
               </Link>
               <div className="border-b border-slate-200 px-4 py-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Assurance titre</p>
@@ -161,7 +161,7 @@ export function HeaderClient() {
                 onClick={() => setDevisOpen(false)}
                 className="flex min-h-[44px] items-center whitespace-nowrap px-4 py-3.5 font-medium text-slate-900 hover:bg-blue-50 active:bg-blue-50"
               >
-                Devis dommage ouvrage — 24h
+                Devis dommage ouvrage — 24 h
               </Link>
               <Link
                 href="/dommage-ouvrage"
@@ -213,7 +213,7 @@ export function HeaderClient() {
               className="rounded-xl bg-teal-50 px-4 py-3.5 text-center text-base font-semibold text-teal-800 active:bg-teal-100"
               onClick={() => setMobileOpen(false)}
             >
-              RC fabriquant
+              RC fabricant
             </Link>
             <Link
               href="/assurance-titre"

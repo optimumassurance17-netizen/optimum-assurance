@@ -213,7 +213,7 @@ export default async function DommageOuvragePage({
             Devis dommage ouvrage
           </Link>
           <p className="text-sm text-[#171717]">
-            Devis sous 24h • Auto-construction acceptée • Clos et couvert possible
+            Devis sous 24 h • Auto-construction acceptée • Clos et couvert possible
           </p>
           <p className="text-sm">
             <Link href="/guides/obligation-dommage-ouvrage" className="text-[#2563eb] font-medium hover:underline">

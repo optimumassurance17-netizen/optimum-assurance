@@ -83,7 +83,7 @@ export default function DoVsDecennalePage() {
         <aside className="mb-8 rounded-2xl border border-blue-100 bg-blue-50 p-5">
           <p className="mb-2 text-sm font-bold uppercase tracking-wide text-blue-700">Réponse courte</p>
           <p className="text-base leading-relaxed text-[#0a0a0a]">
-            La dommage ouvrage est souscrite par le maître d’ouvrage pour préfinancer les réparations. La décennale est
+            L’assurance dommages-ouvrage est souscrite par le maître d’ouvrage pour préfinancer les réparations. La décennale est
             souscrite par les entreprises ou constructeurs pour couvrir leur responsabilité pendant 10 ans. Les deux
             assurances sont complémentaires.
           </p>
@@ -106,7 +106,7 @@ export default function DoVsDecennalePage() {
             </Link>{" "}
             et{" "}
             <Link href="/guides/fonctionnement-dommage-ouvrage" className="font-medium text-[#2563eb] hover:underline">
-              fonctionnement de la dommage ouvrage
+              fonctionnement de l’assurance dommages-ouvrage
             </Link>
             .
           </p>

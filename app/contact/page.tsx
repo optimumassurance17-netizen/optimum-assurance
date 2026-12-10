@@ -44,14 +44,14 @@ export default function ContactPage() {
       <div className="max-w-xl mx-auto px-4 sm:px-6 py-10 sm:py-14">
         <h1 className="text-3xl font-bold text-[#0a0a0a] mb-2">Nous contacter</h1>
         <p className="text-[#171717] mb-8">
-          Une question sur l&apos;assurance décennale ou le dommage ouvrage ? Remplissez le formulaire, nous vous répondrons sous 24h.
+          Une question sur l’assurance décennale ou l’assurance dommages-ouvrage ? Remplissez le formulaire : nous vous répondrons sous 24 h.
         </p>
 
         {done ? (
           <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl">
             <p className="font-semibold text-emerald-900 mb-2">Message envoyé ✓</p>
             <p className="text-emerald-800 text-sm">
-              Nous avons bien reçu votre message et vous répondrons à l&apos;adresse indiquée sous 24h.
+              Nous avons bien reçu votre message et vous répondrons à l&apos;adresse indiquée sous 24 h.
             </p>
             <button
               type="button"

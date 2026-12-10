@@ -10,7 +10,7 @@ const baseUrl = SITE_URL
 export const metadata = {
   title: absoluteBrandTitle("Avis clients | Décennale BTP et dommage ouvrage"),
   description:
-    "Découvrez les avis clients Optimum Assurance sur la décennale BTP et le dommage ouvrage : attestation rapide, parcours simple, tarifs compétitifs et accompagnement réactif.",
+    "Découvrez les avis clients Optimum Assurance sur la décennale BTP et l’assurance dommages-ouvrage : attestation rapide, parcours simple, tarifs compétitifs et accompagnement réactif.",
   keywords: ["avis assurance décennale", "témoignages décennale", "Optimum Assurance avis"],
   alternates: { canonical: `${baseUrl}/avis` },
   openGraph: {
@@ -25,7 +25,7 @@ export const metadata = {
   twitter: {
     card: "summary_large_image",
     title: "Avis clients Optimum Assurance",
-    description: "Témoignages sur la décennale BTP, le dommage ouvrage et le parcours client.",
+    description: "Témoignages sur la décennale BTP, l’assurance dommages-ouvrage et le parcours client.",
     images: [`${baseUrl}/opengraph-image`],
   },
 }

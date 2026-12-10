@@ -157,7 +157,7 @@ export default async function DoVillePage({
         <SeoTextBlock title="Page de référence">
           <p>{data.description}</p>
           <p>
-            La dommage ouvrage pour le profil <strong>{data.nom}</strong> est nationale. Un chantier à{" "}
+            L’assurance dommages-ouvrage pour le profil <strong>{data.nom}</strong> est nationale. Un chantier à{" "}
             <strong>{data.villeNom}</strong>
             {data.population != null ? (
               <> (agglomération d’environ {data.population.toLocaleString("fr-FR")} habitants)</>
