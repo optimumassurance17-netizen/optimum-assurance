@@ -162,3 +162,15 @@ done
 - Dev: qualite code + build + checks post-release.
 - Ops: monitoring quotidien + verification crons + suivi erreurs prod.
 - Owner: validation metier finale (devis, contrats, paiements, emails).
+
+## 9) Autoréparation des parcours
+
+Le job `journey-autorepair` du workflow **Production Watchdog** vérifie toutes les 30 minutes les pages publiques des parcours devis décennale et dommages-ouvrage, souscription, signature, mandat SEPA et confirmation Mollie. Il ne consulte que les pages en lecture (`GET`), sans identifiant de client ou de paiement. La redirection attendue vers la connexion n’est pas un incident.
+
+- Si une page échoue deux fois avec le même symptôme et que l’accueil reste disponible, le job lance un [agent Grok Build](https://cursor.com/docs/cloud-agent/api/endpoints). Une panne générale, une maintenance ou une réponse réseau indéterminée ne déclenchent pas de modification.
+- L’agent doit reproduire le défaut sur des données fictives, simuler les services externes, ajouter un test et proposer un correctif dans une PR. Il travaille sur une branche dédiée, sans fusion ni mise en production. S’il ne reproduit pas de bug de code, il s’arrête au diagnostic.
+- Un nouvel échec du même groupe de parcours sur le même commit de `main` retrouve le même agent. Le lien figure dans les logs du job. Les sondes vérifient la disponibilité et les marqueurs attendus du HTML : elles ne contrôlent pas chaque situation authentifiée, ne rejouent pas de paiement réel et ne lisent pas les logs Vercel contenant des données client.
+
+**Activation :** après fusion, ajouter `CURSOR_REPAIR_API_KEY` dans les secrets **GitHub Actions** du dépôt. Utiliser une clé API Grok Build autorisée à lancer des agents et limitée à ce dépôt ; l’intégration GitHub doit pouvoir y ouvrir une PR. Ne pas fournir de secrets ou de connexions de production à l’agent. Sans clé, les sondes restent actives et aucun agent n’est lancé. Pour désactiver le lancement, retirer ce secret.
+
+**Blocage détecté par le support :** dans **Actions → Production Watchdog → Run workflow**, choisir la branche `main` et le parcours concerné. Le mode ciblé demande un diagnostic avec les tests du parcours, sans fabriquer un constat de panne et sans envoyer à l’agent un message ou un identifiant client. Le choix `automatique` relance les sondes sans contourner la déduplication.

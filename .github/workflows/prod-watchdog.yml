@@ -5,6 +5,16 @@ on:
     # Toutes les 30 minutes.
     - cron: "*/30 * * * *"
   workflow_dispatch:
+    inputs:
+      parcours:
+        description: "Vérifier la production ou demander un diagnostic sur un parcours précis"
+        type: choice
+        default: automatique
+        options:
+          - automatique
+          - devis-decennale
+          - devis-do
+          - signature-sepa-paiement
 
 permissions:
   contents: read
@@ -92,3 +102,27 @@ jobs:
                 labels: ['production-watchdog', 'bug'],
               })
             }
+
+  journey-autorepair:
+    if: github.repository == 'optimumassurance17-netizen/optimum-assurance' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    concurrency:
+      group: production-journey-autorepair
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Vérifier les parcours et lancer un agent en cas de régression confirmée
+        env:
+          CURSOR_REPAIR_API_KEY: ${{ secrets.CURSOR_REPAIR_API_KEY }}
+          JOURNEY_REPAIR_SCENARIO: ${{ inputs.parcours }}
+        run: node scripts/journey-autorepair.mjs
