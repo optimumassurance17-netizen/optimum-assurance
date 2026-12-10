@@ -19,6 +19,11 @@ export function isIncidentKind(value: unknown): value is IncidentKind {
   return typeof value === "string" && Object.hasOwn(incidentAdvice, value)
 }
 
+export function isIncidentReference(value: unknown): value is string {
+  return typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
+}
+
 export function incidentMessage(kind: IncidentKind) {
   return incidentAdvice[kind]
 }
