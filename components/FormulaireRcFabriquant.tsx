@@ -241,7 +241,7 @@ export function FormulaireRcFabriquant() {
             <label htmlFor="rc-siret" className="block text-sm font-medium text-slate-800 mb-1">
               SIRET <span className="text-red-600">*</span> <span className="text-slate-500 font-normal">14 chiffres</span>
             </label>
-            <div className="flex gap-3">
+            <div className="flex flex-col gap-3 sm:flex-row">
               <input
                 id="rc-siret"
                 type="text"
@@ -254,7 +254,7 @@ export function FormulaireRcFabriquant() {
                   sirene.setError(null)
                   update("siret", e.target.value.replace(/\D/g, "").slice(0, 14))
                 }}
-                className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none font-mono"
+                className="min-w-0 flex-1 rounded-xl border border-slate-200 px-4 py-3 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none font-mono"
               />
               <button
                 type="button"

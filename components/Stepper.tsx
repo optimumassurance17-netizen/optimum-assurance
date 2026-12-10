@@ -41,9 +41,9 @@ export function Stepper({
           style={{ width: `${progress}%` }}
         />
       </div>
-      <div className="flex justify-between items-start">
+      <div className={`grid items-start gap-x-2 gap-y-4 sm:flex sm:gap-0 ${parcours === "do" ? "grid-cols-2" : "grid-cols-3"}`}>
         {steps.map((step, i) => (
-          <div key={step.id} className="flex items-center flex-1">
+          <div key={step.id} className="flex min-w-0 flex-1 items-center" aria-current={i === currentIndex ? "step" : undefined}>
             <div className="flex flex-col items-center flex-1 min-w-0">
               <div
                 className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold transition-all ${
@@ -56,12 +56,12 @@ export function Stepper({
               >
                 {i < currentIndex ? "✓" : i + 1}
               </div>
-              <span className={`text-[10px] sm:text-xs mt-2 block text-center font-medium leading-tight ${i <= currentIndex ? "text-[#0a0a0a]" : "text-[#171717]"}`} title={step.label}>
+              <span className={`mt-2 block w-full text-center text-[10px] font-medium leading-tight wrap-break-word sm:text-xs ${i <= currentIndex ? "text-[#0a0a0a]" : "text-[#171717]"}`} title={step.label}>
                 {step.label}
               </span>
             </div>
             {i < steps.length - 1 && (
-              <div className={`mx-2 mt-5 h-1 min-w-[8px] flex-1 rounded-full ${i < currentIndex ? "bg-blue-600" : "bg-slate-200"}`} />
+              <div className={`mx-2 mt-5 hidden h-1 min-w-2 flex-1 rounded-full sm:block ${i < currentIndex ? "bg-blue-600" : "bg-slate-200"}`} />
             )}
           </div>
         ))}
