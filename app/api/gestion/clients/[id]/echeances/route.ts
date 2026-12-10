@@ -85,15 +85,20 @@ async function checkLegacyPointage(db: Prisma.TransactionClient, mollie: MollieC
 }
 
 async function updateLegacyPointage(db: Prisma.TransactionClient, row: LegacyPointage, status: "paid" | "pending" | "failed", checkoutUrl?: string) {
+  const metadata = stringRecordFromMetadata(row.metadata)
   const updated = await db.payment.updateMany({
     where: { id: row.id, status: row.status, metadata: row.metadata },
     data: {
       status,
       ...(status !== "paid" ? { paidAt: null } : {}),
       metadata: JSON.stringify({
-        ...stringRecordFromMetadata(row.metadata),
+        ...metadata,
         molliePointageVerifieAt: new Date().toISOString(),
-        ...(checkoutUrl && { checkoutUrl }),
+        ...(checkoutUrl && {
+          checkoutUrl,
+          // Un ancien lien retrouvé ne prouve pas qu’un e-mail a été envoyé.
+          cardLinkEmailSent: metadata.cardLinkEmailSent ?? (metadata.cardLinkSentAt ? "true" : "false"),
+        }),
       }),
     },
   })

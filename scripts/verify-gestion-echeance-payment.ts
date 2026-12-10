@@ -364,6 +364,18 @@ test("revérifie un faux pointage et prépare le lien sans envoyer de courriel",
   assert.equal(emails, 0)
 })
 
+test("un lien ancien réutilisé sans e-mail n’est pas affiché comme envoyé", async () => {
+  setLegacy("paid")
+  remoteStatus = "open"
+  const result = await (await point("relancer", { sendEmail: false })).json()
+  assert.equal(result.reused, true)
+  assert.equal(result.emailSent, false)
+  assert.equal(legacy?.status, "pending")
+  assert.equal(JSON.parse(legacy!.metadata).cardLinkEmailSent, "false")
+  assert.equal(creations, 0)
+  assert.equal(emails, 0)
+})
+
 test("aucun envoi si l'état, le propriétaire ou le montant du paiement est incertain", async () => {
   setLegacy("paid")
   remoteMissing = true
