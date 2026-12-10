@@ -156,7 +156,7 @@ export async function GET(
       console.warn("[gestion/clients] vérification Mollie", error)
     }
 
-    const [documentRows, contratExcerpts, payments, avenantFees, notes, sinistres, userDocuments, insuranceContracts, devoirConseilLogs, devisAutonomy, rcFabriquantLeads, contractPayments] =
+    const [documentRows, contratExcerpts, payments, avenantFees, notes, sinistres, userDocuments, insuranceContracts, devoirConseilLogs, devisAutonomy, rcFabriquantLeads, contractPayments, contractWireLogs] =
       await Promise.all([
       prisma.document.findMany({
         where: { userId: id, type: { not: LOCAL_SIGNED_DOCUMENT_TYPE } },
@@ -257,6 +257,14 @@ export async function GET(
         }),
         [],
       ),
+      withSchemaDriftFallback(
+        () => prisma.contractActionLog.findMany({
+          where: { action: "payment_validated_manually", contract: { userId: id, productType: "rc_fabriquant" } },
+          select: { contractId: true, details: true },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        }),
+        [],
+      ),
     ])
 
     const contractById = new Map(insuranceContracts.map((c) => [c.id, c] as const))
@@ -354,7 +362,7 @@ export async function GET(
         if (document.type !== "contrat" || !isDecennaleContractData(document.data)) return false
         return extractStructuredActivities(parseJsonObject(document.data)).length > 0
       })
-    const paymentsForClient = buildGestionPaymentHistory(payments, contractPayments)
+    const paymentsForClient = buildGestionPaymentHistory(payments, contractPayments, contractWireLogs)
     const apiKey = process.env.MOLLIE_API_KEY
     let otherPaymentLinks: GestionPaymentLink[] = []
     if (apiKey) {

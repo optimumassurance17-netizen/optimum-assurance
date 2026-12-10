@@ -1,6 +1,7 @@
 import {
   cardLinkIsExpired, collapseSettledCardLinkPayments, describeClientPayment, installmentFromPaymentMetadata,
-  isDirectClientWire, legacyCardPointageId, molliePaymentIsOpen, readOpenCardTarget, stringRecordFromMetadata,
+  isDirectClientWire, legacyCardPointageId, molliePaymentIsOpen, normalizeVirementReference, readOpenCardTarget,
+  stringRecordFromMetadata,
 } from "@/lib/client-echeances"
 import { isPaymentLinkId } from "@/lib/card-link-lifetime"
 import { getInsuranceProductLabel } from "@/lib/insurance-product"
@@ -66,7 +67,24 @@ export function platformPaymentLabel(contract: PlatformPaymentRecord["contract"]
   return `${getInsuranceProductLabel(contract.productType)} ${contract.contractNumber}`
 }
 
-export function buildGestionPaymentHistory(payments: ClientPaymentRecord[], contractPayments: PlatformPaymentRecord[]) {
+type ContractWireLog = { contractId: string; details: string | null }
+const contractPaymentKey = (contractId: string, reference: string) => `${contractId}:${reference}`
+
+export function buildGestionPaymentHistory(
+  payments: ClientPaymentRecord[],
+  contractPayments: PlatformPaymentRecord[],
+  contractWireLogs: ContractWireLog[] = [],
+) {
+  const wireReferences = new Map<string, string>()
+  // Les références bancaires du RC sont dans le journal, pas dans la ligne de paiement.
+  for (const log of contractWireLogs) {
+    const { reference, virementReference } = stringRecordFromMetadata(log.details)
+    if (!reference?.startsWith("manual-rc-")) continue
+    const key = contractPaymentKey(log.contractId, reference)
+    const bankReference = normalizeVirementReference(virementReference)
+    if (bankReference && !wireReferences.has(key)) wireReferences.set(key, bankReference)
+  }
+
   return [
     ...collapseSettledCardLinkPayments(payments).map((payment) => {
       const { id, amount, status, paidAt, createdAt, metadata, molliePaymentId } = payment
@@ -89,7 +107,7 @@ export function buildGestionPaymentHistory(payments: ClientPaymentRecord[], cont
         methodLabel: isDirectClientWire(null, molliePaymentId) ? "Virement direct"
           : isMollieTransactionId(molliePaymentId) ? "Virement Mollie" : null,
         statusLabel: describeClientPayment({ status }).statusLabel,
-        virementReference: null,
+        virementReference: wireReferences.get(contractPaymentKey(contract.id, molliePaymentId)) ?? null,
         provenance: paymentProvenance(payment, null, true),
       }
     }),

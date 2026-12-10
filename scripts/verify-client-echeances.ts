@@ -86,12 +86,19 @@ const originHistory = buildGestionPaymentHistory([
 ], [
   { ...basePayment, id: "direct", molliePaymentId: "manual-do-contract", status: "paid", contract: insurance },
   { ...basePayment, id: "bank", molliePaymentId: "tr_bank", status: "paid", paidAt: historyNow, contract: insurance },
+  { ...basePayment, id: "rc", molliePaymentId: "manual-rc-1", status: "paid", contract: { ...insurance, id: "rc", productType: "rc_fabriquant" } },
+], [
+  { contractId: "other", details: '{"reference":"manual-rc-1","virementReference":"Autre contrat"}' },
+  { contractId: "rc", details: '{"reference":"manual-rc-2","virementReference":"Autre échéance"}' },
+  { contractId: "rc", details: '{"reference":"manual-rc-1","virementReference":" VIR  123 "}' },
+  { contractId: "rc", details: '{"reference":"manual-rc-1","virementReference":"Ancienne référence"}' },
 ])
 const paymentOrigins = new Map(originHistory.map(({ id, provenance }) => [id, provenance]))
 
 assert(paymentOrigins.get("collected")?.origin === "unverified", "le préfixe tr_ ne prouve pas l’encaissement")
 assert(paymentOrigins.get("manual")?.origin === "direct_wire" && paymentOrigins.get("manual")?.reference === null, "un virement pointé n’est jamais confirmé chez Mollie")
 assert(paymentOrigins.get("contract:direct")?.origin === "direct_wire", "un virement manuel de contrat conserve son origine")
+assert(originHistory.find((row) => row.id === "contract:rc")?.virementReference === "VIR 123", "le virement RC reprend la référence bancaire du bon contrat et de la bonne échéance")
 assert(paymentOrigins.get("contract:bank")?.origin === "mollie_confirmed", "le paiement confirmé et tracé au contrat garde sa référence")
 assert(paymentOrigins.get("card-verified")?.origin === "mollie_confirmed" && paymentOrigins.get("card-verified")?.verifiedAt === recorded, "le lien vérifié garde la date du contrôle")
 assert(paymentOrigins.get("card-effects")?.origin === "mollie_confirmed" && paymentOrigins.get("card-effects")?.verifiedAt === null, "ne pas inventer une date de vérification")
@@ -650,7 +657,7 @@ assert(
 )
 const clientRoute = readFileSync(new URL("../app/api/gestion/clients/[id]/route.ts", import.meta.url), "utf8")
 assert(dashboard.includes("collapseSettledCardLinkPayments"), "le tableau de bord retire le doublon de paiement carte")
-assert(clientRoute.includes("buildGestionPaymentHistory(payments, contractPayments)"), "la fiche regroupe l'historique des échéances et des contrats")
+assert(clientRoute.includes("buildGestionPaymentHistory(payments, contractPayments, contractWireLogs)"), "la fiche regroupe l’historique des échéances et des contrats")
 const gestionPage = readFileSync(new URL("../app/gestion/page.tsx", import.meta.url), "utf8")
 assert(gestionPage.includes("describeClientPayment"), "le suivi gestion distingue un virement d'un lien carte")
 assert(gestionPage.includes("openClientPaymentLink") && gestionPage.includes("paymentLinksByUser"), "chaque client de la gestion a son lien de paiement")
