@@ -309,7 +309,8 @@ const typeLabels: Record<string, string> = {
 
 function contractPdfLinks(contract: { id: string; productType: string; status?: string }): { href: string; label: string }[] {
   const links: { href: string; label: string }[] = []
-  if (insuranceProductHasBundledQuotePolicy(contract.productType) && contract.productType !== "do") {
+  const separateDoPolicy = contract.productType === "do" && contract.status === CONTRACT_STATUS.active
+  if (insuranceProductHasBundledQuotePolicy(contract.productType) && !separateDoPolicy) {
     links.push({ href: `/api/contracts/${contract.id}/pdf/quote`, label: "PDF devis + CP" })
   } else {
     links.push({ href: `/api/contracts/${contract.id}/pdf/quote`, label: "PDF devis" })
