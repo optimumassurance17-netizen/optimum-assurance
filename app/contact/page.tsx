@@ -50,7 +50,7 @@ export default function ContactPage() {
           <WhatsAppAssistanceLink className="inline-block rounded-xl bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800" />
         </section>
         <h2 className="mb-2 text-lg font-semibold text-[#0a0a0a]">Autres demandes</h2>
-        <p className="text-[#171717] mb-8">Pour une demande de devis, de partenariat ou une question générale, utilisez le formulaire ci-dessous.</p>
+        <p className="text-[#171717] mb-8">Pour une demande de devis, un sinistre, un partenariat ou une question générale, utilisez le formulaire ci-dessous.</p>
 
         {done ? (
           <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl">

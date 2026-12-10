@@ -11,6 +11,21 @@ test("Le contact réserve l’assistance client aux messages WhatsApp", async ({
   await expect(page.getByRole("button", { name: "Envoyer", exact: true })).toBeVisible()
 })
 
+test("Si le chatbot ne répond pas, il propose uniquement l’assistance WhatsApp", async ({ page }) => {
+  await page.route("**/api/chat", (route) => route.abort())
+  await page.goto("/contact")
+  const cookies = page.getByRole("button", { name: "Accepter", exact: true })
+  if (await cookies.count()) await cookies.first().click()
+  await page.getByRole("button", { name: "Ouvrir l'assistant" }).click()
+  const chat = page.getByRole("dialog", { name: "Chat assistant Optimum Assurance" })
+  await chat.getByPlaceholder("Posez votre question...").fill("J’ai besoin d’aide pour mon dossier.")
+  await chat.getByRole("button", { name: "Envoyer", exact: true }).click()
+  await expect(chat.getByText("Une erreur est survenue. Écrivez à l’assistance sur WhatsApp, sans appeler.")).toBeVisible()
+  await expect(chat.getByRole("link", { name: "Écrire à l’assistance sur WhatsApp" }))
+    .toHaveAttribute("href", "/api/whatsapp/assistance")
+  await expect(chat.locator('a[href^="mailto:"], a[href^="tel:"]')).toHaveCount(0)
+})
+
 test("Le lien ouvre une conversation au numéro configuré avec le seul code de suivi", async ({ request }) => {
   const endpoint = "/api/whatsapp/assistance"
   const reference = "de9fdc3c-889a-4550-9eaa-68e9bd7a200b"

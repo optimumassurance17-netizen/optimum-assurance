@@ -87,7 +87,7 @@ const checks = [
     name: "contact-client",
     path: "/contact",
     contentType: /text\/html/i,
-    mustContain: ["Nous contacter", "Décrivez votre demande"],
+    mustContain: ["Nous contacter", "/api/whatsapp/assistance", "Décrivez votre demande"],
   },
   {
     name: "client-space",

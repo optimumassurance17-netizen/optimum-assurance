@@ -5,10 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 
 import { readResponseJson } from "@/lib/read-response-json"
-
-import { getPublicContactEmail } from "@/lib/public-contact-email"
-
-const contactEmail = getPublicContactEmail()
+import { WhatsAppAssistanceLink } from "@/components/WhatsAppAssistanceLink"
 
 /** Même logique que StickyMobileCta : barre Devis décennale / Devis DO en bas (mobile). */
 const STICKY_DEVIS_PREFIXES = ["/gestion", "/admin", "/v/"]
@@ -36,7 +33,7 @@ export default function Chatbot() {
   const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string }[]>([
     {
       role: "assistant",
-      content: "Bonjour ! Je suis l'assistant Optimum Assurance. Posez-moi vos questions sur l'assurance décennale, le dommage ouvrage, l'assurance titre ou la souscription. Nous sommes 100 % en ligne — pas de téléphone.",
+      content: "Bonjour ! Je suis l’assistant Optimum Assurance. Posez-moi vos questions sur l’assurance décennale, le dommage ouvrage, l’assurance titre ou la souscription. Pour une aide sur votre dossier, écrivez à l’assistance sur WhatsApp, sans appeler.",
     },
   ])
   const [input, setInput] = useState("")
@@ -66,14 +63,14 @@ export default function Chatbot() {
         body: JSON.stringify({ message: trimmed }),
       })
       const data = await readResponseJson<{ reply?: string }>(res)
-      const reply = data.reply || "Désolé, je n'ai pas pu répondre. Écrivez-nous à " + contactEmail
+      const reply = data.reply || "Désolé, je n’ai pas pu répondre. Écrivez à l’assistance sur WhatsApp."
       setMessages((m) => [...m, { role: "assistant", content: reply }])
     } catch {
       setMessages((m) => [
         ...m,
         {
           role: "assistant",
-          content: "Une erreur est survenue. Contactez-nous par email : " + contactEmail,
+          content: "Une erreur est survenue. Écrivez à l’assistance sur WhatsApp, sans appeler.",
         },
       ])
     } finally {
@@ -226,7 +223,7 @@ export default function Chatbot() {
               </button>
             </div>
             <p className="text-xs text-[#171717] mt-2 text-center">
-              100 % en ligne — <a href={`mailto:${contactEmail}`} className="text-[#2563eb] hover:underline">{contactEmail}</a>
+              <WhatsAppAssistanceLink className="font-semibold text-[#2563eb] hover:underline" />
             </p>
           </div>
         </div>
