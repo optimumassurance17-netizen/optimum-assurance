@@ -354,8 +354,8 @@ test.describe("Gestion CRM — contrats plateforme", () => {
     await expect(page.getByText("DO-2026-001", { exact: true })).toBeVisible()
     await page.getByRole("button", { name: "Envoyer devis DO" }).click()
 
-    expect(sendQuoteCalled).toBe(true)
     await expect(page.getByText("Devis DO envoyé à client-do@example.com.")).toBeVisible()
+    expect(sendQuoteCalled).toBe(true)
   })
 
   test("Contrat DO : bouton demander documents appelle l'endpoint email pièces", async ({ page }) => {
