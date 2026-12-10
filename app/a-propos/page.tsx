@@ -118,7 +118,7 @@ export default function AProposPage() {
               Comment fonctionne la décennale
             </Link>
             <Link href="/guides/fonctionnement-dommage-ouvrage" className="font-medium text-blue-700 hover:underline">
-              Comment fonctionne la dommage ouvrage
+              Comment fonctionne l’assurance dommages-ouvrage
             </Link>
             <Link href="/guides/obligation-decennale" className="font-medium text-blue-700 hover:underline">
               Guide obligation décennale

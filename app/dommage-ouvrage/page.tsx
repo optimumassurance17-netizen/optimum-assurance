@@ -44,7 +44,7 @@ export const metadata = {
 const HUB_DO_FAQ = [
   {
     q: "Quelle est la différence entre assurance dommage ouvrage et assurance décennale ?",
-    r: "La dommage ouvrage est souscrite par le maître d'ouvrage (particulier, promoteur) pour préfinancer les réparations sans recherche de responsabilité : l'assureur se prononce en principe sous 60 jours et présente une offre d'indemnité sous 90 jours. L'assurance décennale est souscrite par les artisans et entreprises du BTP pour garantir leur propre responsabilité pendant 10 ans.",
+    r: "L’assurance dommages-ouvrage est souscrite par le maître d'ouvrage (particulier, promoteur) pour préfinancer les réparations sans recherche de responsabilité : l'assureur se prononce en principe sous 60 jours et présente une offre d'indemnité sous 90 jours. L'assurance décennale est souscrite par les artisans et entreprises du BTP pour garantir leur propre responsabilité pendant 10 ans.",
   },
   {
     q: "L'assurance dommage ouvrage est-elle obligatoire pour un particulier ?",
@@ -141,7 +141,7 @@ export default function DommageOuvrageHubPage() {
         </div>
 
         <div className="mt-10 rounded-2xl border border-[#e5e5e5] bg-white p-6 shadow-sm">
-          <h2 className="mb-4 text-xl font-bold text-[#0a0a0a]">Questions fréquentes sur la dommage ouvrage</h2>
+          <h2 className="mb-4 text-xl font-bold text-[#0a0a0a]">Questions fréquentes sur l’assurance dommages-ouvrage</h2>
           <div className="space-y-4">
             {HUB_DO_FAQ.map((faq, i) => (
               <div key={i} className="border-b border-[#e5e5e5] pb-4 last:border-0 last:pb-0">
@@ -178,7 +178,7 @@ export default function DommageOuvrageHubPage() {
               href="/guides/fonctionnement-dommage-ouvrage"
               className="inline-flex items-center justify-center rounded-2xl border-2 border-[#2563eb] px-6 py-3 font-semibold text-[#2563eb] transition-all hover:bg-[#eff6ff]"
             >
-              Comment fonctionne la dommage ouvrage
+              Comment fonctionne l’assurance dommages-ouvrage
             </Link>
             <Link
               href="/guides/obligation-dommage-ouvrage"

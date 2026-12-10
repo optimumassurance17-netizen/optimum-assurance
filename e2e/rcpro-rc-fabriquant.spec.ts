@@ -51,7 +51,7 @@ async function fillRcProFormUntilSummary(page: import("@playwright/test").Page) 
   await expect(page.getByRole("heading", { name: "Récapitulatif RC Pro" })).toBeVisible()
 }
 
-test.describe("RC Pro et RC fabriquant", () => {
+test.describe("RC Pro et RC fabricant", () => {
   test("RC Pro : redirige vers la connexion avant l'enregistrement du devis", async ({ page }) => {
     await page.route("**/api/auth/register", async (route) => {
       const body = route.request().postDataJSON() as { automatic?: boolean; email?: string }
@@ -132,7 +132,7 @@ test.describe("RC Pro et RC fabriquant", () => {
     expect(devoirConseilPayload.body?.produit).toBe("rc-pro")
   })
 
-  test("RC fabriquant : parcours complet jusqu'à la confirmation", async ({ page }) => {
+  test("RC fabricant : parcours complet jusqu'à la confirmation", async ({ page }) => {
     await page.route("**/api/siret**", async (route) => {
       await route.fulfill({
         status: 200,
@@ -187,7 +187,7 @@ test.describe("RC Pro et RC fabriquant", () => {
     await page.getByRole("button", { name: "Envoyer ma demande" }).click()
 
     await expect(page.getByText("Demande envoyée")).toBeVisible()
-    await expect(page.getByText(/Nous avons bien reçu votre demande de devis RC Fabriquant/i)).toBeVisible()
+    await expect(page.getByText(/Nous avons bien reçu votre demande de devis RC fabricant/i)).toBeVisible()
     await expect(page.getByText("Un compte existe déjà avec cet email")).toBeVisible({ timeout: 15000 })
     await expect(page.getByText("contact@rc-battery.example")).toBeVisible()
   })

@@ -10,16 +10,16 @@ import { truncateForDescription } from "@/lib/seo-metadata-utils"
 const canonical = `${SITE_URL}/devis-rc-fabriquant`
 
 export const metadata: Metadata = {
-  title: absoluteBrandTitle("Devis RC Fabriquant | Étude sous 24 à 48 h"),
+  title: absoluteBrandTitle("Devis RC fabricant | Étude sous 24 à 48 h"),
   description: truncateForDescription(
-    "Devis RC Fabriquant pour fabricants, industriels et distributeurs : demande en ligne, analyse du risque et retour sous 24 à 48 h ouvrées.",
+    "Devis RC fabricant pour fabricants, industriels et distributeurs : demande en ligne, analyse du risque et retour sous 24 à 48 h ouvrées.",
     158
   ),
   alternates: { canonical },
   openGraph: {
     type: "website",
     url: canonical,
-    title: "Devis RC Fabriquant | Étude rapide | Optimum Assurance",
+    title: "Devis RC fabricant | Étude rapide | Optimum Assurance",
     description:
       "Responsabilité civile du fabricant : décrivez votre activité, vos produits et recevez un retour sous 24 à 48 h.",
     locale: "fr_FR",
@@ -35,11 +35,11 @@ export default function DevisRcFabriquantPage() {
         <Breadcrumb
           items={[
             { label: "Accueil", href: "/" },
-            { label: "RC Fabriquant", href: "/devis-rc-fabriquant" },
+            { label: "RC fabricant", href: "/devis-rc-fabriquant" },
           ]}
         />
         <h1 className="text-3xl sm:text-4xl font-bold text-slate-900 mt-4 mb-3">
-          Assurance RC Fabriquant
+          Assurance RC fabricant
         </h1>
         <p className="text-slate-600 mb-2 leading-relaxed">
           La <strong>responsabilité civile fabricant</strong> couvre les dommages causés aux tiers par vos produits

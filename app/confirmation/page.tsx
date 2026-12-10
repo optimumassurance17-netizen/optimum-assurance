@@ -158,7 +158,7 @@ export default function ConfirmationPage() {
                   fonds ; vous recevrez alors vos documents (attestation, facture) et pourrez les télécharger depuis votre espace client.
                 </>
               ) : isDevisDo ? (
-                "Votre paiement pour le devis dommage ouvrage a été enregistré avec succès. Votre dossier sera traité en cours."
+                "Votre paiement pour le devis d’assurance dommages-ouvrage a été enregistré. Votre dossier est en cours de traitement."
               ) : isRegularisation ? (
                 "Mollie confirme le règlement. Retrouvez le statut actualisé de votre attestation dans votre espace client."
               ) : isDecennaleCard
@@ -221,8 +221,7 @@ export default function ConfirmationPage() {
                 </>
               ) : (
                 <>
-                  Votre paiement est en cours de traitement. Vous recevrez une confirmation par email une fois
-                  celui-ci finalisé.
+                  Votre paiement est en cours de traitement. Vous recevrez un e-mail dès qu’il sera confirmé.
                 </>
               )}
             </p>

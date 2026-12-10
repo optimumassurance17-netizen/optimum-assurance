@@ -271,7 +271,7 @@ export default function Home() {
                 href="/devis-rc-fabriquant"
                 className="mt-6 inline-flex items-center justify-center rounded-2xl bg-teal-700 px-6 py-3 text-base font-semibold text-white shadow-md shadow-teal-900/20 transition-all hover:bg-teal-800"
               >
-                Faire une demande RC fabriquant
+                Faire une demande RC fabricant
               </Link>
             </div>
 
@@ -312,7 +312,7 @@ export default function Home() {
                   Assurance Dommage Ouvrage
                 </h2>
                 <p className="text-lg text-white/95 mb-6 leading-relaxed max-w-lg">
-                  Obligatoire pour les constructeurs et promoteurs. Auto-construction acceptée. Garantie clos et couvert uniquement possible. Devis en ligne sous 24h.
+                  Obligatoire pour les constructeurs et promoteurs. Auto-construction acceptée. Garantie clos et couvert uniquement possible. Devis en ligne sous 24 h.
                 </p>
                 <ul className="space-y-2 text-white/95 mb-8">
                   <li className="flex items-center gap-2">
@@ -353,7 +353,7 @@ export default function Home() {
               <div className="bg-white/10 backdrop-blur-md rounded-3xl p-8 md:p-10 border border-white/20 shadow-2xl">
                 <div className="text-white text-center">
                   <p className="text-sm font-medium text-white/90 mb-1">Devis en ligne</p>
-                  <p className="text-4xl md:text-5xl font-bold mb-2">Sous 24h</p>
+                  <p className="text-4xl md:text-5xl font-bold mb-2">Sous 24 h</p>
                   <p className="text-white/90 text-sm mb-6">Prix indicatif immédiat selon le coût de construction</p>
                   <Link
                     href={HOME_DO_HERO_HREF}
@@ -767,7 +767,7 @@ export default function Home() {
             <Link href="/contact" className="flex flex-col items-center p-6 bg-[var(--background)] rounded-2xl border border-[#e5e5e5] hover:border-blue-600/40 hover:bg-blue-50 transition-all group">
               <span className="text-3xl mb-3">✉️</span>
               <p className="font-semibold text-slate-900">Formulaire</p>
-              <p className="text-sm text-[#171717] mt-1">Réponse sous 24h</p>
+              <p className="text-sm text-[#171717] mt-1">Réponse sous 24 h</p>
               <p className="text-xs text-blue-600 mt-2 font-medium opacity-0 group-hover:opacity-100 transition-opacity">Nous contacter</p>
             </Link>
             <Link href="/faq#sinistre" className="flex flex-col items-center p-6 bg-[var(--background)] rounded-2xl border border-[#e5e5e5] hover:border-blue-600/40 hover:bg-blue-50 transition-all group">

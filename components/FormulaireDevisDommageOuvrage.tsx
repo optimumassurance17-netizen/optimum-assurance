@@ -361,7 +361,7 @@ export function FormulaireDevisDommageOuvrage() {
             <p className="text-sm text-black mt-3">
               La souscription en ligne nécessite des coordonnées complètes et un coût de travaux renseigné. Le{" "}
               <strong>SIRET est requis pour les sociétés / promoteurs / mandataires</strong>, mais reste optionnel pour
-              un particulier maître d&apos;ouvrage sans société. Sinon, notre équipe vous recontacte sous 24h.
+              un particulier maître d&apos;ouvrage sans société. Sinon, notre équipe vous recontacte sous 24 h.
             </p>
           ) : null}
         </div>

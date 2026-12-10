@@ -165,7 +165,7 @@ export default function AssuranceTitrePage() {
           </Link>
           {" · "}
           <Link href="/devis-rc-fabriquant" className="font-semibold text-blue-600 hover:underline">
-            RC fabriquant
+            RC fabricant
           </Link>
         </div>
       </div>

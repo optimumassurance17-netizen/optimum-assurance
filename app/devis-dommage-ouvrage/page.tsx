@@ -46,7 +46,7 @@ const doDevisJsonLd = seoJsonLdGraph([
     path: "/devis-dommage-ouvrage",
     name: "Devis assurance dommage ouvrage en ligne",
     description:
-      "Formulaire dommage ouvrage pour maîtres d'ouvrage : auto-construction, clos et couvert, devis sous 24h après étude.",
+      "Formulaire dommage ouvrage pour maîtres d'ouvrage : auto-construction, clos et couvert, devis sous 24 h après étude.",
   }),
 ])
 

@@ -34,7 +34,7 @@ const decennaleHubFaq = [
   },
   {
     q: "Quelle est la différence entre décennale et dommage ouvrage ?",
-    r: "La décennale est souscrite par le professionnel qui réalise les travaux. Le dommage ouvrage est souscrit par le maître d'ouvrage pour être indemnisé sans attendre la recherche de responsabilité.",
+    r: "La décennale est souscrite par le professionnel qui réalise les travaux. L’assurance dommages-ouvrage est souscrite par le maître d'ouvrage pour être indemnisé sans attendre la recherche de responsabilité.",
   },
 ] as const
 

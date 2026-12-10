@@ -41,27 +41,28 @@ export function Stepper({
           style={{ width: `${progress}%` }}
         />
       </div>
-      <div className="flex justify-between items-start">
+      <div className={`grid items-start gap-x-2 gap-y-4 sm:gap-0 ${parcours === "do" ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3 sm:grid-cols-6"}`}>
         {steps.map((step, i) => (
-          <div key={step.id} className="flex items-center flex-1">
-            <div className="flex flex-col items-center flex-1 min-w-0">
-              <div
-                className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold transition-all ${
-                  i < currentIndex
-                    ? "bg-blue-600 text-white"
-                    : i === currentIndex
-                    ? "scale-110 bg-blue-600 text-white ring-4 ring-blue-600/30"
-                    : "bg-slate-200 text-slate-800"
-                }`}
-              >
-                {i < currentIndex ? "✓" : i + 1}
-              </div>
-              <span className={`text-[10px] sm:text-xs mt-2 block text-center font-medium leading-tight ${i <= currentIndex ? "text-[#0a0a0a]" : "text-[#171717]"}`} title={step.label}>
-                {step.label}
-              </span>
+          <div key={step.id} className="relative flex min-w-0 flex-col items-center" aria-current={i === currentIndex ? "step" : undefined}>
+            <div
+              className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold transition-all ${
+                i < currentIndex
+                  ? "bg-blue-600 text-white"
+                  : i === currentIndex
+                  ? "scale-110 bg-blue-600 text-white ring-4 ring-blue-600/30"
+                  : "bg-slate-200 text-slate-800"
+              }`}
+            >
+              {i < currentIndex ? "✓" : i + 1}
             </div>
+            <span className={`mt-2 block w-full text-center text-[10px] font-medium leading-tight wrap-break-word sm:text-xs ${i <= currentIndex ? "text-[#0a0a0a]" : "text-[#171717]"}`} title={step.label}>
+              {step.label}
+            </span>
             {i < steps.length - 1 && (
-              <div className={`mx-2 mt-5 h-1 min-w-[8px] flex-1 rounded-full ${i < currentIndex ? "bg-blue-600" : "bg-slate-200"}`} />
+              <div
+                aria-hidden="true"
+                className={`absolute top-[18px] left-[calc(50%+1.75rem)] hidden h-1 w-[calc(100%-3.5rem)] rounded-full sm:block ${i < currentIndex ? "bg-blue-600" : "bg-slate-200"}`}
+              />
             )}
           </div>
         ))}

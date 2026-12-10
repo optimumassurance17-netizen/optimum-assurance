@@ -175,7 +175,7 @@ export function FormulaireRcFabriquant() {
       <div className="rounded-2xl border border-emerald-200 bg-emerald-50/90 p-8 text-center">
         <p className="text-lg font-semibold text-emerald-900 mb-2">Demande envoyée</p>
         <p className="text-slate-700 text-sm mb-6">
-          Nous avons bien reçu votre demande de devis RC Fabriquant. Un conseiller vous recontacte en général sous{" "}
+          Nous avons bien reçu votre demande de devis RC fabricant. Un conseiller vous recontacte en général sous{" "}
           <strong>24 à 48 h ouvrées</strong>. Un email de confirmation vient de vous être envoyé.
         </p>
         <Link href="/" className="text-blue-600 font-semibold hover:underline">
@@ -241,7 +241,7 @@ export function FormulaireRcFabriquant() {
             <label htmlFor="rc-siret" className="block text-sm font-medium text-slate-800 mb-1">
               SIRET <span className="text-red-600">*</span> <span className="text-slate-500 font-normal">14 chiffres</span>
             </label>
-            <div className="flex gap-3">
+            <div className="flex flex-col gap-3 sm:flex-row">
               <input
                 id="rc-siret"
                 type="text"
@@ -254,7 +254,7 @@ export function FormulaireRcFabriquant() {
                   sirene.setError(null)
                   update("siret", e.target.value.replace(/\D/g, "").slice(0, 14))
                 }}
-                className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none font-mono"
+                className="min-w-0 flex-1 rounded-xl border border-slate-200 px-4 py-3 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none font-mono"
               />
               <button
                 type="button"
@@ -266,7 +266,7 @@ export function FormulaireRcFabriquant() {
               </button>
             </div>
             <p className="mt-1 text-xs text-slate-600">
-              Les 14 chiffres remplissent automatiquement la raison sociale et l’année de création.
+              Saisissez les 14 chiffres du SIRET pour rechercher la raison sociale et l’année de création.
             </p>
             {sirene.error ? <p className="mt-2 text-sm font-medium text-red-600">{sirene.error}</p> : null}
           </div>
