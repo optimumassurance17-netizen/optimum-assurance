@@ -80,7 +80,8 @@ const checks = [
     name: "devis-dommage-ouvrage",
     path: "/devis-dommage-ouvrage",
     contentType: /text\/html/i,
-    mustContain: ["Devis en ligne", "Ouvrir le questionnaire guidé"],
+    // Le formulaire DO est chargé côté navigateur ; le test Playwright vérifie son montage.
+    mustContain: ["Devis en ligne", "Brouillon auto-sauvegardé"],
   },
   {
     name: "contact-client",
