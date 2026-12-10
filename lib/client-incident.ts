@@ -8,6 +8,8 @@ const incidentAdvice = {
   signature: "L’ouverture de la signature n’a pas pu être confirmée. Vérifiez d’abord dans votre espace client si une demande est déjà disponible.",
   "signature-document": "Nous ne pouvons pas confirmer l’enregistrement de votre signature. Vérifiez si le document est déjà signé dans votre espace client ou contactez un conseiller avant de recommencer.",
   paiement: "L’ouverture du paiement n’a pas pu être confirmée. Vérifiez son état dans l’espace client avant toute nouvelle tentative. Si vous avez déjà payé, ne payez pas une seconde fois.",
+  "verification-paiement": "Nous ne pouvons pas vérifier l’état de votre paiement pour le moment. Cela ne signifie pas qu’il a échoué. Vérifiez son état dans votre espace client et ne payez pas une seconde fois.",
+  "mandat-sepa": "Le navigateur n’a pas pu enregistrer le mandat. Autorisez le stockage pour ce site et réessayez depuis cette page.",
 } as const
 
 export type IncidentKind = keyof typeof incidentAdvice
@@ -23,8 +25,9 @@ export function incidentMessage(kind: IncidentKind) {
 
 export function pageIncidentKind(pathname: string): IncidentKind {
   if (pathname === "/sign" || pathname.startsWith("/sign/") || pathname.startsWith("/signature/")) return "signature-document"
-  if (pathname === "/signature" || pathname === "/mandat-sepa") return "signature"
-  if (pathname === "/paiement" || pathname.startsWith("/paiement/") || pathname === "/confirmation") return "paiement"
+  if (pathname === "/signature") return "signature"
+  if (pathname === "/paiement" || pathname.startsWith("/paiement/")) return "paiement"
+  if (pathname === "/confirmation") return "verification-paiement"
   return "page"
 }
 

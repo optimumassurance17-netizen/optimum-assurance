@@ -3,11 +3,23 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Header } from "@/components/Header"
+import { IncidentNotice } from "@/components/IncidentNotice"
+import { reportClientIncident, type ClientIncident } from "@/lib/client-incident"
 import { STORAGE_KEYS } from "@/lib/types"
 import { readResponseJson } from "@/lib/read-response-json"
 
+function readPaymentSession(key: string) {
+  try { return sessionStorage.getItem(key) } catch { return null }
+}
+
+function clearPaymentSession(...keys: string[]) {
+  // Le statut vérifié chez Mollie ne dépend pas du stockage navigateur.
+  try { for (const key of keys) sessionStorage.removeItem(key) } catch { /* non bloquant */ }
+}
+
 export default function ConfirmationPage() {
   const [status, setStatus] = useState<"loading" | "success" | "pending" | "failed" | "unknown">("loading")
+  const [incident, setIncident] = useState<ClientIncident | null>(null)
 
   const [isRegularisation, setIsRegularisation] = useState(false)
   const [isDevisDo, setIsDevisDo] = useState(false)
@@ -18,7 +30,7 @@ export default function ConfirmationPage() {
 
   useEffect(() => {
     if (typeof window === "undefined") return
-    if (sessionStorage.getItem("mollie_payment_type") === "devis_do") {
+    if (readPaymentSession("mollie_payment_type") === "devis_do") {
       queueMicrotask(() => setIsDevisDoFlow(true))
     }
   }, [])
@@ -29,20 +41,23 @@ export default function ConfirmationPage() {
       params.get("payment_id") ||
       params.get("paymentId") ||
       params.get("id") ||
-      sessionStorage.getItem("mollie_payment_id")
-    const paymentType = sessionStorage.getItem("mollie_payment_type")
+      readPaymentSession("mollie_payment_id")
+    const paymentType = readPaymentSession("mollie_payment_type")
+    const controller = new AbortController()
 
     const checkStatus = async () => {
       if (paymentId) {
+        let responseStatus: number | undefined
         try {
-          const res = await fetch(`/api/mollie/payment-status?id=${encodeURIComponent(paymentId)}`)
+          const res = await fetch(`/api/mollie/payment-status?id=${encodeURIComponent(paymentId)}`, { signal: controller.signal })
+          responseStatus = res.status
           const data = await readResponseJson<{
             status?: string
             metadata?: Record<string, string>
           }>(res)
-          if (!res.ok) {
-            setStatus("unknown")
-            return
+          if (controller.signal.aborted) return
+          if (!res.ok || !["paid", "pending", "open", "authorized", "failed", "expired", "canceled"].includes(data?.status ?? "")) {
+            throw new Error("Statut de paiement non vérifiable")
           }
 
           const insuranceMeta =
@@ -51,9 +66,7 @@ export default function ConfirmationPage() {
             setIsInsuranceContractFlow(true)
             if (data.status === "paid") {
               setStatus("success")
-              sessionStorage.removeItem("mollie_payment_id")
-              sessionStorage.removeItem("mollie_payment_type")
-              sessionStorage.removeItem(STORAGE_KEYS.insuranceContract)
+              clearPaymentSession("mollie_payment_id", "mollie_payment_type", STORAGE_KEYS.insuranceContract)
               return
             }
             if (data.status === "pending" || data.status === "open" || data.status === "authorized") {
@@ -73,32 +86,27 @@ export default function ConfirmationPage() {
             if (isDoPayment) {
               setIsDevisDo(true)
               setStatus("success")
-              sessionStorage.removeItem("mollie_payment_id")
-              sessionStorage.removeItem("mollie_payment_type")
-              sessionStorage.removeItem("mollie_payment_document_id")
+              clearPaymentSession("mollie_payment_id", "mollie_payment_type", "mollie_payment_document_id")
               return
             }
             const isRegularisation =
               data.metadata?.type === "regularisation" || data.metadata?.type === "echeance_carte" ||
               params.get("regularisation") === "1" ||
-              !!sessionStorage.getItem("mollie_regularisation_attestation")
+              !!readPaymentSession("mollie_regularisation_attestation")
 
             if (isRegularisation) {
               setIsRegularisation(true)
-              sessionStorage.removeItem("mollie_regularisation_attestation")
+              clearPaymentSession("mollie_regularisation_attestation", "mollie_payment_id")
               setStatus("success")
-              sessionStorage.removeItem("mollie_payment_id")
               return
             }
             // Le retour de caisse est informatif. Le serveur finalise le contrat et l'attestation.
             setIsDecennaleCard(data.metadata?.type === "decennale_premier_trimestre")
             setStatus("success")
-            sessionStorage.removeItem(STORAGE_KEYS.devis)
-            sessionStorage.removeItem(STORAGE_KEYS.souscription)
-            sessionStorage.removeItem(STORAGE_KEYS.signature)
-            sessionStorage.removeItem(STORAGE_KEYS.mandatSepa)
-            sessionStorage.removeItem(STORAGE_KEYS.paiementOptions)
-            sessionStorage.removeItem("mollie_payment_id")
+            clearPaymentSession(
+              STORAGE_KEYS.devis, STORAGE_KEYS.souscription, STORAGE_KEYS.signature,
+              STORAGE_KEYS.mandatSepa, STORAGE_KEYS.paiementOptions, "mollie_payment_id",
+            )
           } else if (data.status === "pending" || data.status === "open" || data.status === "authorized") {
             setStatus("pending")
           } else {
@@ -106,14 +114,18 @@ export default function ConfirmationPage() {
             setStatus("failed")
           }
         } catch {
-          setStatus("failed")
+          if (!controller.signal.aborted) {
+            setIncident(reportClientIncident("verification-paiement", responseStatus))
+            setStatus("unknown")
+          }
         }
       } else {
         setStatus("unknown")
       }
     }
 
-    checkStatus()
+    void checkStatus()
+    return () => controller.abort()
   }, [])
 
   return (
@@ -263,11 +275,15 @@ export default function ConfirmationPage() {
               </svg>
             </div>
             <h1 className="text-3xl font-semibold text-black mb-4">
-              Page inaccessible
+              {incident ? "Paiement à vérifier" : "Page inaccessible"}
             </h1>
-            <p className="text-[#171717] mb-8">
-              Cette page est réservée au retour après paiement. Si vous venez de finaliser un paiement, vérifiez que vous n&apos;avez pas été redirigé vers une autre URL.
-            </p>
+            {incident ? (
+              <div className="mb-8 text-left"><IncidentNotice incident={incident} /></div>
+            ) : (
+              <p className="text-[#171717] mb-8">
+                Cette page est réservée au retour après paiement. Si vous venez de finaliser un paiement, vérifiez son état dans votre espace client.
+              </p>
+            )}
             <Link
               href="/"
               className="inline-block bg-[#2563eb] text-white px-8 py-3 rounded-xl hover:bg-[#1d4ed8] transition font-medium"

@@ -218,6 +218,34 @@ test.describe("Tunnel signature et paiement", () => {
     expect(writings).toEqual([])
   })
 
+  for (const scenario of ["réseau interrompu", "statut absent"] as const) {
+    test(`La vérification du paiement ne confond pas ${scenario} et refus`, async ({ page }) => {
+      await page.route("**/api/mollie/payment-status**", async (route) => {
+        if (scenario === "réseau interrompu") await route.abort()
+        else await route.fulfill({ json: {} })
+      })
+      const report = page.waitForRequest("**/api/incidents-client")
+      await page.goto("/confirmation?payment_id=pl_test123")
+      await expect(page.getByRole("heading", { name: "Paiement à vérifier" })).toBeVisible()
+      await expect(page.getByRole("alert").filter({ hasText: "Cela ne signifie pas qu’il a échoué" })).toBeVisible()
+      await expect(page.getByRole("link", { name: "Réessayer le paiement" })).toHaveCount(0)
+      const incident = await report
+      expect(incident.postDataJSON()).toEqual({
+        kind: "verification-paiement",
+        reference: expect.any(String),
+        ...(scenario === "statut absent" ? { status: 200 } : {}),
+      })
+      expect(await incident.headerValue("referer")).toBeNull()
+    })
+  }
+
+  test("Un échec de paiement confirmé par Mollie reste affiché comme tel", async ({ page }) => {
+    await page.route("**/api/mollie/payment-status**", (route) => route.fulfill({ json: { status: "failed" } }))
+    await page.goto("/confirmation?payment_id=pl_test123")
+    await expect(page.getByRole("heading", { name: "Paiement échoué" })).toBeVisible()
+    await expect(page.getByRole("link", { name: "Réessayer le paiement" })).toBeVisible()
+  })
+
   test("DO : confirmation de paiement contrat plateforme", async ({ page }) => {
     await page.route("**/api/mollie/payment-status**", async (route) => {
       await route.fulfill({
