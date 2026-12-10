@@ -69,6 +69,39 @@ assert(unverifiedHistoryRow?.status === "a_verifier" && unverifiedHistoryRow.sta
 assert(legacyCardPointageId({ ...unverified, molliePaymentId: "virement_direct" }) === null, "un virement direct n'est pas vérifié chez Mollie")
 assert(legacyCardPointageId({ ...unverified, metadata: JSON.stringify({ ...JSON.parse(cardMetadata), effectsApplied: "true" }) }) === null, "le règlement traité par le webhook n'est pas à refaire")
 
+const recorded = historyNow.toISOString()
+const originHistory = buildGestionPaymentHistory([
+  ...historyPayments,
+  { ...basePayment, id: "card-verified", molliePaymentId: "pl_verified", status: "paid", paidAt: historyNow,
+    metadata: JSON.stringify({ type: "echeance_carte", echeanceId: "decennale:4", molliePointageVerifieAt: recorded }) },
+  { ...basePayment, id: "card-effects", molliePaymentId: "tr_effects", status: "paid", paidAt: historyNow,
+    metadata: '{"type":"echeance_carte","echeanceId":"decennale:5","effectsApplied":"true"}' },
+  { ...basePayment, id: "sepa-paid", molliePaymentId: "tr_debit", status: "paid", paidAt: historyNow,
+    metadata: '{"type":"sepa_trimestre","sepaSubscriptionId":"subscription","installmentNumber":"2"}' },
+  { ...basePayment, id: "unproven", molliePaymentId: "tr_unproven", status: "paid", paidAt: historyNow,
+    metadata: '{"molliePointageVerifieAt":"sans date"}' },
+  { ...basePayment, id: "rechecked-open", molliePaymentId: "tr_open", metadata: JSON.stringify({ molliePointageVerifieAt: recorded }) },
+  { ...basePayment, id: "corrected", molliePaymentId: "virement_corrected", status: "pointage_annule", paidAt: historyNow,
+    metadata: JSON.stringify({ pointageAnnuleAt: recorded, motifAnnulationPointage: " Mauvaise échéance ", pointageAnnulePar: "admin@example.invalid" }) },
+], [
+  { ...basePayment, id: "direct", molliePaymentId: "manual-do-contract", status: "paid", contract: insurance },
+  { ...basePayment, id: "bank", molliePaymentId: "tr_bank", status: "paid", paidAt: historyNow, contract: insurance },
+])
+const paymentOrigins = new Map(originHistory.map(({ id, provenance }) => [id, provenance]))
+
+assert(paymentOrigins.get("collected")?.origin === "unverified", "le préfixe tr_ ne prouve pas l’encaissement")
+assert(paymentOrigins.get("manual")?.origin === "direct_wire" && paymentOrigins.get("manual")?.reference === null, "un virement pointé n’est jamais confirmé chez Mollie")
+assert(paymentOrigins.get("contract:direct")?.origin === "direct_wire", "un virement manuel de contrat conserve son origine")
+assert(paymentOrigins.get("contract:bank")?.origin === "mollie_confirmed", "le paiement confirmé et tracé au contrat garde sa référence")
+assert(paymentOrigins.get("card-verified")?.origin === "mollie_confirmed" && paymentOrigins.get("card-verified")?.verifiedAt === recorded, "le lien vérifié garde la date du contrôle")
+assert(paymentOrigins.get("card-effects")?.origin === "mollie_confirmed" && paymentOrigins.get("card-effects")?.verifiedAt === null, "ne pas inventer une date de vérification")
+assert(paymentOrigins.get("sepa-paid")?.origin === "mollie_confirmed", "un débit SEPA enregistré avec son échéance est distingué du pointage manuel")
+assert(paymentOrigins.get("unproven")?.origin === "unverified" && paymentOrigins.get("unproven")?.verifiedAt === null, "une date invalide ne constitue pas une confirmation")
+assert(paymentOrigins.get("rechecked-open")?.origin === null && paymentOrigins.get("rechecked-open")?.verifiedAt === recorded, "une lecture Mollie sans encaissement ne confirme pas le paiement")
+const correction = paymentOrigins.get("corrected")
+assert(correction?.origin === "corrected" && correction.correction?.reason === "Mauvaise échéance" && correction.correction.at === recorded, "l’historique garde la date et le motif de correction")
+assert(!JSON.stringify(correction).includes("admin@example.invalid"), "le détail conserve uniquement les données nécessaires")
+
 const open = buildClientEcheances({
   primeAnnuelle: 1200,
   anchorDate: new Date("2026-01-15T00:00:00.000Z"),

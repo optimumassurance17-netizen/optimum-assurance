@@ -1481,15 +1481,24 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"])
     const checkoutUrl = "https://checkout.example.com/atelier"
     const modes = ["Virement direct", "Prélèvement SEPA", "Carte", "Virement Mollie", "Carte", "Virement direct"]
+    const provenance = [
+      { origin: "direct_wire" },
+      { origin: "mollie_confirmed", reference: "tr_sepatest", verifiedAt: "2026-11-30T23:30:00Z" },
+      { origin: "unverified", reference: "pl_ancien" },
+      { origin: null, reference: "tr_enattente" },
+      undefined, // Une ancienne réponse de l'API reste affichable.
+      { origin: "corrected", correction: { at: "2026-12-01T10:00:00Z", reason: "Virement associé à la mauvaise échéance" } },
+    ]
     await page.route("**/api/gestion/clients/client_paiement", (route) => route.fulfill({
       json: {
         ...buildGestionClientData({ user: { id: "client_paiement", raisonSociale: "Atelier Paiement" } }),
         payments: modes.map((methodLabel, index) => ({
           id: `payment-${index}`,
           amount: 125,
-          status: "paid",
-          statusLabel: "Payé",
+          status: index === 3 ? "pending" : index === 5 ? "pointage_annule" : "paid",
+          statusLabel: index === 3 ? "En attente" : index === 5 ? "Validation annulée" : "Payé",
           methodLabel,
+          provenance: provenance[index],
           echeanceLabel: index === 3 ? "Dommages-ouvrage DO-2026-001" : `Échéance ${index + 1}`,
           createdAt: "2026-11-30T12:00:00Z",
         })),
@@ -1506,8 +1515,21 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
     await expect(panel.getByText("Prélèvement SEPA", { exact: true })).toBeVisible()
     await expect(panel.getByText("Virement direct", { exact: true })).toBeVisible()
     await expect(panel.getByText("Virement Mollie", { exact: true })).toBeVisible()
+    await expect(panel.getByRole("row").filter({ hasText: "Échéance 1" })).toContainText("Virement direct pointé par Gestion")
+    const sepa = panel.getByRole("row").filter({ hasText: "Échéance 2" })
+    await expect(sepa).toContainText("Confirmé par Mollie")
+    await expect(sepa).toContainText("Réf. Mollie : tr_sepatest")
+    await expect(sepa).toContainText(/Vérifié le\s+01\/12\/2026/)
+    const legacy = panel.getByRole("row").filter({ hasText: "Échéance 3" })
+    await expect(legacy).toContainText("À vérifier")
+    await expect(legacy).not.toContainText("Payé")
+    await expect(panel.getByRole("row").filter({ hasText: "DO-2026-001" })).not.toContainText("Confirmé par Mollie")
     await panel.getByRole("button", { name: "Afficher les 6 paiements" }).click()
     await expect(panel.getByRole("row")).toHaveCount(7)
+    const correction = panel.getByRole("row").filter({ hasText: "Échéance 6" })
+    await expect(correction).toContainText("Validation annulée")
+    await expect(correction).toContainText("Pointage corrigé par Gestion")
+    await expect(correction).toContainText("Motif : Virement associé à la mauvaise échéance")
   })
 
   test("Création du lien depuis la fiche, puis affichage après actualisation", async ({ page }) => {

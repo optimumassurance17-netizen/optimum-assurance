@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import type { GestionPaymentLink } from "@/lib/gestion-payment-history"
+import type { GestionPaymentLink, GestionPaymentProvenance } from "@/lib/gestion-payment-history"
 
 export type ClientPaymentHistoryRow = {
   id: string
@@ -11,12 +11,57 @@ export type ClientPaymentHistoryRow = {
   methodLabel?: string | null
   echeanceLabel?: string | null
   virementReference?: string | null
+  provenance?: GestionPaymentProvenance
   paidAt: string | null
   createdAt: string
 }
 
 const RECENT_COUNT = 5
 const euro = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" })
+const parisDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeZone: "Europe/Paris" })
+
+function formatPaymentDate(value: string) {
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp) ? parisDate.format(timestamp) : "—"
+}
+
+const originLabels = {
+  mollie_confirmed: "Confirmé par Mollie",
+  direct_wire: "Virement direct pointé par Gestion",
+  unverified: "Aucune confirmation enregistrée",
+  corrected: "Pointage corrigé par Gestion",
+} as const
+
+function PaymentStatus({ row }: { row: ClientPaymentHistoryRow }) {
+  const provenance = row.provenance
+  const origin = provenance?.origin
+  const needsReview = origin === "unverified" || row.status === "a_verifier" || row.status === "valide"
+  const statusLabel = needsReview ? "À vérifier"
+    : row.statusLabel || (row.status === "paid" ? "Payé" : row.status === "pending" ? "En attente" : row.status)
+  const color = needsReview || origin === "corrected" || statusLabel === "Lien expiré" ? "bg-amber-900/40 text-amber-200"
+    : statusLabel === "Échoué" ? "bg-red-900/50 text-red-200"
+      : row.status === "paid" ? "bg-green-900/50 text-green-300" : "bg-blue-900/50 text-sky-200"
+  return (
+    <div className="space-y-1">
+      <span className={`inline-block rounded px-2 py-1 text-xs ${color}`}>{statusLabel}</span>
+      {origin ? <p className="text-xs text-gray-200">{originLabels[origin]}</p> : null}
+      {provenance?.reference ? <p className="break-all text-xs text-gray-300">Réf. Mollie : {provenance.reference}</p> : null}
+      {provenance?.verifiedAt ? (
+        <p className="text-xs text-gray-300">
+          Vérifié le <time dateTime={provenance.verifiedAt}>{formatPaymentDate(provenance.verifiedAt)}</time>
+        </p>
+      ) : null}
+      {provenance?.correction?.at ? (
+        <p className="text-xs text-gray-300">
+          Corrigé le <time dateTime={provenance.correction.at}>{formatPaymentDate(provenance.correction.at)}</time>
+        </p>
+      ) : null}
+      {provenance?.correction?.reason ? (
+        <p className="break-words text-xs text-gray-300">Motif : {provenance.correction.reason}</p>
+      ) : null}
+    </div>
+  )
+}
 
 export function ClientPaymentPanel({
   payments,
@@ -97,22 +142,14 @@ export function ClientPaymentPanel({
             <tbody>
               {visible.map((row) => (
                 <tr key={row.id} className="border-b border-gray-700/50 last:border-0">
-                  <td className="whitespace-nowrap p-3">{new Date(row.paidAt || row.createdAt).toLocaleDateString("fr-FR")}</td>
+                  <td className="whitespace-nowrap p-3">{formatPaymentDate(row.paidAt || row.createdAt)}</td>
                   <td className="p-3">{row.echeanceLabel || "—"}</td>
                   <td className="p-3">
                     {row.methodLabel || "—"}
                     {row.virementReference ? <p className="text-xs text-gray-300">Réf. {row.virementReference}</p> : null}
                   </td>
                   <td className="whitespace-nowrap p-3">{euro.format(row.amount)}</td>
-                  <td className="p-3">
-                    <span className={`rounded px-2 py-1 text-xs ${
-                      row.status === "paid" ? "bg-green-900/50 text-green-300" :
-                        row.statusLabel === "Échoué" ? "bg-red-900/50 text-red-200" :
-                          row.status === "a_verifier" || row.statusLabel === "Lien expiré" ? "bg-amber-900/40 text-amber-200" : "bg-blue-900/50 text-sky-200"
-                    }`}>
-                      {row.statusLabel || (row.status === "paid" ? "Payé" : row.status === "pending" ? "En attente" : row.status)}
-                    </span>
-                  </td>
+                  <td className="p-3"><PaymentStatus row={row} /></td>
                 </tr>
               ))}
             </tbody>
