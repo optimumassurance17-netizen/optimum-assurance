@@ -7,6 +7,7 @@ import { calendarDateInParis, frenchOrIsoToIso, isoToFrenchDate } from "@/lib/de
 import { periodiciteDecennale, primeEcheanceDecennale } from "@/lib/premium"
 import { prisma } from "@/lib/prisma"
 import { FRAIS_GESTION_PRELEVEMENT } from "@/lib/types"
+import { loadSignedContratPaymentData } from "@/lib/client-dossier-excerpt"
 
 export function expectedDecennaleCardAmount(annual: number, periodicite: string | null | undefined): number {
   return primeEcheanceDecennale(annual, periodiciteDecennale(periodicite)) + FRAIS_GESTION_PRELEVEMENT
@@ -101,10 +102,7 @@ export async function finalizeDecennaleCardAttestation(input: {
         })
         if (byPayment) return "ready"
         if (!input.contractNumero) return "review"
-        const contract = await tx.document.findFirst({
-          where: { userId: input.userId, type: "contrat", numero: input.contractNumero, status: "valide" },
-          select: { id: true, numero: true, data: true },
-        })
+        const contract = await loadSignedContratPaymentData(input.userId, input.contractNumero, tx)
         if (!contract) return "review"
         const data = buildPaidDecennaleAttestation(contract, {
           id: input.paymentId, paidAt: input.paidAt, amount: input.amount, periodicite: input.periodicite,

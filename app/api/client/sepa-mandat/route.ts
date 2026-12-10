@@ -38,8 +38,8 @@ export async function POST(request: NextRequest) {
     const ibanError = getIbanValidationMessage(iban)
     if (ibanError) return NextResponse.json({ error: ibanError }, { status: 400 })
     const titulaire = typeof body?.titulaireCompte === "string" ? body.titulaireCompte.trim() : ""
-    if (!titulaire) {
-      return NextResponse.json({ error: "Le titulaire du compte est requis" }, { status: 400 })
+    if (!titulaire || titulaire.length > 128) {
+      return NextResponse.json({ error: "Le titulaire du compte est requis (128 caractères maximum)." }, { status: 400 })
     }
     if (body?.accepteMandat !== true) {
       return NextResponse.json({ error: "Vous devez accepter le mandat SEPA" }, { status: 400 })
@@ -71,6 +71,7 @@ export async function POST(request: NextRequest) {
           periodicite: true,
           firstTrimesterPaidAt: true,
           lastError: true,
+          status: true,
         },
       }),
       prisma.document.findMany({
@@ -94,7 +95,7 @@ export async function POST(request: NextRequest) {
     const allowed = decennaleCanStartFollowingDebit({
       hasContract: true,
       pendingSignature: pendingSignatures.some((row) => isDecennalePendingSignatureData(row.contractData)),
-      mandatePresent: sepaMandateIsUsable(sepa?.mollieMandateId, sepa?.lastError),
+      mandatePresent: sepaMandateIsUsable(sepa?.mollieMandateId, sepa?.lastError, sepa?.status),
       firstPaymentDone,
       certificateAvailable,
       contractCreatedAt: contrat.createdAt,
@@ -102,7 +103,9 @@ export async function POST(request: NextRequest) {
     })
     if (!allowed) {
       return NextResponse.json(
-        { error: "Le premier mois se règle par carte avant les prélèvements suivants." },
+        { error: sepaMandateIsUsable(sepa?.mollieMandateId, sepa?.lastError, sepa?.status)
+          ? "Un mandat SEPA est déjà enregistré pour ce dossier."
+          : "La première échéance se règle par carte avant les prélèvements suivants." },
         { status: 409 }
       )
     }
@@ -142,17 +145,17 @@ export async function POST(request: NextRequest) {
       iban,
       titulaireCompte: titulaire,
       primeAnnuelle: prime,
-      periodicite: sepa?.periodicite,
+      periodicite: sepa?.periodicite ?? (typeof data.periodicitePrelevement === "string" ? data.periodicitePrelevement : null),
       anchor: firstPaidAt,
       nextInstallmentNumber,
       sepaPaidCount: Math.max(0, nextInstallmentNumber - 2),
       firstInstallmentPaidAt: firstPaidAt,
     })
     if (!result.ok) {
-      return NextResponse.json({ error: result.error }, { status: 502 })
+      return NextResponse.json({ error: result.error }, { status: result.status ?? 502 })
     }
 
-    return NextResponse.json({ ok: true, nextSepaDue: result.nextSepaDue })
+    return NextResponse.json({ ok: true, nextSepaDue: result.nextSepaDue, status: result.status })
   } catch (error) {
     console.error("[sepa-mandat]", error)
     return NextResponse.json({ error: "Impossible d'enregistrer le mandat." }, { status: 500 })

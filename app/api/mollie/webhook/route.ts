@@ -452,6 +452,7 @@ export async function POST(request: NextRequest) {
           titulaireCompte: metadata.titulaireCompte || metadata.raisonSociale || "",
           primeAnnuelle: parseFloat(metadata.primeAnnuelle || "0") || 0,
           periodicite: metadata.periodicite,
+          signatureDate: /^\d{4}-\d{2}-\d{2}$/.test(metadata.mandatSepaDate || "") ? metadata.mandatSepaDate : undefined,
         })
         if (!setup.ok) {
           console.error("[webhook] SEPA setup:", setup.error)

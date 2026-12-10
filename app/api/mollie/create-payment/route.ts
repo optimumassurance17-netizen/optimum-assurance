@@ -9,7 +9,9 @@ import { premierTrimestrePaymentMatches } from "@/lib/client-echeances"
 import { attestationCardMatch, resolveOpenCardLink } from "@/lib/open-card-link"
 import { prisma } from "@/lib/prisma"
 import { expectedDecennaleCardAmount, readSignedDecennalePaymentTerms } from "@/lib/decennale-paid-attestation"
-import { isValidIban, normalizeIban } from "@/lib/iban"
+import { getIbanValidationMessage, normalizeIban } from "@/lib/iban"
+import { loadSignedContratPaymentData } from "@/lib/client-dossier-excerpt"
+import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
 import { periodiciteDecennale } from "@/lib/premium"
 import { FRAIS_GESTION_PRELEVEMENT } from "@/lib/types"
 
@@ -95,7 +97,7 @@ export async function POST(request: NextRequest) {
     const description = asTrimmedString(rawDescription, 255) || "Assurance décennale Optimum"
     const methodRaw = asTrimmedString(rawMethod, 32)?.toLowerCase() || "directdebit"
     const customerEmail = asTrimmedString(rawCustomerEmail, 254) || session.user.email?.trim() || undefined
-    let metadata = asJsonObject(rawMetadata)
+    const metadata = asJsonObject(rawMetadata)
     const consumerName = asTrimmedString(rawConsumerName, 128)
     const consumerAccount = asTrimmedString(rawConsumerAccount, 64)
 
@@ -129,10 +131,7 @@ export async function POST(request: NextRequest) {
       if (!["creditcard", "cb", "carte"].includes(methodRaw) || !contractNumero) {
         return NextResponse.json({ error: "Le premier règlement nécessite un contrat signé et un paiement par carte." }, { status: 400 })
       }
-      const contract = await prisma.document.findFirst({
-        where: { userId: session.user.id, type: "contrat", status: "valide", numero: contractNumero },
-        select: { data: true },
-      })
+      const contract = await loadSignedContratPaymentData(session.user.id, contractNumero)
       const terms = contract ? readSignedDecennalePaymentTerms(contract.data) : null
       if (!terms || !account) {
         return NextResponse.json({ error: "Le contrat signé n'a pas pu être vérifié. Reprenez votre dossier depuis l'espace client." }, { status: 409 })
@@ -142,11 +141,16 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Le montant ne correspond pas au contrat signé. Reprenez votre dossier depuis l'espace client." }, { status: 409 })
       }
       const iban = normalizeIban(typeof metadata.iban === "string" ? metadata.iban : "")
+      const ibanError = getIbanValidationMessage(iban)
       const titulaireCompte = asTrimmedString(metadata.titulaireCompte, 128)
-      if (!isValidIban(iban) || !titulaireCompte) {
-        return NextResponse.json({ error: "L'IBAN et le titulaire du mandat SEPA sont requis." }, { status: 400 })
+      if (ibanError || !titulaireCompte || metadata.accepteMandat !== true) {
+        return NextResponse.json({
+          error: ibanError || (!titulaireCompte
+            ? "Le titulaire du mandat SEPA est requis (128 caractères maximum)."
+            : "Signez le mandat SEPA avant de passer au paiement."),
+        }, { status: 400 })
       }
-      metadata = {
+      const cardMetadata = {
         type: "decennale_premier_trimestre",
         contractNumero,
         primeAnnuelle: String(terms.annual),
@@ -158,30 +162,50 @@ export async function POST(request: NextRequest) {
         siret: typeof terms.data.siret === "string" ? terms.data.siret : "",
         iban,
         titulaireCompte,
+        mandatSepaDate: calendarDateInParis(new Date()),
+        userId: session.user.id,
       }
-      const paidRows = await prisma.payment.findMany({
-        where: { userId: session.user.id, status: "paid" },
-        select: { metadata: true },
-        orderBy: { createdAt: "desc" },
-        take: 100,
-      })
-      if (paidRows.some((row) => premierTrimestrePaymentMatches(row.metadata, contractNumero))) {
-        return NextResponse.json(
-          { error: "Ce premier règlement est déjà payé.", alreadyPaid: true },
-          { status: 409 }
-        )
-      }
+      const match = (row: string | null) => premierTrimestrePaymentMatches(row, contractNumero)
+      const userId = session.user.id
+      return await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('decennale-card'), hashtext(${contractNumero}))`
+        const paidRows = await tx.payment.findMany({
+          where: { userId, status: "paid" },
+          select: { metadata: true },
+          orderBy: { createdAt: "desc" },
+          take: 100,
+        })
+        const existing = paidRows.some((row) => match(row.metadata))
+          ? { kind: "paid" } as const
+          : await resolveOpenCardLink({
+              mollie: mollieClient, userId, match, raisonSociale,
+              onPaid: "mark-only", sepaMandate: { iban, holder: titulaireCompte },
+            }, tx)
+        if (existing.kind === "paid") {
+          return NextResponse.json({ error: "Ce premier règlement est déjà payé.", alreadyPaid: true }, { status: 409 })
+        }
+        if (existing.kind === "open") {
+          return NextResponse.json({ id: existing.paymentId, checkoutUrl: existing.checkoutUrl, status: "open", reused: true })
+        }
+        if (existing.kind === "blocked") {
+          return NextResponse.json({ error: existing.message }, { status: 409 })
+        }
+        const created = await createStoredCardPayment({
+          mollie: mollieClient, userId, amount, description, redirectTo: redirectUrl, metadata: cardMetadata,
+        }, tx)
+        if (created.kind === "blocked") {
+          return NextResponse.json({ error: created.message }, { status: 502 })
+        }
+        return NextResponse.json({ id: created.paymentId, checkoutUrl: created.checkoutUrl, status: "open" })
+      }, { timeout: 20_000 })
     }
 
-    if (isRegularisation || isPremierTrimestre) {
+    if (isRegularisation) {
       const existing = await resolveOpenCardLink({
         mollie: mollieClient,
         userId: session.user.id,
-        match: isRegularisation
-          ? attestationCardMatch(attestationId)
-          : (row) => premierTrimestrePaymentMatches(row, contractNumero),
+        match: attestationCardMatch(attestationId),
         raisonSociale,
-        onPaid: isPremierTrimestre ? "mark-only" : "effects",
       })
       if (existing.kind === "open") {
         return NextResponse.json({
@@ -194,9 +218,7 @@ export async function POST(request: NextRequest) {
       if (existing.kind === "paid") {
         return NextResponse.json(
           {
-            error: isPremierTrimestre
-              ? "Ce premier règlement est déjà payé."
-              : "Cette régularisation est déjà payée.",
+            error: "Cette régularisation est déjà payée.",
             alreadyPaid: true,
           },
           { status: 409 }

@@ -75,14 +75,30 @@ test.describe("Mandat SEPA décennale", () => {
     await expect(page.getByText("Renovarya")).toBeVisible()
     await expect(page.locator("dd").filter({ hasText: /1.?480/ })).toBeVisible()
 
-    await page.getByPlaceholder("FR76 1234 5678 9012 3456 7890 123").fill("FR7630006000011234567890189")
+    await page.getByLabel("IBAN *", { exact: true }).fill("be68\u202f5390-0754\u00a07034")
     await page.getByPlaceholder("Nom du titulaire ou raison sociale").fill("Jean Martin")
+    const sign = page.getByRole("button", { name: "Signer le mandat et continuer vers le paiement" })
+    await sign.click()
+    await expect(page.getByRole("alert").filter({ hasText: "Vous devez accepter le mandat SEPA" })).toBeVisible()
     await page.locator("#sepa-mandat").check()
-    await page.getByRole("button", { name: "Continuer vers le paiement" }).click()
+    await sign.click()
 
     await expect(page).toHaveURL(/\/paiement$/)
     await expect(page.getByRole("heading", { name: "Paiement" })).toBeVisible()
     await expect(page.getByText("Plomberie sanitaire")).toBeVisible()
+    await expect(page.getByText("BE68 5390 0754 7034", { exact: true })).toBeVisible()
+
+    await page.getByRole("link", { name: "Modifier les coordonnées bancaires" }).click()
+    await expect(page.locator("#sepa-mandat")).not.toBeChecked()
+    await expect(page.getByLabel("IBAN *", { exact: true })).toHaveValue("BE68539007547034")
+    await page.getByLabel("IBAN *", { exact: true }).fill("de89 3704-0044 0532 0130 01")
+    await page.locator("#sepa-mandat").check()
+    await sign.click()
+    await expect(page.getByRole("alert").filter({ hasText: "Clé IBAN incorrecte" })).toBeVisible()
+    await page.getByLabel("IBAN *", { exact: true }).fill("de89 3704-0044 0532 0130 00")
+    await sign.click()
+    await expect(page).toHaveURL(/\/paiement$/)
+    await expect(page.getByText("DE89 3704 0044 0532 0130 00", { exact: true })).toBeVisible()
   })
 
   test("la reprise d'un contrat trimestriel conserve le montant et la périodicité signés", async ({ page }) => {
@@ -109,7 +125,7 @@ test.describe("Mandat SEPA décennale", () => {
     await expect(page.getByText("1er montant à régler par carte : 430 €")).toBeVisible()
     await page.getByPlaceholder("FR76 1234 5678 9012 3456 7890 123").fill("FR7630006000011234567890189")
     await page.locator("#sepa-mandat").check()
-    await page.getByRole("button", { name: "Continuer vers le paiement" }).click()
+    await page.getByRole("button", { name: "Signer le mandat et continuer vers le paiement" }).click()
 
     await expect(page.getByText("430 €", { exact: true })).toBeVisible()
     const [submission] = await Promise.all([
@@ -119,9 +135,25 @@ test.describe("Mandat SEPA décennale", () => {
     expect(submission.postDataJSON()).toMatchObject({
       amount: 430,
       method: "creditcard",
-      metadata: { contractNumero: SIGNATURE_PAYLOAD.signedContractNumero, periodicite: "trimestriel" },
+      metadata: { contractNumero: SIGNATURE_PAYLOAD.signedContractNumero, periodicite: "trimestriel", accepteMandat: true },
     })
     await expect(page).toHaveURL(/\/confirmation\?payment_id=pl_repriseTest/)
+  })
+
+  test("un mandat d’un autre contrat ne peut pas servir au paiement", async ({ page }) => {
+    await mockAuthenticatedSession(page)
+    await page.addInitScript((payload) => {
+      sessionStorage.setItem("optimum-signature", JSON.stringify(payload))
+      sessionStorage.setItem("optimum-mandat-sepa", JSON.stringify({
+        iban: "BE68539007547034", titulaireCompte: "Ancien titulaire", accepteMandat: true, contractNumero: "ANCIEN",
+      }))
+    }, SIGNATURE_PAYLOAD)
+
+    await page.goto("/paiement")
+    await dismissCookieBanner(page)
+    await expect(page).toHaveURL(/\/mandat-sepa$/)
+    await expect(page.getByLabel("IBAN *", { exact: true })).toHaveValue("")
+    await expect(page.locator("#sepa-mandat")).not.toBeChecked()
   })
 
   test("une reprise impossible reste sur la page et affiche l'erreur", async ({ page }) => {

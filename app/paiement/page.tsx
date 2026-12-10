@@ -14,24 +14,21 @@ import { trackConversion } from "@/lib/conversion-tracking"
 import { safeRepriseHref } from "@/lib/decennale-reprise"
 import { nombreEcheancesAnnuellesDecennale, periodiciteDecennale, primeEcheanceDecennale } from "@/lib/premium"
 import { slimStoredSignature } from "@/lib/signature-session-storage"
+import { getIbanValidationMessage, normalizeIban } from "@/lib/iban"
 
 interface MandatSepaStored {
   iban: string
   titulaireCompte: string
-  periodicite: ReturnType<typeof periodiciteDecennale>
-  primeAnnuelle: number
 }
 
-function normalizeMandat(raw: unknown): MandatSepaStored | null {
+function normalizeMandat(raw: unknown, contractNumero: string): MandatSepaStored | null {
   if (!raw || typeof raw !== "object") return null
   const m = raw as Record<string, unknown>
-  if (typeof m.iban !== "string" || typeof m.titulaireCompte !== "string") return null
-  return {
-    iban: m.iban,
-    titulaireCompte: m.titulaireCompte,
-    periodicite: periodiciteDecennale(m.periodicite),
-    primeAnnuelle: typeof m.primeAnnuelle === "number" ? m.primeAnnuelle : 0,
-  }
+  if (m.accepteMandat !== true || m.contractNumero !== contractNumero ||
+    typeof m.iban !== "string" || typeof m.titulaireCompte !== "string") return null
+  const titulaireCompte = m.titulaireCompte.trim()
+  if (!titulaireCompte || titulaireCompte.length > 128 || getIbanValidationMessage(m.iban)) return null
+  return { iban: normalizeIban(m.iban), titulaireCompte }
 }
 
 export default function PaiementPage() {
@@ -51,105 +48,67 @@ export default function PaiementPage() {
     if (typeof window === "undefined") return
     trackConversion("payment_started", { product: "decennale", source: "payment-page" })
 
-    const mandatStored = sessionStorage.getItem(STORAGE_KEYS.mandatSepa)
-    let stored = sessionStorage.getItem(STORAGE_KEYS.signature)
-
-    const tryApplyLocal = (): boolean => {
-      if (!stored || !mandatStored) return false
-      try {
-        const parsed = JSON.parse(mandatStored)
-        const normalized = normalizeMandat(parsed)
-        if (!normalized) {
-          router.replace("/mandat-sepa")
-          return true
-        }
-        sessionStorage.setItem(STORAGE_KEYS.mandatSepa, JSON.stringify(normalized))
-        setMandat(normalized)
-        setData(JSON.parse(stored))
-        return true
-      } catch {
-        router.replace("/espace-client")
-        return true
-      }
-    }
-
-    if (tryApplyLocal()) return
-
     if (sessionStatus === "loading") return
-
-    const hydrateFromApi = async (): Promise<"ready" | "paid" | "missing"> => {
-      if (sessionStatus !== "authenticated") return "missing"
-      const res = await fetch("/api/client/decennale-paiement-session")
-      const json = await readResponseJson<{
-        available?: boolean
-        reason?: string
-        signaturePayload?: Record<string, unknown>
-      }>(res)
-      if (json.reason === "deja_paye") return "paid"
-      if (!res.ok || !json.available || !json.signaturePayload) return "missing"
-      const slim = slimStoredSignature(json.signaturePayload)
-      try {
-        sessionStorage.setItem(STORAGE_KEYS.signature, JSON.stringify(slim))
-      } catch {
-        // Le paiement continue avec le dossier déjà lu.
-      }
-      stored = JSON.stringify(slim)
-      return "ready"
+    if (sessionStatus === "unauthenticated") {
+      router.replace("/connexion?callbackUrl=/paiement")
+      return
     }
 
+    let cancelled = false
     void (async () => {
-      if (!stored && sessionStatus === "authenticated") {
-        const hydrated = await hydrateFromApi()
-        if (hydrated === "paid") {
-          router.replace("/espace-client")
-          return
-        }
-        if (hydrated === "ready") {
-          stored = sessionStorage.getItem(STORAGE_KEYS.signature) || stored
-        }
+      let payload: SouscriptionData | null = null
+      try {
+        payload = JSON.parse(sessionStorage.getItem(STORAGE_KEYS.signature) || "null") as SouscriptionData | null
+      } catch {
+        // Les anciens brouillons illisibles sont reconstruits côté serveur.
       }
-      if (!stored) {
-        if (sessionStatus !== "authenticated") {
-          router.replace("/connexion?callbackUrl=/paiement")
-          return
-        }
+      if (!payload?.signedContractNumero || !((payload.tarif?.primeAnnuelle ?? 0) > 0)) {
         try {
-          const reprise = await fetch("/api/client/decennale-reprise")
-          const body = await readResponseJson<{ href?: string }>(reprise)
-          router.replace(reprise.ok ? safeRepriseHref(body.href, "/paiement") : "/espace-client")
+          const res = await fetch("/api/client/decennale-paiement-session")
+          const json = await readResponseJson<{
+            available?: boolean
+            reason?: string
+            signaturePayload?: SouscriptionData
+          }>(res)
+          if (cancelled) return
+          if (json.reason === "deja_paye") {
+            router.replace("/espace-client")
+            return
+          }
+          if (res.ok && json.available && json.signaturePayload?.signedContractNumero) {
+            payload = slimStoredSignature(json.signaturePayload as SouscriptionData & Record<string, unknown>)
+            sessionStorage.setItem(STORAGE_KEYS.signature, JSON.stringify(payload))
+          } else {
+            const reprise = await fetch("/api/client/decennale-reprise")
+            const body = await readResponseJson<{ href?: string }>(reprise)
+            if (!cancelled) router.replace(reprise.ok ? safeRepriseHref(body.href, "/paiement") : "/espace-client")
+            return
+          }
         } catch {
-          router.replace("/espace-client")
+          if (!cancelled) router.replace("/mandat-sepa")
+          return
         }
-        return
       }
-      const m = sessionStorage.getItem(STORAGE_KEYS.mandatSepa)
-      if (!m) {
+
+      if (cancelled) return
+      let normalized: MandatSepaStored | null = null
+      try {
+        normalized = normalizeMandat(
+          JSON.parse(sessionStorage.getItem(STORAGE_KEYS.mandatSepa) || "null"),
+          payload.signedContractNumero || "",
+        )
+      } catch {
+        // Le mandat doit être signé de nouveau si le brouillon est illisible.
+      }
+      if (!normalized) {
         router.replace("/mandat-sepa")
         return
       }
-      try {
-        const parsed = JSON.parse(m)
-        const normalized = normalizeMandat(parsed)
-        if (normalized) {
-          sessionStorage.setItem(STORAGE_KEYS.mandatSepa, JSON.stringify(normalized))
-          setMandat(normalized)
-        } else {
-          router.replace("/mandat-sepa")
-          return
-        }
-        setData(JSON.parse(stored))
-      } catch {
-        router.replace("/espace-client")
-      }
+      setMandat(normalized)
+      setData(payload)
     })()
+    return () => { cancelled = true }
   }, [router, sessionStatus])
-
-  useEffect(() => {
-    if (sessionStatus === "loading") return
-    if (sessionStatus !== "unauthenticated") return
-    if (!data || !mandat) return
-    window.location.assign(`/connexion?callbackUrl=${encodeURIComponent("/paiement")}`)
-  }, [sessionStatus, data, mandat, router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -183,8 +142,9 @@ export default function PaiementPage() {
           contractNumero: data.signedContractNumero || "",
           prelevementsSuivantsSepa: periodicite,
           /** Pour création mandat SEPA Mollie (webhook) — métadonnées Mollie = chaînes */
-          iban: mandat.iban.replace(/\s+/g, ""),
+          iban: mandat.iban,
           titulaireCompte: mandat.titulaireCompte,
+          accepteMandat: true,
           userId: authSession.user.id,
         },
         customerEmail: data.email,

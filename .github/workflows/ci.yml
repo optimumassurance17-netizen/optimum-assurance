@@ -110,6 +110,8 @@ jobs:
       - name: Vérification des prélèvements SEPA
         run: |
           npm run test:prelevement-sepa
+          npx tsx scripts/verify-mandat-sepa.ts
+          npx tsx scripts/verify-sepa-mandate-rectification.ts
           npx tsx --conditions=react-server scripts/verify-sepa-encaissement.ts
           npx tsx --conditions=react-server scripts/verify-sepa-premier-paiement.ts
           npx tsx --conditions=react-server scripts/verify-decennale-paid-attestation.ts

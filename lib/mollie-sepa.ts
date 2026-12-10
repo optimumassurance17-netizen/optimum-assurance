@@ -16,6 +16,7 @@ import { scheduleNextSepaDue } from "@/lib/sepa-schedule"
 import { stringMapFromUnknown } from "@/lib/card-link-lifetime"
 import { nextSepaInstallmentNumber } from "@/lib/client-echeances"
 import { sendEcheancePaidReceipt } from "@/lib/echeance-receipt"
+import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
 
 export { normalizeIban } from "@/lib/iban"
 
@@ -40,6 +41,7 @@ export async function setupSepaSubscriptionAfterT1Card(
     titulaireCompte: string
     primeAnnuelle: number
     periodicite?: string | null
+    signatureDate?: string
   }
 ): Promise<{ ok: true } | { ok: false; retryable: boolean; error: string }> {
   const iban = normalizeIban(params.iban)
@@ -79,7 +81,7 @@ export async function setupSepaSubscriptionAfterT1Card(
         method: MandateMethod.directdebit,
         consumerAccount: iban,
         consumerName: name,
-        signatureDate: params.paidAt.toISOString().slice(0, 10),
+        signatureDate: params.signatureDate || calendarDateInParis(params.paidAt),
         idempotencyKey: `sepa-opening-mandate-${params.paymentId}`,
       })
 
@@ -125,6 +127,7 @@ async function createMollieDirectDebitMandate(
     titulaireCompte: string
     iban: string
     userId: string
+    signatureDate: string
   }
 ): Promise<{ customerId: string; mandateId: string; mandateStatus: string }> {
   const customerId =
@@ -142,7 +145,7 @@ async function createMollieDirectDebitMandate(
     method: MandateMethod.directdebit,
     consumerAccount: params.iban,
     consumerName: params.titulaireCompte || params.raisonSociale,
-    signatureDate: new Date().toISOString().slice(0, 10),
+    signatureDate: params.signatureDate,
   })
 
   return { customerId, mandateId: mandate.id, mandateStatus: mandate.status }
@@ -168,7 +171,10 @@ export async function registerDecennaleSepaMandate(
     firstInstallmentPaidAt: Date | null
     now?: Date
   }
-): Promise<{ ok: true; nextSepaDue: string; mandateId: string } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; nextSepaDue: string; mandateId: string; status: "active" | "pending_mandate" } |
+  { ok: false; error: string; status?: 409 | 422 }
+> {
   const iban = normalizeIban(params.iban)
   if (!isValidIban(iban)) return { ok: false, error: "IBAN invalide (clé ou format incorrect)" }
   if (!(params.primeAnnuelle > 0)) return { ok: false, error: "Prime annuelle manquante" }
@@ -178,6 +184,9 @@ export async function registerDecennaleSepaMandate(
   const now = params.now ?? new Date()
   const periodicite = periodiciteDecennale(params.periodicite)
   const existing = await prisma.sepaSubscription.findUnique({ where: { userId: params.userId } })
+  if (existing?.sepaPendingPaymentId) {
+    return { ok: false, status: 409, error: "Un paiement est en cours. Attendez son résultat avant de signer un nouveau mandat." }
+  }
   const scheduled = scheduleNextSepaDue({
     now,
     anchor: params.anchor,
@@ -198,8 +207,12 @@ export async function registerDecennaleSepaMandate(
       titulaireCompte: titulaire,
       iban,
       userId: params.userId,
+      signatureDate: calendarDateInParis(now),
     })
-    const mandateReady = mandate.mandateStatus === MandateStatus.valid || mandate.mandateStatus === MandateStatus.pending
+    if (mandate.mandateStatus !== MandateStatus.valid && mandate.mandateStatus !== MandateStatus.pending) {
+      return { ok: false, status: 422, error: "Mollie a refusé le mandat. Vérifiez que le compte accepte les prélèvements SEPA, puis réessayez." }
+    }
+    const status = mandate.mandateStatus === MandateStatus.valid ? "active" : "pending_mandate"
     await prisma.sepaSubscription.upsert({
       where: { userId: params.userId },
       create: {
@@ -211,8 +224,8 @@ export async function registerDecennaleSepaMandate(
         trimestresSepaPayes: sepaPaidCount,
         firstTrimesterPaidAt: params.firstInstallmentPaidAt,
         nextSepaDue,
-        status: mandateReady ? "active" : "pending_mandate",
-        lastError: mandateReady ? null : `Mandat ${mandate.mandateStatus}`,
+        status,
+        lastError: null,
         sepaPendingPaymentId: null,
       },
       update: {
@@ -223,17 +236,18 @@ export async function registerDecennaleSepaMandate(
         trimestresSepaPayes: sepaPaidCount,
         firstTrimesterPaidAt: existing?.firstTrimesterPaidAt ?? params.firstInstallmentPaidAt,
         nextSepaDue,
-        status: mandateReady ? "active" : "pending_mandate",
-        lastError: mandateReady ? null : `Mandat ${mandate.mandateStatus}`,
-        sepaPendingPaymentId: existing?.sepaPendingPaymentId ?? null,
+        status,
+        lastError: null,
       },
     })
-    return { ok: true, nextSepaDue: nextSepaDue.toISOString(), mandateId: mandate.mandateId }
+    return { ok: true, nextSepaDue: nextSepaDue.toISOString(), mandateId: mandate.mandateId, status }
   } catch (e) {
-    const raw = e instanceof Error ? e.message : String(e)
-    const msg = iban ? raw.split(iban).join("IBAN") : raw
-    console.error("[mollie-sepa] registerDecennaleSepaMandate:", msg)
-    return { ok: false, error: msg }
+    const statusCode = e && typeof e === "object" && "statusCode" in e ? e.statusCode : null
+    console.error("[mollie-sepa] registerDecennaleSepaMandate:", statusCode)
+    if (statusCode === 422) {
+      return { ok: false, status: 422, error: "Mollie n’a pas accepté les coordonnées bancaires. Vérifiez l’IBAN et le nom du titulaire, puis réessayez." }
+    }
+    return { ok: false, error: "Le mandat n’a pas pu être enregistré auprès de Mollie. Réessayez." }
   }
 }
 

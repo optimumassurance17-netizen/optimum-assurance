@@ -57,8 +57,12 @@ export function readSepaIbanFromMetadata(metadata: string | null | undefined): S
 }
 
 /** Un mandat invalide ne bloque pas l'enregistrement d'un nouvel IBAN. */
-export function sepaMandateIsUsable(mandateId: string | null | undefined, lastError: string | null | undefined): boolean {
-  if (!mandateId?.trim()) return false
+export function sepaMandateIsUsable(
+  mandateId: string | null | undefined,
+  lastError: string | null | undefined,
+  status?: string | null,
+): boolean {
+  if (!mandateId?.trim() || status === "cancelled") return false
   return !lastError?.startsWith("Mandat invalid")
 }
 

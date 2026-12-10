@@ -174,7 +174,7 @@ export async function GET() {
       })
     }
 
-    const mandatePresent = sepaMandateIsUsable(sepa?.mollieMandateId, sepa?.lastError)
+    const mandatePresent = sepaMandateIsUsable(sepa?.mollieMandateId, sepa?.lastError, sepa?.status)
     const sepaMandateRequired = decennaleCanStartFollowingDebit({
       hasContract: hasDecennaleContract,
       pendingSignature: pendingDecennale.length > 0,

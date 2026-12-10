@@ -87,6 +87,7 @@ assert(
 )
 assert(sepaMandateIsUsable("mdt_1", null), "un mandat enregistré est conservé")
 assert(sepaMandateIsUsable("mdt_1", "Mandat invalid") === false, "un mandat invalide peut être remplacé")
+assert(sepaMandateIsUsable("mdt_1", null, "cancelled") === false, "un mandat annulé peut être remplacé")
 
 const enroll = readFileSync(new URL("../lib/sepa-enroll.ts", import.meta.url), "utf8")
 const excerpts = readFileSync(new URL("../lib/client-dossier-excerpt.ts", import.meta.url), "utf8")
@@ -98,13 +99,13 @@ assert(excerpts.includes('"userId" NOT IN'), "les clients déjà mandatés sont 
 const cron = readFileSync(new URL("../app/api/cron/sepa-trimestriel/route.ts", import.meta.url), "utf8")
 assert(cron.includes("createSepaTrimestrePayment"), "le cron crée le paiement Mollie")
 assert(cron.includes("enrollDecennaleContractsWithStoredIban"), "le cron ouvre le mandat des IBAN déjà connus")
-assert(!cron.includes('mandateStatus !== "valid"'), "un mandat en attente ne bloque plus l'envoi")
+assert(cron.includes('if (mandateStatus !== "valid") continue'), "Mollie exige un mandat valide pour un prélèvement ponctuel récurrent")
 assert(cron.includes('mandateStatus === "invalid"'), "un mandat invalide n'est pas envoyé")
 
 const client = readFileSync(new URL("../app/espace-client/page.tsx", import.meta.url), "utf8")
 const form = readFileSync(new URL("../components/espace-client/MandatPrelevementForm.tsx", import.meta.url), "utf8")
 assert(client.includes("MandatPrelevementForm"), "l'espace client enregistre l'IBAN des prélèvements suivants")
-assert(form.includes("Activer les prélèvements"), "le bouton annonce l'activation des prélèvements")
+assert(form.includes("Signer le mandat SEPA"), "le bouton annonce la signature, pas une activation immédiate")
 assert(form.includes("/api/client/sepa-mandat"), "le formulaire ouvre le mandat côté serveur")
 
 console.log("Prélèvements SEPA : OK")

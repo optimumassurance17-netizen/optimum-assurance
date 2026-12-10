@@ -121,7 +121,8 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      if (!sub.mollieMandateId) {
+      const mandateId = sub.mollieMandateId
+      if (!mandateId) {
         errors.push(`${sub.id}: pas de mandateId`)
         continue
       }
@@ -130,11 +131,11 @@ export async function GET(request: NextRequest) {
         const mandateStatus = await refreshMandateStatus(
           mollie,
           sub.mollieCustomerId,
-          sub.mollieMandateId
+          mandateId
         )
         if (mandateStatus === "invalid") {
-          await prisma.sepaSubscription.update({
-            where: { id: sub.id },
+          await prisma.sepaSubscription.updateMany({
+            where: currentSepaCalendar(sub),
             data: {
               status: "pending_mandate",
               lastError: "Mandat invalid",
@@ -142,12 +143,15 @@ export async function GET(request: NextRequest) {
           })
           continue
         }
+        if (mandateStatus !== "valid") continue
 
         if (sub.status === "pending_mandate" || sub.status === "completed") {
-          await prisma.sepaSubscription.update({
-            where: { id: sub.id },
+          const promoted = await prisma.sepaSubscription.updateMany({
+            where: currentSepaCalendar(sub),
             data: { status: "active", lastError: null },
           })
+          if (!promoted.count) continue
+          sub = { ...sub, status: "active", lastError: null }
         }
 
         const echeanceRows = await loadClientEcheances(sub.userId)
@@ -180,7 +184,7 @@ export async function GET(request: NextRequest) {
 
         const payment = await createSepaTrimestrePayment(mollie, {
           customerId: sub.mollieCustomerId,
-          mandateId: sub.mollieMandateId,
+          mandateId,
           amount,
           description: `Décennale — échéance SEPA ${rythme} #${idx} — ${sub.user.raisonSociale || sub.user.email}`,
           webhookUrl,

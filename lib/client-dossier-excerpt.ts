@@ -25,6 +25,22 @@ export type PendingSignatureExcerpt = {
   contractData: string
 }
 
+/** Retire le PDF en base sans perdre la preuve de signature, qui peut être stockée après le PDF. */
+export async function loadSignedContratPaymentData(
+  userId: string,
+  numero: string,
+  db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
+): Promise<{ id: string; numero: string; data: string } | null> {
+  const pdfProperty = '("(localSignedPdfBase64|fallbackPdfBase64)"[[:space:]]*:[[:space:]]*)"[^"]*"'
+  const rows = await db.$queryRaw<Array<{ id: string; numero: string; data: string }>>`
+    SELECT id, numero, regexp_replace(data, ${pdfProperty}, ${String.raw`\1""`}, 'g') AS data
+    FROM "Document"
+    WHERE "userId" = ${userId} AND numero = ${numero} AND type = 'contrat' AND status = 'valide'
+    LIMIT 1
+  `
+  return rows[0] ?? null
+}
+
 /**
  * Contrats du client sans le PDF signé.
  * Le relire en entier fait échouer le mandat SEPA et le paiement.

@@ -42,7 +42,6 @@ export default function MandatSepaPage() {
       } catch {
         // Le formulaire s'affiche même si le navigateur refuse d'enregistrer le dossier.
       }
-      const mandatStored = sessionStorage.getItem(STORAGE_KEYS.mandatSepa)
       const holder =
         typeof slim.representantLegal === "string" && slim.representantLegal.trim()
           ? slim.representantLegal
@@ -53,28 +52,29 @@ export default function MandatSepaPage() {
         setLoadError(null)
         setData(slim)
         setTitulaire(holder)
-        if (!mandatStored) return
         try {
-          const saved = JSON.parse(mandatStored) as { iban?: string; titulaireCompte?: string }
+          const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEYS.mandatSepa) || "null") as {
+            iban?: string; titulaireCompte?: string; contractNumero?: string
+          } | null
+          if (!saved || saved.contractNumero !== slim.signedContractNumero) return
           if (saved.iban) setIban(saved.iban)
           if (saved.titulaireCompte) setTitulaire(saved.titulaireCompte)
         } catch {
-          sessionStorage.removeItem(STORAGE_KEYS.mandatSepa)
+          // Un brouillon inaccessible ne doit pas empêcher la saisie.
         }
       })
     }
 
-    const stored = sessionStorage.getItem(STORAGE_KEYS.signature)
-    if (stored) {
-      try {
-        applyPayload(JSON.parse(stored) as SouscriptionData)
-        return
-      } catch {
-        sessionStorage.removeItem(STORAGE_KEYS.signature)
-      }
-    }
-
     if (sessionStatus === "loading") return
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(STORAGE_KEYS.signature) || "null") as SouscriptionData | null
+      if (stored?.signedContractNumero && Number(stored.tarif?.primeAnnuelle) > 0) {
+        applyPayload(stored)
+        return
+      }
+    } catch {
+      // Reconstituer le dossier depuis le serveur si le brouillon est illisible.
+    }
 
     if (sessionStatus === "unauthenticated") {
       router.replace(`/connexion?callbackUrl=${encodeURIComponent("/mandat-sepa")}`)
@@ -128,7 +128,8 @@ export default function MandatSepaPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!data?.tarif) {
+    const primeAnnuelle = data?.tarif?.primeAnnuelle ?? 0
+    if (!data?.signedContractNumero || !(primeAnnuelle > 0)) {
       setError("Le montant du contrat est introuvable. Réessayez depuis votre espace client.")
       return
     }
@@ -144,25 +145,32 @@ export default function MandatSepaPage() {
       setError("Le titulaire du compte est requis")
       return
     }
+    if (titulaireTrim.length > 128) {
+      setError("Le nom du titulaire doit comporter au maximum 128 caractères.")
+      return
+    }
     if (!accepteSepa) {
       setError("Vous devez accepter le mandat SEPA")
       return
     }
 
+    try {
+      sessionStorage.setItem(STORAGE_KEYS.mandatSepa, JSON.stringify({
+        iban: ibanClean,
+        titulaireCompte: titulaireTrim,
+        accepteMandat: true,
+        contractNumero: data.signedContractNumero,
+      }))
+    } catch {
+      setError("Le navigateur n’a pas pu enregistrer le mandat. Autorisez le stockage pour ce site et réessayez.")
+      return
+    }
     setError(null)
     trackConversion("mandat_sepa_completed", {
       product: "decennale",
       source: "mandat-sepa",
-      metadata: { primeAnnuelle: data.tarif.primeAnnuelle },
+      metadata: { primeAnnuelle },
     })
-    const mandatData = {
-      iban: ibanClean,
-      titulaireCompte: titulaireTrim,
-      accepteMandat: true,
-      periodicite,
-      primeAnnuelle: data.tarif.primeAnnuelle,
-    }
-    sessionStorage.setItem(STORAGE_KEYS.mandatSepa, JSON.stringify(mandatData))
     router.push("/paiement")
   }
 
@@ -256,18 +264,27 @@ export default function MandatSepaPage() {
           <div className="p-4 bg-slate-100 rounded-xl border border-slate-200">
             <h3 className="font-medium text-black mb-3">Mandat SEPA</h3>
             <div>
-              <label className="block mb-2 text-sm font-medium text-black">IBAN *</label>
+              <label htmlFor="mandat-iban" className="block mb-2 text-sm font-medium text-black">IBAN *</label>
               <input
+                id="mandat-iban"
+                aria-describedby="mandat-iban-aide"
                 type="text"
                 value={iban}
                 onChange={(e) => setIban(e.target.value.toUpperCase())}
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
                 placeholder="FR76 1234 5678 9012 3456 7890 123"
                 className={`w-full rounded-xl px-4 py-3 font-mono ${inputFieldBg} ${inputTextDark}`}
               />
+              <p id="mandat-iban-aide" className="mt-1 text-sm text-slate-700">
+                Les IBAN français et non français de la zone SEPA peuvent être saisis. Mollie confirme ensuite la compatibilité avec le prélèvement.
+              </p>
             </div>
             <div className="mt-4">
-              <label className="block mb-2 text-sm font-medium text-black">Titulaire du compte *</label>
+              <label htmlFor="mandat-titulaire" className="block mb-2 text-sm font-medium text-black">Titulaire du compte *</label>
               <input
+                id="mandat-titulaire"
                 type="text"
                 value={titulaire}
                 onChange={(e) => setTitulaire(e.target.value)}
@@ -290,7 +307,7 @@ export default function MandatSepaPage() {
           </div>
 
           {error && (
-            <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm">
+            <div role="alert" className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm">
               {error}
             </div>
           )}
@@ -299,7 +316,7 @@ export default function MandatSepaPage() {
             type="submit"
             className="w-full bg-[#2563eb] text-white py-4 rounded-xl hover:bg-[#1d4ed8] transition font-medium"
           >
-            Continuer vers le paiement
+            Signer le mandat et continuer vers le paiement
           </button>
         </form>
 

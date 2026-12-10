@@ -548,14 +548,15 @@ export default function EspaceClientPage() {
 
             {autonomyStatus.sepaMandateRequired ? (
               <MandatPrelevementForm
-                onSaved={(nextSepaDue) => {
+                onSaved={(nextSepaDue, status) => {
                   setAutonomyStatus((current) =>
                     current
                       ? {
                           ...current,
                           sepaMandateRequired: false,
+                          actions: current.actions.filter((action) => action.id !== "open-sepa-mandate"),
                           sepaSubscription: {
-                            status: "active",
+                            status,
                             nextSepaDue,
                             trimestresSepaPayes: current.sepaSubscription?.trimestresSepaPayes ?? 0,
                             lastError: null,

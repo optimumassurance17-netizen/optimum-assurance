@@ -3,9 +3,12 @@
  * @see https://www.iso13616.org/
  */
 
-/** Longueurs attendues par code pays (les plus courants en zone SEPA). */
+/** Périmètre géographique EPC et longueurs du registre IBAN SWIFT.
+ * La présence du pays ne garantit pas que la banque accepte le prélèvement.
+ */
 const IBAN_LENGTH_BY_COUNTRY: Partial<Record<string, number>> = {
   AD: 24,
+  AL: 28,
   AT: 20,
   BE: 16,
   BG: 22,
@@ -31,12 +34,16 @@ const IBAN_LENGTH_BY_COUNTRY: Partial<Record<string, number>> = {
   LU: 20,
   LV: 21,
   MC: 27,
+  MD: 24,
+  ME: 22,
+  MK: 19,
   MT: 31,
   NL: 18,
   NO: 15,
   PL: 28,
   PT: 25,
   RO: 24,
+  RS: 22,
   SE: 24,
   SI: 19,
   SK: 24,
@@ -45,7 +52,7 @@ const IBAN_LENGTH_BY_COUNTRY: Partial<Record<string, number>> = {
 }
 
 export function normalizeIban(iban: string): string {
-  return iban.replace(/\s+/g, "").toUpperCase()
+  return iban.replace(/[\s\u200B\u200E\u200F\u2010\u2011-]/gu, "").toUpperCase()
 }
 
 /**
@@ -74,17 +81,7 @@ function mod97Valid(iban: string): boolean {
 }
 
 export function isValidIban(input: string): boolean {
-  const iban = normalizeIban(input)
-  if (!/^[A-Z]{2}[0-9]{2}[A-Z0-9]+$/.test(iban)) return false
-  if (iban.length < 15 || iban.length > 34) return false
-
-  const country = iban.slice(0, 2)
-  const expected = IBAN_LENGTH_BY_COUNTRY[country]
-  if (expected !== undefined && iban.length !== expected) {
-    return false
-  }
-
-  return mod97Valid(iban)
+  return getIbanValidationMessage(input) === null
 }
 
 /**
@@ -113,7 +110,10 @@ export function getIbanValidationMessage(input: string): string | null {
 
   const country = iban.slice(0, 2)
   const expected = IBAN_LENGTH_BY_COUNTRY[country]
-  if (expected !== undefined && iban.length !== expected) {
+  if (expected === undefined) {
+    return `Le pays de cet IBAN (${country}) ne fait pas partie de la zone SEPA.`
+  }
+  if (iban.length !== expected) {
     return `Pour un compte ${country}, l’IBAN doit comporter ${expected} caractères (vous en avez ${iban.length}).`
   }
 

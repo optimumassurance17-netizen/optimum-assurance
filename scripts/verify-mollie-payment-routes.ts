@@ -86,10 +86,18 @@ installModule("../lib/open-card-link.ts", {
   resolveOpenCardLink: async () => ({ kind: "none" }),
 })
 installModule("../lib/mollie-sepa.ts", {})
+installModule("../lib/client-dossier-excerpt.ts", {
+  loadSignedContratPaymentData: async (userId: string, numero: string) =>
+    userId === viewer.id ? contracts.get(numero) ?? null : null,
+})
 installModule("../lib/insurance-contract-service.ts", {})
 installModule("../lib/client-echeance-service.ts", {})
 installModule("../lib/prisma.ts", {
   prisma: {
+    $transaction: async (fn: (tx: object) => unknown) => fn({
+      $executeRaw: async () => {},
+      payment: { findMany: async () => [] },
+    }),
     user: { findUnique: async () => ({ email: viewer.email, raisonSociale: "Client fictif" }) },
     document: {
       findFirst: async ({ where }: { where: { userId: string; type: string; status: string; numero: string } }) =>
@@ -159,13 +167,13 @@ after(() => {
 test("le premier règlement correspond à la périodicité et à la prime du contrat signé", async () => {
   const numero = "CTR-TRIMESTRIEL"
   const terms = { insuranceProduct: "decennale", periodicitePrelevement: "trimestriel", primeAnnuelle: 1200 }
-  const create = (amount: number) => createPayment(new NextRequest("http://localhost/api/mollie/create-payment", {
+  const create = (amount: number, accepteMandat = true, iban = "de89\u202f3704-0044 0532 0130 00") => createPayment(new NextRequest("http://localhost/api/mollie/create-payment", {
     method: "POST",
     body: JSON.stringify({
       amount, method: "creditcard", redirectUrl: "https://example.test/confirmation",
       metadata: {
         type: "decennale_premier_trimestre", contractNumero: numero, periodicite: "trimestriel",
-        iban: "FR76 3000 6000 0112 3456 7890 189", titulaireCompte: "Client fictif",
+        iban, titulaireCompte: "Client fictif", accepteMandat,
       },
     }),
   }))
@@ -176,6 +184,8 @@ test("le premier règlement correspond à la périodicité et à la prime du con
     ...terms, localSignatureAudit: { documentHash: "a".repeat(64), signedAt: date },
   }) })
   assert.equal((await create(160)).status, 409)
+  assert.equal((await create(360, false)).status, 400)
+  assert.equal((await create(360, true, "TR330006100519786457841326")).status, 400)
   assert.equal(checkouts.length, 0)
 
   assert.equal((await create(360)).status, 200)
@@ -183,6 +193,8 @@ test("le premier règlement correspond à la périodicité et à la prime du con
   assert.equal(checkouts[0].amount, 360)
   assert.equal(checkouts[0].metadata.periodicite, "trimestriel")
   assert.equal(checkouts[0].metadata.contractNumero, numero)
+  assert.equal(checkouts[0].metadata.iban, "DE89370400440532013000")
+  assert.match(checkouts[0].metadata.mandatSepaDate, /^\d{4}-\d{2}-\d{2}$/)
 })
 
 test("le webhook demande le rejeu après une indisponibilité Mollie, sans traiter les sondes comme des paiements", async () => {

@@ -17,10 +17,15 @@ async function main() {
   let settled: { molliePaymentId: string; metadata: string } | null = null
   const tx = {
     $executeRaw: async (sql: TemplateStringsArray) => assert.match(sql.join("?"), /pg_advisory_xact_lock/),
+    $queryRaw: async (sql: TemplateStringsArray, _pattern: string, _replacement: string, userId: string, numero: string) => {
+      assert.match(sql.join("?"), /regexp_replace/)
+      return userId === "owner" && numero === contract.numero
+        ? [{ ...contract, data: JSON.stringify({ ...terms, localSignedPdfBase64: "" }) }]
+        : []
+    },
     document: {
-      findFirst: async ({ where }: { where: { userId: string; numero?: string; type: string; data?: { contains: string } } }) => {
+      findFirst: async ({ where }: { where: { userId: string; data?: { contains: string } } }) => {
         if (where.userId !== "owner") return null
-        if (where.type === "contrat") return where.numero === contract.numero ? contract : null
         return created.find((item) => item.data.includes(where.data?.contains ?? "")) ?? null
       },
       findMany: async () => created,

@@ -160,7 +160,7 @@ test.describe("Tunnel signature et paiement", () => {
     await page.getByPlaceholder("Nom du titulaire ou raison sociale").fill("Jean Test")
     await page.locator("#sepa-mandat").check()
 
-    await page.getByRole("button", { name: "Continuer vers le paiement" }).click()
+    await page.getByRole("button", { name: "Signer le mandat et continuer vers le paiement" }).click()
 
     await expect(page).toHaveURL(/\/paiement$/)
     await expect(page.getByRole("heading", { name: "Paiement" })).toBeVisible()

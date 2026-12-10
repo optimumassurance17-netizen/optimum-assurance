@@ -2,8 +2,10 @@ import { createMollieClient, type MollieClient } from "@mollie/api-client"
 import { applyEcheancePaidEffects } from "@/lib/client-echeance-service"
 import { cardPaymentMatches, stringRecordFromMetadata } from "@/lib/client-echeances"
 import { sendEcheancePaidReceipt } from "@/lib/echeance-receipt"
-import { readRemoteCardLink } from "@/lib/gestion-card-link"
+import { readRemoteCardLink, retireRemoteCardLink } from "@/lib/gestion-card-link"
+import { normalizeIban } from "@/lib/iban"
 import { prisma } from "@/lib/prisma"
+import type { Prisma } from "@/lib/prisma-client"
 
 export type OpenCardLinkResult =
   | { kind: "none" }
@@ -21,9 +23,10 @@ type PendingCardRow = {
 
 async function listMatchingPendingPayments(
   userId: string,
-  match: (metadata: string | null) => boolean
+  match: (metadata: string | null) => boolean,
+  db: Pick<Prisma.TransactionClient, "payment">,
 ): Promise<PendingCardRow[]> {
-  const rows = await prisma.payment.findMany({
+  const rows = await db.payment.findMany({
     where: { userId, status: "pending" },
     orderBy: { createdAt: "desc" },
     select: { id: true, molliePaymentId: true, metadata: true, amount: true },
@@ -42,8 +45,9 @@ export async function resolveOpenCardLink(params: {
   raisonSociale: string
   /** mark-only : le webhook métier envoie le reçu et active le mandat. */
   onPaid?: "effects" | "mark-only"
-}): Promise<OpenCardLinkResult> {
-  const pendingRows = await listMatchingPendingPayments(params.userId, params.match)
+  sepaMandate?: { iban: string; holder: string }
+}, db: Pick<Prisma.TransactionClient, "payment"> = prisma): Promise<OpenCardLinkResult> {
+  const pendingRows = await listMatchingPendingPayments(params.userId, params.match, db)
   if (pendingRows.length === 0) return { kind: "none" }
   if (!params.mollie) {
     return {
@@ -65,7 +69,7 @@ export async function resolveOpenCardLink(params: {
 
     if (remote.kind === "paid") {
       if (params.onPaid === "mark-only") return { kind: "paid" }
-      const claimed = await prisma.payment.updateMany({
+      const claimed = await db.payment.updateMany({
         where: { id: pending.id, status: "pending" },
         data: {
           status: "paid",
@@ -86,16 +90,34 @@ export async function resolveOpenCardLink(params: {
     }
 
     if (remote.kind === "card-open") {
-      if (remote.checkoutUrl !== metadata.checkoutUrl) {
-        await prisma.payment.update({
-          where: { id: pending.id },
-          data: { metadata: JSON.stringify({ ...metadata, checkoutUrl: remote.checkoutUrl }) },
-        })
+      const changed = params.sepaMandate && (
+        normalizeIban(metadata.iban || "") !== params.sepaMandate.iban ||
+        (metadata.titulaireCompte || "").trim() !== params.sepaMandate.holder
+      )
+      if (!changed) {
+        if (remote.checkoutUrl !== metadata.checkoutUrl) {
+          await db.payment.update({
+            where: { id: pending.id },
+            data: { metadata: JSON.stringify({ ...metadata, checkoutUrl: remote.checkoutUrl }) },
+          })
+        }
+        return { kind: "open", checkoutUrl: remote.checkoutUrl, paymentId: pending.molliePaymentId }
       }
-      return { kind: "open", checkoutUrl: remote.checkoutUrl, paymentId: pending.molliePaymentId }
+
+      // L'ancien lien contient l'ancien mandat. N'en émettons pas un second sans preuve de clôture.
+      try {
+        await retireRemoteCardLink(params.mollie, pending.molliePaymentId)
+      } catch {
+        return { kind: "blocked", message: "L’ancien lien carte n’a pas pu être fermé. Aucun nouveau paiement n’a été créé." }
+      }
+      const after = await readRemoteCardLink(params.mollie, pending.molliePaymentId, metadata.checkoutUrl)
+      if (after.kind === "paid") return { kind: "paid" }
+      if (after.kind !== "closed") {
+        return { kind: "blocked", message: "La clôture de l’ancien lien carte n’est pas confirmée. Réessayez une fois le paiement terminé." }
+      }
     }
 
-    await prisma.payment.updateMany({
+    await db.payment.updateMany({
       where: { id: pending.id, status: "pending" },
       data: { status: "failed" },
     })
