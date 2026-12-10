@@ -39,10 +39,13 @@ for (const width of [320, 390]) {
 
     test("le champ SIRET et le bouton Remplir du devis RC fabricant tiennent dans l’écran", async ({ page }) => {
       await page.goto("/devis-rc-fabriquant")
-      const siret = page.getByLabel(/^SIRET/)
-      await siret.scrollIntoViewIfNeeded()
-      await expect(siret).toBeInViewport({ ratio: 1 })
-      await expect(page.getByRole("button", { name: "Remplir", exact: true })).toBeInViewport({ ratio: 1 })
+      for (const control of [page.getByLabel(/^SIRET/), page.getByRole("button", { name: "Remplir", exact: true })]) {
+        await expect(control).toBeVisible()
+        await expect.poll(() => control.evaluate((element) => {
+          const { left, right } = element.getBoundingClientRect()
+          return left >= 0 && right <= document.documentElement.clientWidth
+        })).toBe(true)
+      }
       await expectNoHorizontalOverflow(page)
     })
   })

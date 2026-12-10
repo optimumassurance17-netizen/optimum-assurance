@@ -266,7 +266,7 @@ export function FormulaireRcFabriquant() {
               </button>
             </div>
             <p className="mt-1 text-xs text-slate-600">
-              Les 14 chiffres remplissent automatiquement la raison sociale et l’année de création.
+              Saisissez les 14 chiffres du SIRET pour rechercher la raison sociale et l’année de création.
             </p>
             {sirene.error ? <p className="mt-2 text-sm font-medium text-red-600">{sirene.error}</p> : null}
           </div>
