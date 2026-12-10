@@ -354,6 +354,16 @@ test("un ancien lien toujours ouvert est réutilisé sans recréer de lien", asy
   assert.equal(emails, 1)
 })
 
+test("revérifie un faux pointage et prépare le lien sans envoyer de courriel", async () => {
+  setLegacy("valide")
+  const result = await (await point("relancer", { sendEmail: false })).json()
+  assert.equal(result.checkoutUrl, checkoutUrl)
+  assert.equal(result.emailSent, false)
+  assert.equal(legacy?.status, "failed")
+  assert.equal(creations, 1)
+  assert.equal(emails, 0)
+})
+
 test("aucun envoi si l'état, le propriétaire ou le montant du paiement est incertain", async () => {
   setLegacy("paid")
   remoteMissing = true
@@ -450,6 +460,25 @@ test("conserve le pointage manuel si un autre paiement est engagé ou si la cré
   assert.equal(payment.status, "paid")
   assert.equal(creations, 0)
   assert.equal(emails, 0)
+})
+
+test("corrige un pointage manuel sans e-mail puis permet l’envoi du même lien", async () => {
+  const payment = setManual()
+  const prepared = await (await point("corriger", {
+    paymentId: payment.id, motif: "Absent du relevé", sendEmail: false,
+  })).json()
+  assert.equal(prepared.checkoutUrl, checkoutUrl)
+  assert.equal(prepared.emailSent, false)
+  assert.equal(payment.status, "pointage_annule")
+  assert.equal(creations, 1)
+  assert.equal(emails, 0)
+
+  const resent = await (await point("carte")).json()
+  assert.equal(resent.checkoutUrl, checkoutUrl)
+  assert.equal(resent.reused, true)
+  assert.equal(resent.emailSent, true)
+  assert.equal(creations, 1)
+  assert.equal(emails, 1)
 })
 
 test("revérifie également une carte déjà validée sans annuler un encaissement confirmé", async () => {

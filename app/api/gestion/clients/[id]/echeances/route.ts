@@ -273,9 +273,10 @@ export async function POST(
       return NextResponse.json({ error: "Objet JSON attendu" }, { status: 400 })
     }
     const raw = body as Record<string, unknown>
-    const shouldSendCardEmail = raw.action !== "lien"
     const recheckPointage = raw.action === "relancer"
     const correctManualPointage = raw.action === "corriger"
+    const shouldSendCardEmail = raw.action !== "lien" &&
+      !((recheckPointage || correctManualPointage) && raw.sendEmail === false)
     const action =
       raw.action === "lien" || recheckPointage || correctManualPointage ? "carte" :
       raw.action === "carte" || raw.action === "regler" || raw.action === "virement" || raw.action === "prevenir"
@@ -330,7 +331,7 @@ async function pointEcheance(db: Prisma.TransactionClient, {
       return NextResponse.json({ error: "Échéance introuvable." }, { status: 404 })
     }
     if (echeance.unverifiedCardPointage && !recheckPointage) {
-      return NextResponse.json({ error: "Utilisez « Vérifier et relancer » pour contrôler le pointage existant." }, { status: 409 })
+      return NextResponse.json({ error: "Utilisez « Vérifier le paiement » pour contrôler le pointage existant." }, { status: 409 })
     }
     const recheckValidated = recheckPointage && echeance.canRecheckValidatedPointage === true && !echeance.unverifiedCardPointage
     let manualPointage: LegacyPointage | null = null

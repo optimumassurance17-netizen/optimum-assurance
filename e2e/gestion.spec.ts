@@ -1573,7 +1573,7 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
     await expect(paid.getByRole("button")).toHaveCount(0)
     const inProgress = pointage.getByRole("row", { name: /^Échéance 2/ })
     await expect(inProgress.getByText("Prélèvement SEPA en cours")).toBeVisible()
-    await expect(inProgress.getByRole("button", { name: "Vérifier et relancer" })).toBeVisible()
+    await expect(inProgress.getByRole("button", { name: "Vérifier le paiement" })).toBeVisible()
     await expect(pointage.getByRole("row", { name: /^Échéance 4/ }).getByText("À venir")).toBeVisible()
 
     const late = pointage.getByRole("row", { name: /^Échéance 3/ })
@@ -1587,6 +1587,12 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
     await expect(late.getByText(/Envoyé le/)).toBeVisible()
 
     const fee = pointage.getByRole("row", { name: /^Frais d’avenant/ })
+    page.once("dialog", async (dialog) => {
+      expect(dialog.message()).toContain("réellement reçu")
+      await dialog.dismiss()
+    })
+    await fee.getByRole("button", { name: "Marquer réglée" }).click()
+    expect(actions).toHaveLength(2)
     await fee.getByRole("button", { name: "Virement reçu" }).click()
     await page.getByLabel("Libellé ou date de la banque").fill("VIR 07/12")
     await page.getByRole("button", { name: "Valider le virement" }).click()
@@ -1615,11 +1621,12 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
     }))
     let attempts = 0
     await page.route("**/api/gestion/clients/client_pointage_verification/echeances", async (route) => {
-      expect(route.request().postDataJSON()).toEqual({ echeanceId: "decennale:2", action: "relancer" })
       if (++attempts === 1) {
+        expect(route.request().postDataJSON()).toEqual({ echeanceId: "decennale:2", action: "relancer", sendEmail: false })
         await route.fulfill({ status: 409, json: { error: "Mollie n’est pas joignable. Le pointage reste à vérifier." } })
         return
       }
+      expect(route.request().postDataJSON()).toEqual({ echeanceId: "decennale:2", action: "relancer" })
       rows = [rows[0], { ...rows[1], paid: false, unverifiedCardPointage: false, cardLinkStatus: "open", checkoutUrl }]
       await route.fulfill({ json: { ok: true, checkoutUrl, emailSent: true, echeances: rows } })
     })
@@ -1631,15 +1638,19 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
     await expect(wire.getByRole("button")).toHaveCount(0)
     await expect(disputed.getByText("Paiement à vérifier")).toBeVisible()
     await expect(panel.getByRole("status")).toContainText("1 à vérifier")
-    await disputed.getByRole("button", { name: "Vérifier et relancer" }).click()
-    await expect(page.getByText("Mollie n’est pas joignable. Le pointage reste à vérifier.")).toBeVisible()
+    await disputed.getByRole("button", { name: "Vérifier le paiement" }).click()
+    const dialog = page.getByRole("dialog", { name: "Vérifier le paiement" })
+    await expect(dialog).toBeVisible()
+    expect(attempts).toBe(0)
+    await dialog.getByRole("button", { name: "Préparer le lien sans e-mail" }).click()
+    await expect(dialog.getByRole("alert")).toHaveText("Mollie n’est pas joignable. Le pointage reste à vérifier.")
     await expect(disputed.getByText("Paiement à vérifier")).toBeVisible()
-    await disputed.getByRole("button", { name: "Vérifier et relancer" }).click()
+    await dialog.getByRole("button", { name: "Confirmer et envoyer le lien" }).click()
     await expect(disputed.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", checkoutUrl)
     await expect(panel.getByRole("status")).not.toContainText("à vérifier")
   })
 
-  test("Corrige un virement déjà validé uniquement après confirmation du motif", async ({ page }) => {
+  test("Corrige un virement validé sans e-mail puis permet d’envoyer le lien existant", async ({ page }) => {
     await mockGestionAuth(page)
     const checkoutUrl = "https://checkout.example.com/virement-corrige"
     const initial: import("../components/gestion/ClientEcheancePanel").GestionEcheance = {
@@ -1652,27 +1663,37 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
       json: { ...buildGestionClientData({ user: { id: "client_pointage_corrige" } }), echeances: rows },
     }))
     await page.route("**/api/gestion/clients/client_pointage_corrige/echeances", async (route) => {
-      attempts++
-      expect(route.request().postDataJSON()).toEqual({
-        echeanceId: initial.id, action: "corriger", paymentId: "virement-fixture", motif: "Absent du relevé",
-      })
-      rows = [{ ...initial, paid: false, manualPointageId: undefined, pointageAnnule: true, cardLinkStatus: "open", checkoutUrl }]
-      await route.fulfill({ json: { ok: true, emailSent: true, checkoutUrl, echeances: rows } })
+      if (++attempts === 1) {
+        expect(route.request().postDataJSON()).toEqual({
+          echeanceId: initial.id, action: "corriger", paymentId: "virement-fixture", motif: "Absent du relevé", sendEmail: false,
+        })
+        rows = [{ ...initial, paid: false, manualPointageId: undefined, pointageAnnule: true, cardLinkStatus: "open", checkoutUrl }]
+        await route.fulfill({ json: { ok: true, emailSent: false, checkoutUrl, echeances: rows } })
+        return
+      }
+      expect(route.request().postDataJSON()).toEqual({ echeanceId: initial.id, action: "carte" })
+      rows = [{ ...rows[0], cardLinkSentAt: "2026-12-10T12:00:00Z" }]
+      await route.fulfill({ json: { ok: true, reused: true, emailSent: true, checkoutUrl, echeances: rows } })
     })
     await page.goto("/gestion/clients/client_pointage_corrige")
     const panel = page.getByRole("region", { name: "Pointage de l’échéancier de paiement" })
     await expect(panel.getByText("Réglée", { exact: true })).toBeVisible()
-    await panel.getByRole("button", { name: "Corriger et relancer" }).click()
+    await panel.getByRole("button", { name: "Corriger le pointage" }).click()
     const dialog = page.getByRole("dialog", { name: "Corriger le paiement validé" })
     await expect(dialog.getByRole("button", { name: "Confirmer et envoyer le lien" })).toBeDisabled()
+    await expect(dialog.getByRole("button", { name: "Préparer le lien sans e-mail" })).toBeDisabled()
     await dialog.getByRole("button", { name: "Annuler" }).click()
     expect(attempts).toBe(0)
-    await panel.getByRole("button", { name: "Corriger et relancer" }).click()
+    await panel.getByRole("button", { name: "Corriger le pointage" }).click()
     await dialog.getByLabel("Motif de la correction").fill("Absent du relevé")
-    await dialog.getByRole("button", { name: "Confirmer et envoyer le lien" }).click()
+    await dialog.getByRole("button", { name: "Préparer le lien sans e-mail" }).click()
     await expect(panel.getByText("Validation précédente annulée")).toBeVisible()
     await expect(panel.getByRole("link", { name: "Ouvrir le lien" })).toHaveAttribute("href", checkoutUrl)
+    await expect(page.getByText("Pointage corrigé. Lien de paiement disponible sur l’échéance. Aucun e-mail envoyé.")).toBeVisible()
     expect(attempts).toBe(1)
+    await panel.getByRole("button", { name: "Envoyer le lien par e-mail", exact: true }).click()
+    await expect(panel.getByRole("button", { name: "Renvoyer le lien par e-mail" })).toBeVisible()
+    expect(attempts).toBe(2)
   })
 })
 

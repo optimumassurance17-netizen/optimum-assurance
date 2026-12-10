@@ -32,13 +32,13 @@ function pointage(row: GestionEcheance, today: string) {
 }
 
 export function ClientEcheancePanel({
-  rows, busy, onAction, onVirement, onCorrect, onCopy,
+  rows, busy, onAction, onVirement, onReview, onCopy,
 }: {
   rows: GestionEcheance[]
   busy: string | null
-  onAction: (id: string, action: Exclude<EcheanceAction, "virement" | "corriger">) => void
+  onAction: (id: string, action: Exclude<EcheanceAction, "virement" | "corriger" | "relancer">) => void
   onVirement: (row: GestionEcheance) => void
-  onCorrect: (row: GestionEcheance) => void
+  onReview: (row: GestionEcheance, action: "corriger" | "relancer") => void
   onCopy: (url: string) => void
 }) {
   const today = parisDay.format(new Date())
@@ -119,7 +119,11 @@ export function ClientEcheancePanel({
                               <button type="button" disabled={busy !== null} className={secondary} onClick={() => onVirement(row)}>Virement reçu</button>
                               <button type="button" disabled={busy !== null || row.cardLinkStatus === "open"} className={secondary}
                                 title={row.cardLinkStatus === "open" ? "Utilisez « Virement reçu » si le paiement est arrivé hors Mollie." : "Enregistrer un règlement manuel déjà reçu"}
-                                onClick={() => onAction(row.id, "regler")}>
+                                onClick={() => {
+                                  if (window.confirm(`${row.label} · ${euro.format(row.amount)}. Confirmez que vous avez réellement reçu ce règlement. Un reçu sera envoyé au client.`)) {
+                                    onAction(row.id, "regler")
+                                  }
+                                }}>
                                 {busy === `${row.id}:regler` ? "Enregistrement…" : "Marquer réglée"}
                               </button>
                               {row.sepaFailure ? (
@@ -130,12 +134,12 @@ export function ClientEcheancePanel({
                             </div>
                           </div>
                         ) : row.paid && row.manualPointageId && row.amount > 0 ? (
-                          <button type="button" disabled={busy !== null} className={secondary} onClick={() => onCorrect(row)}>
-                            Corriger et relancer
+                          <button type="button" disabled={busy !== null} className={secondary} onClick={() => onReview(row, "corriger")}>
+                            Corriger le pointage
                           </button>
                         ) : canRecheck ? (
-                          <button type="button" disabled={busy !== null} className={secondary} onClick={() => onAction(row.id, "relancer")}>
-                            {busy === `${row.id}:relancer` ? "Vérification…" : "Vérifier et relancer"}
+                          <button type="button" disabled={busy !== null} className={secondary} onClick={() => onReview(row, "relancer")}>
+                            {busy === `${row.id}:relancer` ? "Vérification…" : "Vérifier le paiement"}
                           </button>
                         ) : <span className="text-xs text-gray-300">{row.paid && !row.unverifiedCardPointage ? "Aucun lien nécessaire" : "Aucun lien disponible"}</span>}
                       </td>

@@ -414,7 +414,7 @@ export default function ClientDetailPage() {
   const [virementModal, setVirementModal] = useState<{ echeanceId: string; label: string; amountLabel: string } | null>(null)
   const [virementReference, setVirementReference] = useState("")
   const [virementError, setVirementError] = useState<string | null>(null)
-  const [correctionPointage, setCorrectionPointage] = useState<GestionEcheance | null>(null)
+  const [revisionPointage, setRevisionPointage] = useState<{ row: GestionEcheance; action: "corriger" | "relancer" } | null>(null)
   const [correctionMotif, setCorrectionMotif] = useState("")
   const [correctionError, setCorrectionError] = useState<string | null>(null)
   const [deleteModal, setDeleteModal] = useState(false)
@@ -705,12 +705,15 @@ export default function ClientDetailPage() {
   const handleEcheance = async (
     echeanceId: string,
     action: EcheanceAction,
-    reference?: string
+    reference?: string,
+    sendEmail = true,
   ) => {
     if (action === "virement" && !reference?.trim()) {
       setVirementError("Indiquez le libellé ou la date du virement.")
       return
     }
+    const revising = action === "corriger" || action === "relancer"
+    if (revising) setCorrectionError(null)
     setEcheanceBusy(`${echeanceId}:${action}`)
     try {
       const res = await fetch(`/api/gestion/clients/${clientId}/echeances`, {
@@ -720,7 +723,8 @@ export default function ClientDetailPage() {
           echeanceId,
           action,
           ...(action === "virement" ? { virementReference: reference } : {}),
-          ...(action === "corriger" ? { motif: reference, paymentId: correctionPointage?.manualPointageId } : {}),
+          ...(action === "corriger" ? { motif: reference, paymentId: revisionPointage?.row.manualPointageId } : {}),
+          ...(revising && !sendEmail ? { sendEmail: false } : {}),
         }),
       })
       const body = await readResponseJson<{
@@ -740,7 +744,7 @@ export default function ClientDetailPage() {
       if (body.echeances) {
         setData((current) => (current ? { ...current, echeances: body.echeances } : current))
       }
-      if (action === "corriger") setCorrectionPointage(null)
+      if (revising) setRevisionPointage(null)
       try {
         const reload = await fetch(`/api/gestion/clients/${clientId}`)
         if (reload.ok) setData(await readResponseJson<ClientData>(reload))
@@ -765,7 +769,16 @@ export default function ClientDetailPage() {
         })
         return
       }
-      if ((action === "carte" || action === "relancer" || action === "corriger") && body.checkoutUrl && body.emailSent === false) {
+      if (revising && !sendEmail && !body.alreadyPaid) {
+        setToast({
+          message: action === "corriger"
+            ? "Pointage corrigé. Lien de paiement disponible sur l’échéance. Aucun e-mail envoyé."
+            : "Lien de paiement disponible sur l’échéance. Aucun e-mail envoyé.",
+          type: "success",
+        })
+        return
+      }
+      if ((action === "carte" || revising) && body.checkoutUrl && body.emailSent === false) {
         setToast({
           message: `${action === "corriger" ? "Pointage corrigé. " : ""}Email non envoyé. Lien de paiement : ${body.checkoutUrl}`,
           type: "warning",
@@ -805,7 +818,7 @@ export default function ClientDetailPage() {
     } catch (err) {
       const message = err instanceof Error ? err.message : "Erreur sur l'échéance"
       if (action === "virement") setVirementError(message)
-      if (action === "corriger") setCorrectionError(message)
+      if (revising) setCorrectionError(message)
       setToast({
         message,
         type: "error",
@@ -1169,10 +1182,10 @@ export default function ClientDetailPage() {
             busy={echeanceBusy}
             onAction={(id, action) => void handleEcheance(id, action)}
             onCopy={(url) => void copyPaymentLink(url)}
-            onCorrect={(row) => {
+            onReview={(row, action) => {
               setCorrectionMotif("")
               setCorrectionError(null)
-              setCorrectionPointage(row)
+              setRevisionPointage({ row, action })
             }}
             onVirement={(row) => {
               setVirementReference("")
@@ -3191,26 +3204,42 @@ export default function ClientDetailPage() {
         </div>
       )}
 
-      {correctionPointage && (
+      {revisionPointage && (
         <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/60">
-          <div role="dialog" aria-modal="true" aria-labelledby="titre-correction-pointage" className="mx-4 w-full max-w-md rounded-xl border border-gray-600 bg-[#252525] p-6">
-            <h3 id="titre-correction-pointage" className="mb-2 text-lg font-semibold text-white">Corriger le paiement validé</h3>
+          <div role="dialog" aria-modal="true" aria-labelledby="titre-correction-pointage" className="mx-4 w-full max-w-xl rounded-xl border border-gray-600 bg-[#252525] p-6">
+            <h3 id="titre-correction-pointage" className="mb-2 text-lg font-semibold text-white">
+              {revisionPointage.action === "corriger" ? "Corriger le paiement validé" : "Vérifier le paiement"}
+            </h3>
             <p className="mb-4 text-sm text-gray-200">
-              {correctionPointage.label} · {correctionPointage.amount.toLocaleString("fr-FR")} €. Vérifiez sur le relevé bancaire que le paiement n’a pas été reçu.
-              Cette action annule le pointage et envoie un lien de paiement au client.
+              {revisionPointage.row.label} · {revisionPointage.row.amount.toLocaleString("fr-FR")} €.{" "}
+              {revisionPointage.action === "corriger"
+                ? "Vérifiez sur le relevé bancaire que le règlement n’a pas été reçu. Le pointage erroné sera annulé lorsque le lien sera disponible."
+                : "Le statut est vérifié auprès de Mollie avant de préparer ou d’envoyer un lien. Aucun lien n’est envoyé si un encaissement est confirmé ou si un débit est encore en cours."}
             </p>
             <form onSubmit={(event) => {
               event.preventDefault()
-              void handleEcheance(correctionPointage.id, "corriger", correctionMotif)
+              const submitter = (event.nativeEvent as SubmitEvent).submitter
+              const sendEmail = submitter instanceof HTMLButtonElement && submitter.value === "envoyer"
+              void handleEcheance(revisionPointage.row.id, revisionPointage.action, correctionMotif, sendEmail)
             }}>
-              <label htmlFor="motif-correction-pointage" className="mb-2 block text-sm text-gray-200">Motif de la correction</label>
-              <textarea id="motif-correction-pointage" autoFocus required maxLength={300} value={correctionMotif}
-                onChange={(event) => setCorrectionMotif(event.target.value)} className="w-full rounded-lg border border-gray-600 bg-[#1a1a1a] p-2 text-white" />
+              {revisionPointage.action === "corriger" && (
+                <>
+                  <label htmlFor="motif-correction-pointage" className="mb-2 block text-sm text-gray-200">Motif de la correction</label>
+                  <textarea id="motif-correction-pointage" autoFocus required maxLength={300} value={correctionMotif}
+                    onChange={(event) => setCorrectionMotif(event.target.value)} className="w-full rounded-lg border border-gray-600 bg-[#1a1a1a] p-2 text-white" />
+                </>
+              )}
               {correctionError ? <p role="alert" className="mt-2 text-sm text-red-200">{correctionError}</p> : null}
-              <div className="mt-4 flex justify-end gap-2">
-                <button type="button" disabled={echeanceBusy !== null} onClick={() => setCorrectionPointage(null)} className="rounded-lg border border-gray-500 px-4 py-2 text-white">Annuler</button>
-                <button type="submit" disabled={echeanceBusy !== null || !correctionMotif.trim()} className="rounded-lg bg-[#2563eb] px-4 py-2 text-white disabled:opacity-50">
-                  {echeanceBusy === `${correctionPointage.id}:corriger` ? "Vérification…" : "Confirmer et envoyer le lien"}
+              {echeanceBusy ? <p role="status" className="mt-2 text-sm text-gray-200">Vérification en cours…</p> : null}
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <button type="button" disabled={echeanceBusy !== null} onClick={() => setRevisionPointage(null)} className="rounded-lg border border-gray-500 px-4 py-2 text-white">Annuler</button>
+                <button type="submit" value="preparer" disabled={echeanceBusy !== null || (revisionPointage.action === "corriger" && !correctionMotif.trim())}
+                  className="rounded-lg border border-gray-500 px-4 py-2 text-white disabled:opacity-50">
+                  Préparer le lien sans e-mail
+                </button>
+                <button type="submit" value="envoyer" disabled={echeanceBusy !== null || (revisionPointage.action === "corriger" && !correctionMotif.trim())}
+                  className="rounded-lg bg-[#2563eb] px-4 py-2 text-white disabled:opacity-50">
+                  Confirmer et envoyer le lien
                 </button>
               </div>
             </form>
