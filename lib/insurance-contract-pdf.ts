@@ -189,7 +189,7 @@ async function generateSimpleInvoicePdf(c: InsuranceContract): Promise<Uint8Arra
 
 export type DocPdfType = "quote" | "fic" | "policy" | "certificate" | "invoice" | "schedule"
 
-async function loadSignedQuotePdfBytes(storageKey: string): Promise<Uint8Array> {
+async function loadSignedQuotePdfBytes(storageKey: string, contract: InsuranceContract): Promise<Uint8Array> {
   const { LOCAL_DOCUMENT_KEY_PREFIX, LOCAL_SIGNED_DOCUMENT_TYPE, LOCAL_SIGNED_PDF_KEY, MAX_LOCAL_SIGNED_PDF_BYTES, decodeStoredPdfBase64, readContractObject } =
     await import("@/lib/esign/local-signature-fallback")
   if (storageKey.startsWith(LOCAL_DOCUMENT_KEY_PREFIX)) {
@@ -198,10 +198,14 @@ async function loadSignedQuotePdfBytes(storageKey: string): Promise<Uint8Array> 
     const doc = id
       ? await prisma.document.findUnique({
           where: { id },
-          select: { type: true, data: true },
+          select: { type: true, data: true, userId: true },
         })
       : null
-    const stored = doc?.type === LOCAL_SIGNED_DOCUMENT_TYPE ? readContractObject(doc.data) : null
+    const stored = doc?.type === LOCAL_SIGNED_DOCUMENT_TYPE &&
+      (contract.userId === null || doc.userId === contract.userId) ? readContractObject(doc.data) : null
+    if (contract.productType === "do" && stored?.insuranceContractId !== contract.id) {
+      throw new Error("Fichier PDF signé introuvable pour ce dossier.")
+    }
     const bytes = decodeStoredPdfBase64(stored?.[LOCAL_SIGNED_PDF_KEY], MAX_LOCAL_SIGNED_PDF_BYTES)
     if (!bytes) {
       throw new Error("Fichier PDF signé introuvable.")
@@ -275,16 +279,14 @@ export async function renderContractPdf(c: InsuranceContract, docType: DocPdfTyp
     return generateRcFabBatteriesFicPdf(toRcFabDossierData(c))
   }
   if (docType === "quote") {
+    const signedKey = c.signedQuoteStorageKey?.trim()
+    if (signedKey && (c.productType === "do" || c.productType === "rc_fabriquant" || c.productType === "assurance_titre")) {
+      return loadSignedQuotePdfBytes(signedKey, c)
+    }
     if (c.productType === "rc_fabriquant") {
-      if (c.signedQuoteStorageKey?.trim()) {
-        return loadSignedQuotePdfBytes(c.signedQuoteStorageKey.trim())
-      }
       return generateRcFabBatteriesQuotePdf(toRcFabDossierData(c))
     }
     if (c.productType === "assurance_titre") {
-      if (c.signedQuoteStorageKey?.trim()) {
-        return loadSignedQuotePdfBytes(c.signedQuoteStorageKey.trim())
-      }
       return generateAssuranceTitrePolicyPdf(toAssuranceTitreDossierData(c))
     }
     if (c.productType === "do") {

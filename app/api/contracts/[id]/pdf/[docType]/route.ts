@@ -53,7 +53,7 @@ async function scheduleBytes(contract: InsuranceContract): Promise<Uint8Array> {
 const ALLOWED: DocPdfType[] = ["quote", "fic", "policy", "certificate", "invoice", "schedule"]
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string; docType: string }> }
 ) {
   try {
@@ -80,7 +80,10 @@ export async function GET(
     const bundleDevisCp =
       insuranceProductHasBundledQuotePolicy(contract.productType) &&
       (docType === "quote" || docType === "policy")
-    const filename = bundleDevisCp
+    const signedDoQuote = contract.productType === "do" && docType === "quote" && contract.signedQuoteStorageKey?.trim()
+    const filename = signedDoQuote
+      ? `${contract.contractNumber}-devis-signe.pdf`
+      : bundleDevisCp
       ? `${contract.contractNumber}-devis-et-cp.pdf`
       : docType === "fic"
         ? `${contract.contractNumber}-fic.pdf`
@@ -92,7 +95,7 @@ export async function GET(
     const ready = await prepareDoContractForPdf(contract)
     const bytes = await renderContractPdf(ready, docType as DocPdfType)
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
-    return pdfBytesResponse(u8, safeName, "inline")
+    return pdfBytesResponse(u8, safeName, request.nextUrl.searchParams.get("download") === "1" ? "attachment" : "inline")
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Erreur"
     if (

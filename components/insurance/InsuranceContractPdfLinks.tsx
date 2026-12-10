@@ -15,6 +15,7 @@ type Props = {
   contractNumber: string
   status: string
   productType: string
+  quoteSigned?: boolean
   className?: string
 }
 
@@ -29,6 +30,7 @@ export function InsuranceContractPdfLinks({
   contractNumber,
   status,
   productType,
+  quoteSigned,
   className,
 }: Props) {
   const [scheduleError, setScheduleError] = useState<string | null>(null)
@@ -37,11 +39,26 @@ export function InsuranceContractPdfLinks({
   const certificateAvailable = isActive
   const showQuarterlySchedule = insuranceContractScheduleDownloadable(productType, status)
   const bundleDevisCp = insuranceProductHasBundledQuotePolicy(productType)
+  const signedDoQuote = productType === "do" && quoteSigned
   const showFic = insuranceProductHasFic(productType)
 
   return (
     <div className={`flex flex-wrap gap-x-4 gap-y-2 items-center ${className ?? ""}`}>
-      {bundleDevisCp ? (
+      {signedDoQuote ? (
+        <>
+          <a href={`${base}/quote`} target="_blank" rel="noreferrer" className={linkClass}>
+            Ouvrir le devis signé
+          </a>
+          <a href={`${base}/quote?download=1`} className={linkClass}>
+            Télécharger le devis signé
+          </a>
+          {isActive && (
+            <a href={`${base}/policy`} target="_blank" rel="noreferrer" className={linkClass}>
+              Conditions (CP)
+            </a>
+          )}
+        </>
+      ) : bundleDevisCp ? (
         <a href={`${base}/quote`} target="_blank" rel="noreferrer" className={linkClass}>
           Devis et conditions (PDF)
         </a>

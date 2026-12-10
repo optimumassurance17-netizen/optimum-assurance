@@ -265,7 +265,7 @@ export function InsuranceContractsGestionBlock({ contracts, searchQuery, onRefre
                         >
                           Vérifier
                         </a>
-                        {insuranceProductHasBundledQuotePolicy(c.productType) ? (
+                        {insuranceProductHasBundledQuotePolicy(c.productType) && c.productType !== "do" ? (
                           <a
                             href={`/api/contracts/${c.id}/pdf/quote`}
                             target="_blank"

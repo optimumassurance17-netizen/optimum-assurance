@@ -7,6 +7,7 @@ import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { DocumentsCombinedPDF } from "@/components/pdf/DocumentsCombinedPDF"
 import {
+  LOCAL_SIGNED_DOCUMENT_TYPE,
   LOCAL_SIGNED_PDF_KEY,
   MAX_LOCAL_SIGNED_PDF_BYTES,
   decodeStoredPdfBase64,
@@ -47,12 +48,15 @@ export async function GET(
       return NextResponse.json({ error: "Document invalide (JSON illisible)" }, { status: 422 })
     }
 
-    if (document.type === "contrat") {
+    const inline = new URL(request.url).searchParams.get("inline") === "1"
+    if (document.type === LOCAL_SIGNED_DOCUMENT_TYPE ||
+        (document.type === "contrat" && Object.hasOwn(data, LOCAL_SIGNED_PDF_KEY))) {
       const signedBytes = decodeStoredPdfBase64(data[LOCAL_SIGNED_PDF_KEY], MAX_LOCAL_SIGNED_PDF_BYTES)
-      if (signedBytes) {
-        const safeNumero = document.numero.replace(/[^A-Za-z0-9._-]/g, "") || "contrat"
-        return pdfBytesResponse(signedBytes, `${safeNumero}.pdf`, "attachment")
+      if (!signedBytes) {
+        return NextResponse.json({ error: "Le PDF signé est indisponible." }, { status: 422 })
       }
+      const safeNumero = document.numero.replace(/[^A-Za-z0-9._-]/g, "") || "document-signe"
+      return pdfBytesResponse(signedBytes, `${safeNumero}.pdf`, inline ? "inline" : "attachment")
     }
 
     data = stripSignatureBinaries(data)
@@ -73,8 +77,6 @@ export async function GET(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- renderToBuffer attend un Document react-pdf
     const pdfBuffer = await renderToBuffer(pdfElement as any)
     const filename = `${document.numero.replace(/[^A-Za-z0-9._-]/g, "") || "document"}.pdf`
-    const inline = new URL(request.url).searchParams.get("inline") === "1"
-
     return new NextResponse(Buffer.from(pdfBuffer), {
       status: 200,
       headers: {

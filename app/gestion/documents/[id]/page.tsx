@@ -200,7 +200,7 @@ export default function GestionDocumentPage() {
                 onError={(message) => setToast({ message, type: "error" })}
               />
             )}
-            {document.type === "attestation" || document.type === "attestation_nominative" ? (
+            {document.type === "contrat" || document.type === "attestation" || document.type === "attestation_nominative" ? (
               <a
                 href={`/api/documents/${document.id}/pdf?inline=1`}
                 target="_blank"
@@ -217,6 +217,11 @@ export default function GestionDocumentPage() {
               >
                 Imprimer / PDF
               </button>
+            )}
+            {document.type === "contrat" && (
+              <a href={`/api/documents/${document.id}/pdf`} className="text-sm text-[#2563eb] hover:text-[#1d4ed8]">
+                Télécharger le contrat PDF
+              </a>
             )}
             <Link href="/gestion" className="text-gray-200 hover:text-white text-sm">Dashboard</Link>
           </div>

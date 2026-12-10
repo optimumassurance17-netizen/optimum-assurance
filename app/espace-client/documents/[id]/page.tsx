@@ -461,7 +461,7 @@ export default function DocumentPage() {
                 Télécharger l&apos;échéancier
               </DownloadPdfLink>
             ) : null}
-            {document.type === "attestation" || document.type === "attestation_nominative" ? (
+            {document.type === "contrat" || document.type === "attestation" || document.type === "attestation_nominative" ? (
               <a
                 href={`/api/documents/${document.id}/pdf?inline=1`}
                 target="_blank"
@@ -477,6 +477,11 @@ export default function DocumentPage() {
               >
                 Imprimer / PDF
               </button>
+            )}
+            {document.type === "contrat" && (
+              <a href={`/api/documents/${document.id}/pdf`} className="text-sm font-medium text-[#2563eb] hover:underline">
+                Télécharger le contrat PDF
+              </a>
             )}
           </div>
         </div>

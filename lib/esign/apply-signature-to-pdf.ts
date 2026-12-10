@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib"
+import { PageSizes, PDFDocument, StandardFonts, rgb } from "pdf-lib"
 
 const PNG_PREFIX = /^data:image\/png;base64,/i
 
@@ -83,7 +83,8 @@ export function signatureStampSize(
 }
 
 /**
- * Ajoute l’image de signature et la mention en français sur la première page (coin bas-gauche).
+ * Ajoute une page A4 dédiée : les pages signées ne sont jamais recouvertes,
+ * même pour un devis importé dont les marges ne sont pas connues.
  */
 export async function applySignatureToPdf(
   pdfBytes: Uint8Array,
@@ -92,28 +93,25 @@ export async function applySignatureToPdf(
   signedAtIso: string
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.load(pdfBytes)
-  const pages = doc.getPages()
-  if (pages.length === 0) throw new Error("PDF sans page")
-  const page = pages[0]
-  const { width, height } = page.getSize()
+  if (doc.getPageCount() === 0) throw new Error("PDF sans page")
 
   const pngBytes = stripPngBase64(signaturePngDataUrl)
   const png = await doc.embedPng(pngBytes)
   if (png.width < 1 || png.height < 1) throw new Error("Signature vide")
 
-  const { width: drawW, height: drawH } = signatureStampSize(png.width, png.height, width, height)
+  const page = doc.addPage(PageSizes.A4)
+  const { width, height } = page.getSize()
   const margin = 48
-  const imgX = margin
-  const imgY = margin
-
-  if (imgY + drawH > height - margin) {
-    throw new Error("Page trop petite pour placer la signature")
-  }
-
-  page.drawImage(png, { x: imgX, y: imgY, width: drawW, height: drawH })
-
+  const { width: drawW, height: drawH } = signatureStampSize(png.width, png.height, width, height)
+  const imgY = height - margin - 120
   const font = await doc.embedFont(StandardFonts.Helvetica)
-  const maxTextWidth = Math.max(120, width - imgX - margin)
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold)
+  const color = rgb(0.15, 0.15, 0.15)
+  page.drawText("Signature électronique", { x: margin, y: height - margin - 18, font: bold, size: 18, color })
+  page.drawText("Cette page fait partie du document signé.", { x: margin, y: height - margin - 40, font, size: 11, color })
+  page.drawImage(png, { x: margin, y: imgY, width: drawW, height: drawH })
+
+  const maxTextWidth = width - 2 * margin
   const lines = signatureStampLines(email, signedAtIso)
   let textSize = 9
   while (
@@ -122,11 +120,10 @@ export async function applySignatureToPdf(
   ) {
     textSize -= 0.5
   }
-  const color = rgb(0.15, 0.15, 0.15)
   lines.forEach((line, index) => {
     const shown = fitStampLine(font, line, textSize, maxTextWidth)
     page.drawText(shown, {
-      x: imgX,
+      x: margin,
       y: imgY - 14 - index * (textSize + 3),
       size: textSize,
       font,

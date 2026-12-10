@@ -1,4 +1,4 @@
-import { PDFDocument } from "pdf-lib"
+import { PageSizes, PDFDocument } from "pdf-lib"
 import {
   applySignatureToPdf,
   SIGNATURE_STAMP_MAX_HEIGHT_PT,
@@ -115,7 +115,7 @@ async function main() {
   assert(!repairRoute.includes("createSupabaseServiceClient"), "Réparer ne contacte plus Supabase")
 
   const source = await PDFDocument.create()
-  source.addPage([400, 600])
+  source.addPage([400, 600]).drawText("Montant du contrat : 1250 EUR", { x: 48, y: 76 })
   const pdfBase64 = Buffer.from(await source.save()).toString("base64")
   const stored = {
     signatureProvider: LOCAL_SIGNATURE_PROVIDER,
@@ -169,6 +169,12 @@ async function main() {
   assert(decoded, "le PDF stocké doit être relu")
   const signed = await applySignatureToPdf(decoded, PNG_DATA_URL, "client@example.com", "2026-10-08T12:00:00.000Z")
   assert(Buffer.from(signed.subarray(0, 5)).toString("latin1") === "%PDF-", "le PDF signé reste un PDF")
+  const signedDoc = await PDFDocument.load(signed)
+  assert(signedDoc.getPageCount() === 2, "la signature est ajoutée sur une page distincte")
+  const [original, signature] = signedDoc.getPages()
+  assert(original.getWidth() === 400 && original.getHeight() === 600, "le format du document d'origine est préservé")
+  assert(signature.getWidth() === PageSizes.A4[0] && signature.getHeight() === PageSizes.A4[1], "la page de signature est au format A4")
+  assert(!original.node.Resources()?.toString().includes("/Image"), "aucune image de signature ne recouvre la page d'origine")
   const stamp = signatureStampLines("client@example.com", "2026-10-08T12:00:00.000Z")
   assert(stamp[0] === "Signé par client@example.com", "la première ligne nomme le signataire en français")
   assert(stamp[1] === "le 8 octobre 2026 à 14 h 00, heure de Paris.", "la date est en français, à l'heure de Paris")
