@@ -20,6 +20,7 @@ import {
 } from "@/lib/tarification-dommage-ouvrage"
 import { estClosEtCouvert, lotsParDefaut, normaliserLotsCouverts } from "@/lib/do-options-lots"
 import { DoLotsCouvertsPicker } from "@/components/DoLotsCouvertsPicker"
+import { AssistantQuestionnaire } from "@/components/devis/AssistantQuestionnaire"
 import { buildDoSouscriptionInsurancePayload } from "@/lib/build-do-souscription-payload"
 import { STORAGE_KEYS } from "@/lib/types"
 import { DevoirConseil } from "@/components/DevoirConseil"
@@ -422,6 +423,29 @@ export function FormulaireDevisDommageOuvrage() {
   }
 
   return (
+    <>
+    <AssistantQuestionnaire
+      product="do"
+      initial={{
+        qualiteMaitreOuvrage: data.qualiteMaitreOuvrage || "",
+        typeOuvrage: data.typeOuvrage || "",
+        surfaceConstruction: String(data.surfaceConstruction ?? ""),
+        superficieOuvrage: String(data.superficieOuvrage ?? ""),
+        coutTravauxVrd: String(data.coutTravauxVrd ?? ""),
+      }}
+      onApply={(answers) => {
+        const qualite = QUALITES_MAITRE_OUVRAGE.find(({ value }) => value === answers.qualiteMaitreOuvrage)?.value
+        const type = TYPES_OUVRAGE.find(({ value }) => value === answers.typeOuvrage)?.value
+        setData((current) => ({
+          ...current,
+          ...(qualite ? { qualiteMaitreOuvrage: qualite } : {}),
+          ...(type ? { typeOuvrage: type } : {}),
+          ...(typeof answers.surfaceConstruction === "string" ? { surfaceConstruction: Number(answers.surfaceConstruction) } : {}),
+          ...(typeof answers.superficieOuvrage === "string" ? { superficieOuvrage: Number(answers.superficieOuvrage) } : {}),
+          ...(typeof answers.coutTravauxVrd === "string" ? { coutTravauxVrd: Number(answers.coutTravauxVrd) } : {}),
+        }))
+      }}
+    />
     <form onSubmit={handleSubmit} className="space-y-8 text-black">
       {/* Stepper + progression */}
       <div className="space-y-3">
@@ -1424,5 +1448,6 @@ export function FormulaireDevisDommageOuvrage() {
         )}
       </div>
     </form>
+    </>
   )
 }

@@ -9,6 +9,7 @@ import { useSession } from "next-auth/react"
 import { Header } from "@/components/Header"
 import { Stepper } from "@/components/Stepper"
 import { Breadcrumb } from "@/components/Breadcrumb"
+import { AssistantQuestionnaire } from "@/components/devis/AssistantQuestionnaire"
 import { DecennaleDevisJsonLd } from "@/app/devis/DecennaleDevisJsonLd"
 import { calculerTarif, type DevisResult } from "@/lib/tarification"
 import type { DevisData } from "@/lib/types"
@@ -429,6 +430,16 @@ function DevisPageContent() {
           </p>
         </div>
 
+        <AssistantQuestionnaire
+          product="decennale"
+          initial={{ chiffreAffaires, activites, sinistres, jamaisAssure: jamaisAssure ? "oui" : "" }}
+          onApply={(answers) => {
+            if (typeof answers.chiffreAffaires === "string") setChiffreAffaires(answers.chiffreAffaires)
+            if (Array.isArray(answers.activites)) setActivites(answers.activites)
+            if (typeof answers.sinistres === "string") setSinistres(answers.sinistres)
+            if (answers.jamaisAssure === "oui" || answers.jamaisAssure === "non") setJamaisAssure(answers.jamaisAssure === "oui")
+          }}
+        />
         <form onSubmit={handleSubmit} className="space-y-8">
           <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
             <label className="block mb-3 font-semibold text-slate-900">
@@ -495,10 +506,11 @@ function DevisPageContent() {
           </div>
 
           <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
-            <label className="block mb-3 font-semibold text-slate-900">
+            <label htmlFor="devis-chiffre-affaires" className="block mb-3 font-semibold text-slate-900">
               Chiffre d&apos;affaires annuel (€)
             </label>
             <input
+              id="devis-chiffre-affaires"
               type="number"
               value={chiffreAffaires}
               onChange={(e) => setChiffreAffaires(e.target.value)}
@@ -520,10 +532,11 @@ function DevisPageContent() {
           </div>
 
           <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
-            <label className="block mb-3 font-semibold text-slate-900">
+            <label htmlFor="devis-sinistres" className="block mb-3 font-semibold text-slate-900">
               Nombre de sinistres sur les 5 dernières années
             </label>
             <input
+              id="devis-sinistres"
               type="number"
               value={sinistres}
               onChange={(e) => setSinistres(e.target.value)}
