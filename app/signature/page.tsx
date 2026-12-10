@@ -7,6 +7,8 @@ import Link from "next/link"
 import { Header } from "@/components/Header"
 import { Stepper } from "@/components/Stepper"
 import { Breadcrumb } from "@/components/Breadcrumb"
+import { IncidentNotice } from "@/components/IncidentNotice"
+import { reportClientIncident, type ClientIncident } from "@/lib/client-incident"
 import { DevoirConseil } from "@/components/DevoirConseil"
 import type { SouscriptionData } from "@/lib/types"
 import { STORAGE_KEYS } from "@/lib/types"
@@ -23,6 +25,7 @@ export default function SignaturePage() {
   const [souscription, setSouscription] = useState<SouscriptionData | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [incident, setIncident] = useState<ClientIncident | null>(null)
   const [devoirConseilAccepte, setDevoirConseilAccepte] = useState(false)
 
   useEffect(() => {
@@ -107,6 +110,7 @@ export default function SignaturePage() {
 
     setLoading(true)
     setError(null)
+    setIncident(null)
 
     try {
       await fetch("/api/devoir-conseil/log", {
@@ -134,12 +138,14 @@ export default function SignaturePage() {
       /* non bloquant */
     }
 
+    let responseStatus: number | undefined
     try {
       const res = await fetch("/api/sign/create-request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ souscription }),
       })
+      responseStatus = res.status
 
       const result = await readResponseJson<{
         error?: string
@@ -150,7 +156,10 @@ export default function SignaturePage() {
       }>(res)
 
       if (!res.ok) {
-        throw new Error(result.error || "Erreur lors de la création de la signature")
+        if (res.status >= 500) throw new Error("Signature non confirmée")
+        setError(result.error || "La signature ne peut pas être ouverte. Vérifiez votre dossier dans votre espace client.")
+        setLoading(false)
+        return
       }
 
       const dataWithSignature = {
@@ -176,8 +185,8 @@ export default function SignaturePage() {
       } else {
         throw new Error("Lien de signature non reçu")
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur")
+    } catch {
+      setIncident(reportClientIncident("signature", responseStatus))
       setLoading(false)
     }
   }
@@ -317,10 +326,11 @@ export default function SignaturePage() {
         </div>
 
         {error && (
-          <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm mb-6">
+          <div role="alert" className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm mb-6">
             {error}
           </div>
         )}
+        {incident && <div className="mb-6"><IncidentNotice incident={incident} /></div>}
 
         <p className="text-center text-sm text-[#171717]">
           <Link

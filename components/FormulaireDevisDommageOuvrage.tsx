@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import Link from "next/link"
 import {
   QUALITES_MAITRE_OUVRAGE,
@@ -21,6 +21,8 @@ import {
 import { estClosEtCouvert, lotsParDefaut, normaliserLotsCouverts } from "@/lib/do-options-lots"
 import { DoLotsCouvertsPicker } from "@/components/DoLotsCouvertsPicker"
 import { AssistantQuestionnaire } from "@/components/devis/AssistantQuestionnaire"
+import { IncidentNotice } from "@/components/IncidentNotice"
+import { reportClientIncident, type ClientIncident } from "@/lib/client-incident"
 import { buildDoSouscriptionInsurancePayload } from "@/lib/build-do-souscription-payload"
 import { STORAGE_KEYS } from "@/lib/types"
 import { DevoirConseil } from "@/components/DevoirConseil"
@@ -155,6 +157,9 @@ export function FormulaireDevisDommageOuvrage() {
   const [data, setData] = useState<Partial<DevisDommageOuvrageData>>(initialData)
   const [submitted, setSubmitted] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [incident, setIncident] = useState<ClientIncident | null>(null)
+  const [sending, setSending] = useState(false)
+  const inFlight = useRef(false)
   const [devoirConseilAccepte, setDevoirConseilAccepte] = useState(false)
   const sirene = useClientSireneAutofill(data.siret || "", (result, source) => {
     const preferIncoming = (current: string | undefined, incoming: string) =>
@@ -254,6 +259,7 @@ export function FormulaireDevisDommageOuvrage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (inFlight.current) return
     const stepError = getFirstStepValidationError(data, coutTotal)
     if (stepError) {
       setStep(stepError.step)
@@ -265,6 +271,9 @@ export function FormulaireDevisDommageOuvrage() {
       return
     }
     setSubmitError(null)
+    setIncident(null)
+    inFlight.current = true
+    setSending(true)
     try {
       await fetch("/api/devoir-conseil/log", {
         method: "POST",
@@ -293,6 +302,7 @@ export function FormulaireDevisDommageOuvrage() {
     } catch {
       /* non bloquant */
     }
+    let responseStatus: number | undefined
     try {
       const res = await fetch("/api/devis-dommage-ouvrage", {
         method: "POST",
@@ -304,29 +314,41 @@ export function FormulaireDevisDommageOuvrage() {
           ...(hasConversionTrackingContext(trackingContext) ? { tracking: trackingContext } : {}),
         }),
       })
-      const json = await readResponseJson<{ error?: string }>(res)
-      if (!res.ok) throw new Error(json.error || "Erreur")
-      if (typeof window !== "undefined") {
+      responseStatus = res.status
+      if (res.status === 400 || res.status === 422) {
+        setSubmitError("Vérifiez votre adresse e-mail et les informations du formulaire avant de renvoyer votre demande.")
+        return
+      }
+      if (!res.ok) throw new Error("Envoi non confirmé")
+      const json = await readResponseJson<{ ok?: boolean; estimationEmail?: string }>(res)
+      if (json?.ok !== true) throw new Error("Envoi non confirmé")
+      const doPayload = buildDoSouscriptionInsurancePayload(data as DevisDommageOuvrageData, coutTotal)
+      setEligibleOnlineDo(!!doPayload)
+      setSubmitted(true)
+      if (json.estimationEmail === "unavailable") setIncident(reportClientIncident("estimation-do"))
+      try {
         localStorage.removeItem(STORAGE_KEY)
-        const doPayload = buildDoSouscriptionInsurancePayload(data as DevisDommageOuvrageData, coutTotal)
-        setEligibleOnlineDo(!!doPayload)
         if (doPayload) {
           sessionStorage.setItem(STORAGE_KEYS.doSouscription, JSON.stringify(doPayload))
         } else {
           sessionStorage.removeItem(STORAGE_KEYS.doSouscription)
         }
+      } catch {
+        // La demande est déjà enregistrée. Un refus de stockage ne doit pas faire croire à un échec d’envoi.
       }
       trackConversion("do_devis_completed", {
         product: "do",
         source: "public",
         metadata: {
           coutTotal,
-          eligibleOnlineDo: Boolean(buildDoSouscriptionInsurancePayload(data as DevisDommageOuvrageData, coutTotal)),
+          eligibleOnlineDo: Boolean(doPayload),
         },
       })
-      setSubmitted(true)
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Erreur lors de l'envoi")
+    } catch {
+      setIncident(reportClientIncident("envoi-devis-do", responseStatus))
+    } finally {
+      inFlight.current = false
+      setSending(false)
     }
   }
 
@@ -338,9 +360,10 @@ export function FormulaireDevisDommageOuvrage() {
         <h2 className="text-xl font-bold text-black mb-4">Demande envoyée</h2>
         <p className="text-black mb-4">
           {eligibleOnlineDo
-            ? "Votre demande est enregistrée. Prochaine étape : finaliser la souscription en ligne avec cette adresse email, signer le devis, puis régler par un virement unique Mollie une fois le dossier accepté. Le montant ci-dessous est celui du virement. Le même lien est dans l'email d'estimation."
+            ? "Votre demande est enregistrée. Prochaine étape : finaliser la souscription en ligne avec cette adresse email, signer le devis, puis régler par un virement unique Mollie une fois le dossier accepté. Le montant ci-dessous est celui du virement."
             : "Votre demande de devis dommage ouvrage a bien été enregistrée. Notre équipe vous transmettra le prix définitif sous 24 h après étude de votre dossier."}
         </p>
+        {incident && <div className="mb-4"><IncidentNotice incident={incident} nonBlocking /></div>}
         <div className="bg-[#dbeafe] border border-[#E8D5CF] rounded-xl p-4 mb-6">
           <p className="font-semibold text-black mb-2">Prochaines étapes :</p>
           <ol className="text-black text-sm space-y-1 list-decimal list-inside">
@@ -1414,10 +1437,11 @@ export function FormulaireDevisDommageOuvrage() {
       )}
 
       {submitError && (
-        <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm">
+        <div role="alert" className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm">
           {submitError}
         </div>
       )}
+      {incident && <IncidentNotice incident={incident} />}
 
       {/* Navigation */}
       <div className="flex justify-between items-center pt-4">
@@ -1440,10 +1464,10 @@ export function FormulaireDevisDommageOuvrage() {
         ) : (
           <button
             type="submit"
-            disabled={!devoirConseilAccepte}
+            disabled={!devoirConseilAccepte || sending}
             className="px-8 py-3 bg-[#2563eb] text-white rounded-xl hover:bg-[#1d4ed8] font-semibold transition shadow-md shadow-[#2563eb]/20 disabled:bg-[#d4d4d4] disabled:cursor-not-allowed"
           >
-            Envoyer ma demande
+            {sending ? "Envoi en cours…" : "Envoyer ma demande"}
           </button>
         )}
       </div>

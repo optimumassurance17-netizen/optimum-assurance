@@ -107,6 +107,7 @@ export async function POST(request: NextRequest) {
       console.error("[devis-dommage-ouvrage] alerte interne:", e)
     }
 
+    let estimationEmail: "sent" | "unavailable" | undefined
     try {
       const basePdf = insuranceDataFromDoQuestionnaire(parsed, cout, createdAt)
       if (basePdf) {
@@ -131,15 +132,17 @@ export async function POST(request: NextRequest) {
           html: template.html,
           attachments: [{ filename: `devis-do-${contractNumber}.pdf`, content: Buffer.from(bytes) }],
         })
+        estimationEmail = sent ? "sent" : "unavailable"
         if (!sent) {
           console.warn("[devis-dommage-ouvrage] email PDF non envoyé (Resend indisponible ou refusé)")
         }
       }
     } catch (e) {
+      estimationEmail = "unavailable"
       console.error("[devis-dommage-ouvrage] email PDF:", e)
     }
 
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true, estimationEmail })
   } catch (error) {
     console.error("Erreur enregistrement devis DO:", error)
     return NextResponse.json(

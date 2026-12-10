@@ -71,6 +71,24 @@ const checks = [
     mustContain: ["Assurance décennale BTP en ligne", "Dommage Ouvrage"],
   },
   {
+    name: "devis-decennale",
+    path: "/devis",
+    contentType: /text\/html/i,
+    mustContain: ["Demande de devis décennale", "Ouvrir le questionnaire guidé"],
+  },
+  {
+    name: "devis-dommage-ouvrage",
+    path: "/devis-dommage-ouvrage",
+    contentType: /text\/html/i,
+    mustContain: ["Devis en ligne", "Ouvrir le questionnaire guidé"],
+  },
+  {
+    name: "contact-client",
+    path: "/contact",
+    contentType: /text\/html/i,
+    mustContain: ["Nous contacter", "Décrivez votre demande"],
+  },
+  {
     name: "client-space",
     path: "/espace-client",
     contentType: /text\/html/i,
@@ -98,6 +116,7 @@ async function runCheck(check) {
   const url = `${baseUrl}${check.path}`
   const started = Date.now()
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(10_000),
     headers: {
       "User-Agent": "Optimum-Assurance-Prod-Watchdog/1.0",
       "Cache-Control": "no-cache",

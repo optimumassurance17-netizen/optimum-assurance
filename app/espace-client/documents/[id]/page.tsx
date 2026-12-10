@@ -8,6 +8,8 @@ import Link from "next/link"
 import { Header } from "@/components/Header"
 import { Breadcrumb } from "@/components/Breadcrumb"
 import { Toast } from "@/components/Toast"
+import { IncidentNotice } from "@/components/IncidentNotice"
+import { reportClientIncident, type ClientIncident } from "@/lib/client-incident"
 import { DevoirConseil } from "@/components/DevoirConseil"
 import { readResponseJson } from "@/lib/read-response-json"
 import { isClientQuoteEditionLocked, isContractCoverageLocked } from "@/lib/devis-edition"
@@ -79,6 +81,7 @@ export default function DocumentPage() {
   } | null>(null)
   const [loading, setLoading] = useState(true)
   const [payLoading, setPayLoading] = useState(false)
+  const [payIncident, setPayIncident] = useState<ClientIncident | null>(null)
   const [resiliationLoading, setResiliationLoading] = useState(false)
   const [resiliationRequested, setResiliationRequested] = useState(false)
   const [toast, setToast] = useState<{ message: string; type?: "success" | "error" } | null>(null)
@@ -231,6 +234,7 @@ export default function DocumentPage() {
   const handlePayDevisDo = async () => {
     if (!document || document.type !== "devis_do") return
     setPayLoading(true)
+    setPayIncident(null)
     try {
       await fetch("/api/devoir-conseil/log", {
         method: "POST",
@@ -252,14 +256,20 @@ export default function DocumentPage() {
     } catch {
       /* non bloquant */
     }
+    let responseStatus: number | undefined
     try {
       const res = await fetch(`/api/documents/${document.id}/create-payment`, { method: "POST" })
+      responseStatus = res.status
       const result = await readResponseJson<{
         error?: string
         checkoutUrl?: string
         id?: string
       }>(res)
-      if (!res.ok) throw new Error(result.error || "Erreur")
+      if (!res.ok) {
+        if (res.status >= 500) throw new Error("Paiement non confirmé")
+        setToast({ message: result.error || "Le paiement ne peut pas être ouvert.", type: "error" })
+        return
+      }
       if (result.checkoutUrl) {
         sessionStorage.setItem("mollie_payment_id", result.id ?? "")
         sessionStorage.setItem("mollie_payment_type", "devis_do")
@@ -268,8 +278,8 @@ export default function DocumentPage() {
       } else {
         throw new Error("URL de paiement non reçue")
       }
-    } catch (err) {
-      setToast({ message: err instanceof Error ? err.message : "Erreur lors du paiement", type: "error" })
+    } catch {
+      setPayIncident(reportClientIncident("paiement", responseStatus))
     } finally {
       setPayLoading(false)
     }
@@ -402,6 +412,7 @@ export default function DocumentPage() {
               labelCheckbox="Je confirme avoir pris connaissance du devis et des conditions avant de payer."
               compact
             />
+            {payIncident && <IncidentNotice incident={payIncident} />}
           </div>
         )}
 

@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useId, useRef, useState } from "react"
+import { IncidentNotice } from "@/components/IncidentNotice"
+import { reportClientIncident, type ClientIncident } from "@/lib/client-incident"
 import {
   normalizeQuestionnaireAnswer,
   quoteQuestions,
@@ -71,6 +73,7 @@ function Questionnaire({
   const [query, setQuery] = useState("")
   const [error, setError] = useState("")
   const [explanation, setExplanation] = useState<{ text: string; source: "ia" | "guide" } | null>(null)
+  const [incident, setIncident] = useState<ClientIncident | null>(null)
   const [loading, setLoading] = useState(false)
   const pending = useRef<AbortController | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -93,6 +96,7 @@ function Questionnaire({
     setQuery("")
     setError("")
     setExplanation(null)
+    setIncident(null)
     setLoading(false)
   }
 
@@ -119,6 +123,18 @@ function Questionnaire({
     const controller = new AbortController()
     pending.current = controller
     setLoading(true)
+    setIncident(null)
+    let status: number | undefined
+    const showFallback = () => {
+      setExplanation({ text: question.help, source: "guide" })
+      if (status !== 429) setIncident(reportClientIncident("explication-devis", status))
+    }
+    const timer = window.setTimeout(() => {
+      if (controller.signal.aborted) return
+      controller.abort()
+      showFallback()
+      setLoading(false)
+    }, 6500)
     try {
       const response = await fetch("/api/questionnaire/explication", {
         method: "POST",
@@ -126,13 +142,16 @@ function Questionnaire({
         body: JSON.stringify({ product, questionId: question.id }),
         signal: controller.signal,
       })
+      status = response.status
       if (!response.ok) throw new Error("Explication indisponible")
-      const result = await response.json() as { explanation?: unknown; source?: unknown }
+      const result = await response.json() as { explanation?: unknown; source?: unknown; degraded?: unknown }
+      if (result?.degraded === true) throw new Error("Explication indisponible")
       if (typeof result.explanation !== "string" || !result.explanation) throw new Error("Explication vide")
       if (!controller.signal.aborted) setExplanation({ text: result.explanation, source: result.source === "ia" ? "ia" : "guide" })
     } catch {
-      if (!controller.signal.aborted) setExplanation({ text: question.help, source: "guide" })
+      if (!controller.signal.aborted) showFallback()
     } finally {
+      window.clearTimeout(timer)
       if (!controller.signal.aborted) setLoading(false)
     }
   }
@@ -178,6 +197,7 @@ function Questionnaire({
             {loading ? "Explication en cours…" : "Expliquer cette question"}
           </button>
           {explanation && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm"><strong>{explanation.source === "ia" ? "Explication IA : " : "Aide du formulaire : "}</strong>{explanation.text}</p>}
+          {incident && <IncidentNotice incident={incident} />}
           <p className="text-xs text-slate-600">Pour l’explication, seule la question est envoyée au service IA, jamais vos réponses.</p>
           <div className="flex flex-wrap gap-2">
             {position > 0 && <button type="button" className={secondary} onClick={() => move(position - 1)}>Précédente</button>}

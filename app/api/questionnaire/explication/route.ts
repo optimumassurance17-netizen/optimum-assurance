@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
   const question = quoteQuestions(body.product).find(({ id }) => id === questionId)
   if (!question) return NextResponse.json({ error: "Question inconnue." }, { status: 400 })
 
-  const fallback = () => NextResponse.json({ explanation: question.help, source: "guide" })
+  const fallback = (degraded = false) => NextResponse.json({ explanation: question.help, source: "guide", ...(degraded ? { degraded } : {}) })
   const apiKey = process.env.OPENAI_API_KEY?.trim()
   if (!apiKey) return fallback()
   try {
@@ -32,8 +32,8 @@ export async function POST(request: NextRequest) {
     const explanation = result.choices[0]?.message?.content?.trim()
     return explanation && explanation.length <= 640
       ? NextResponse.json({ explanation, source: "ia" })
-      : fallback()
+      : fallback(true)
   } catch {
-    return fallback()
+    return fallback(true)
   }
 }

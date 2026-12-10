@@ -45,8 +45,14 @@ test("DO : aide de secours, abandon sans modification puis préremplissage du br
   const next = wizard.getByRole("button", { name: "Valider la réponse" })
   await page.getByPlaceholder("Ex: SCI Dupont").fill("Société déjà saisie")
   await wizard.getByRole("combobox").selectOption("mandataire")
+  const report = page.waitForRequest("**/api/incidents-client")
   await wizard.getByRole("button", { name: "Expliquer cette question" }).click()
   await expect(wizard.getByRole("status")).toContainText("Aide du formulaire")
+  await expect(wizard.getByRole("alert")).toContainText("Vous pouvez continuer")
+  const incident = await report
+  expect(incident.postDataJSON()).toEqual({ kind: "explication-devis", reference: expect.any(String) })
+  expect(await incident.headerValue("referer")).toBeNull()
+  expect(await incident.headerValue("cookie")).toBeNull()
   await wizard.getByRole("button", { name: "Fermer et utiliser le formulaire" }).click()
   await expect(page.locator("#do-qualite")).toHaveValue("particulier_habitation")
   await wizard.getByRole("button", { name: "Ouvrir le questionnaire guidé" }).click()
@@ -77,4 +83,14 @@ test("l’API rejette les questions inconnues et les réponses envoyées par err
     const response = await request.post("/api/questionnaire/explication", { data })
     expect(response.status()).toBe(400)
   }
+})
+
+test("les rapports d’incident n’acceptent que des codes techniques prédéfinis", async ({ request }) => {
+  const incident = { kind: "signature-document", reference: "de9fdc3c-889a-4550-9eaa-68e9bd7a200b", status: 503 }
+  const endpoint = "/api/incidents-client"
+  expect((await request.post(endpoint, { data: incident })).status()).toBe(204)
+  expect((await request.post(endpoint, { data: { ...incident, email: "prospect@example.test" } })).status()).toBe(400)
+  expect((await request.post(endpoint, { data: { ...incident, reference: "not-an-id" } })).status()).toBe(400)
+  expect((await request.post(endpoint, { data: { ...incident, kind: "toString" } })).status()).toBe(400)
+  expect((await request.post(endpoint, { data: incident, headers: { "Sec-Fetch-Site": "cross-site" } })).status()).toBe(403)
 })

@@ -7,6 +7,8 @@ import { useSession } from "next-auth/react"
 import { Header } from "@/components/Header"
 import { Stepper } from "@/components/Stepper"
 import { Breadcrumb } from "@/components/Breadcrumb"
+import { IncidentNotice } from "@/components/IncidentNotice"
+import { reportClientIncident, type ClientIncident } from "@/lib/client-incident"
 import type { SouscriptionData } from "@/lib/types"
 import { STORAGE_KEYS, FRAIS_GESTION_PRELEVEMENT } from "@/lib/types"
 import { readResponseJson } from "@/lib/read-response-json"
@@ -38,6 +40,7 @@ export default function PaiementPage() {
   const [mandat, setMandat] = useState<MandatSepaStored | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [incident, setIncident] = useState<ClientIncident | null>(null)
   const periodicite = periodiciteDecennale(data?.signedContractData?.periodicitePrelevement)
   const premierePeriode = periodicite === "trimestriel" ? "1er trimestre" : "1er mois"
   const primeAnnuelle = data?.tarif?.primeAnnuelle ?? 0
@@ -120,7 +123,9 @@ export default function PaiementPage() {
 
     setLoading(true)
     setError(null)
+    setIncident(null)
 
+    let responseStatus: number | undefined
     try {
       const baseUrl = typeof window !== "undefined" ? window.location.origin : ""
       const amount = premierMontant
@@ -164,6 +169,12 @@ export default function PaiementPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       })
+      responseStatus = res.status
+
+      if (res.status === 401) {
+        window.location.assign(`/connexion?callbackUrl=${encodeURIComponent("/paiement")}`)
+        return
+      }
 
       const result = await readResponseJson<{
         error?: string
@@ -172,18 +183,15 @@ export default function PaiementPage() {
         alreadyPaid?: boolean
       }>(res)
 
-      if (res.status === 401) {
-        window.location.assign(`/connexion?callbackUrl=${encodeURIComponent("/paiement")}`)
-        return
-      }
-
       if (result.alreadyPaid) {
         window.location.assign("/espace-client")
         return
       }
 
       if (!res.ok) {
-        throw new Error(result.error || "Erreur paiement")
+        if (res.status >= 500) throw new Error("Paiement non confirmé")
+        setError(result.error || "Le paiement ne peut pas être ouvert. Vérifiez votre dossier dans votre espace client.")
+        return
       }
 
       if (result.checkoutUrl) {
@@ -195,10 +203,10 @@ export default function PaiementPage() {
         })
         window.location.href = result.checkoutUrl
       } else {
-        setError("Pas d'URL de paiement reçue")
+        setIncident(reportClientIncident("paiement", responseStatus))
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur lors du paiement")
+    } catch {
+      setIncident(reportClientIncident("paiement", responseStatus))
     } finally {
       setLoading(false)
     }
@@ -298,10 +306,11 @@ export default function PaiementPage() {
           </p>
 
           {error && (
-            <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700">
+            <div role="alert" className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700">
               {error}
             </div>
           )}
+          {incident && <IncidentNotice incident={incident} />}
 
           <button
             type="submit"

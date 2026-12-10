@@ -4,6 +4,8 @@ import { useRef, useState } from "react"
 import Link from "next/link"
 import SignatureCanvas from "react-signature-canvas"
 import type { SignatureCanvas as SignatureCanvasHandle } from "react-signature-canvas"
+import { IncidentNotice } from "@/components/IncidentNotice"
+import { reportClientIncident, type ClientIncident } from "@/lib/client-incident"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -33,6 +35,7 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
   const [agreed, setAgreed] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [incident, setIncident] = useState<ClientIncident | null>(null)
   const [successUrl, setSuccessUrl] = useState<string | null>(null)
 
   const clearSignature = () => {
@@ -42,6 +45,7 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
 
   const submit = async () => {
     setError(null)
+    setIncident(null)
 
     if (!agreed) {
       setError("Vous devez accepter de signer le document.")
@@ -59,9 +63,10 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
       return
     }
 
-    const dataUrl = signaturePng(pad)
     setLoading(true)
+    let responseStatus: number | undefined
     try {
+      const dataUrl = signaturePng(pad)
       const res = await fetch("/api/sign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -72,22 +77,21 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
           agreed: true,
         }),
       })
+      responseStatus = res.status
       const data = (await res.json()) as { error?: string; signedDocumentUrl?: string }
       if (!res.ok) {
+        if (res.status >= 500) throw new Error("Signature non confirmée")
         setError(data.error ?? "La signature a échoué.")
         return
       }
+      if (!data?.signedDocumentUrl) throw new Error("Signature non confirmée")
       if (afterSignRedirect) {
         window.location.href = afterSignRedirect
         return
       }
-      if (!data.signedDocumentUrl) {
-        setError("Réponse serveur inattendue.")
-        return
-      }
       setSuccessUrl(data.signedDocumentUrl)
     } catch {
-      setError("Erreur réseau. Réessayez.")
+      setIncident(reportClientIncident("signature-document", responseStatus))
     } finally {
       setLoading(false)
     }
@@ -180,6 +184,7 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
             {error}
           </p>
         ) : null}
+        {incident && <div className="mt-4"><IncidentNotice incident={incident} /></div>}
 
         <button
           type="button"
