@@ -81,6 +81,7 @@ const monthly = {
 async function main() {
   let legacySchema = false
   let mandateLookupUnavailable = false
+  let contractLookupUnavailable = false
   const subscriptionReads: boolean[] = []
 
   mockModule("next-auth", { getServerSession: async () => ({ user: { id: "test-admin" } }) })
@@ -108,7 +109,20 @@ async function main() {
       resiliationRequest: { findMany: empty },
       adminActivityLog: { findMany: empty },
       devoirConseilLog: { findMany: empty },
-      insuranceContract: { count: async () => 0, findMany: empty },
+      insuranceContract: {
+        count: async () => 1,
+        findMany: async () => {
+          if (contractLookupUnavailable) {
+            throw new Prisma.PrismaClientKnownRequestError("Table contrats absente", { code: "P2021", clientVersion: "test" })
+          }
+          return [{
+            id: "ctr_paid", userId: "dossier", user: user("dossier"), clientName: "Dossier",
+            productType: "do", contractNumber: "CTR-PAID", status: "active", paidAt, createdAt: paidAt,
+            storedDocuments: [],
+            lifecyclePayments: [{ id: "payment_received", status: "paid", paidAt, amount: 375, molliePaymentId: "tr_received" }],
+          }]
+        },
+      },
       document: { count: async () => 0, findMany: empty },
       sepaSubscription: {
         findMany: async (query: Prisma.SepaSubscriptionFindManyArgs) => {
@@ -130,7 +144,7 @@ async function main() {
             if (legacySchema) {
               throw new Prisma.PrismaClientKnownRequestError("Colonne periodicite absente", { code: "P2022", clientVersion: "test" })
             }
-            return [monthly, { ...monthly, id: "quarterly", periodicite: "trimestriel" }]
+            return [monthly, { ...monthly, id: "quarterly", periodicite: "trimestriel", lastError: "reason-visible-in-client-only" }]
           }
           const { periodicite, ...legacy } = monthly
           assert.equal(periodicite, "mensuel")
@@ -145,11 +159,19 @@ async function main() {
   assert.equal(response.status, 200)
   const dashboard = await response.json()
   assert.deepEqual(dashboard.sepaSubscriptions.map((row: typeof monthly) => row.periodicite), ["mensuel", "trimestriel"])
-  assert.deepEqual(dashboard.dashboardActions.map(({ kind, href }: { kind: string; href: string }) => ({ kind, href })), [
+  assert.deepEqual(dashboard.dashboardActions.filter(({ kind }: { kind: string }) => kind === "decennale_sepa_mandate_missing")
+    .map(({ kind, href }: { kind: string; href: string }) => ({ kind, href })), [
     { kind: "decennale_sepa_mandate_missing", href: "/gestion/clients/opening#echeances-client" },
     { kind: "decennale_sepa_mandate_missing", href: "/gestion/clients/missing#echeances-client" },
   ])
   assert.doesNotMatch(JSON.stringify(dashboard.dashboardActions), /iban-de-test/)
+  assert.deepEqual(dashboard.paymentReview.rows.map(({ kind, href }: { kind: string; href: string }) => ({ kind, href })), [
+    { kind: "attestation", href: "/gestion/clients/dossier#assurance-client-ctr_paid" },
+    { kind: "sepa", href: "/gestion/clients/monthly#echeance-decennale-2" },
+  ])
+  assert.equal(dashboard.paymentReview.scanLimited, false)
+  assert.doesNotMatch(JSON.stringify(dashboard.paymentReview), /reason-visible-in-client-only/)
+  assert.doesNotMatch(JSON.stringify(dashboard.insuranceContracts), /tr_received/)
 
   legacySchema = true
   const legacyResponse = await GET()
@@ -158,9 +180,12 @@ async function main() {
   assert.deepEqual(subscriptionReads, [true, true, false])
 
   mandateLookupUnavailable = true
+  contractLookupUnavailable = true
   const unavailableResponse = await GET()
   assert.equal(unavailableResponse.status, 200)
-  assert.deepEqual((await unavailableResponse.json()).dashboardActions, [])
+  const unavailableDashboard = await unavailableResponse.json()
+  assert.deepEqual(unavailableDashboard.dashboardActions, [])
+  assert.equal(unavailableDashboard.paymentReview.scanLimited, true)
   console.log("Gestion SEPA : périodicités transmises, compatibilité legacy, qualification prudente des mandats absents.")
 }
 

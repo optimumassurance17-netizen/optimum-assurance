@@ -14,6 +14,7 @@ import {
 } from "@/lib/client-dossier-excerpt"
 import { loadEcheancesASuivre } from "@/lib/client-echeance-service"
 import { collapseSettledCardLinkPayments } from "@/lib/client-echeances"
+import { buildGestionPaymentReview } from "@/lib/gestion-payment-review"
 import { isDecennaleContractData } from "@/lib/decennale-contract-data"
 import { adminActivityClientHref, adminActivityLabel } from "@/lib/admin-activity-label"
 import { DDA_AUDIT_ACTIONS } from "@/lib/dda-labels"
@@ -76,6 +77,9 @@ export const maxDuration = 60
 
 /** Limite les listes CRM pour éviter timeouts Vercel / réponses JSON énormes. */
 const DASH_LIST_LIMIT = 3000
+const DASH_SEPA_LIMIT = 200
+const DASH_CONTRACT_LIMIT = 150
+const DASH_CONTRACT_PAYMENT_LIMIT = 8
 
 /**
  * Signature et contrats s'ouvrent sur la section de la fiche qui contient l'action.
@@ -245,7 +249,7 @@ async function withSchemaDriftFallback<T>(fn: () => Promise<T>, fallbackValue: T
 }
 
 async function fetchSepaSubscriptions() {
-  const query = { orderBy: { updatedAt: "desc" }, take: 200 } as const
+  const query = { orderBy: { updatedAt: "desc" }, take: DASH_SEPA_LIMIT } as const
   const select = {
     id: true,
     userId: true,
@@ -476,9 +480,9 @@ export async function GET() {
       devisLeads,
       devisDrafts,
       pendingSignaturesRaw,
-      sepaSubscriptions,
+      sepaSubscriptionsData,
       insuranceContractsCount,
-      insuranceContractsList,
+      insuranceContractsData,
       usersDoQuestionnaireRows,
       recentDdaConsents,
       recentDdaEvents,
@@ -633,13 +637,13 @@ export async function GET() {
           loadRecentPendingSignatureExcerpts({ limit: 25 }),
         []
       ),
-      withSchemaDriftFallback(fetchSepaSubscriptions, []),
+      withSchemaDriftFallback(fetchSepaSubscriptions, null),
       withSchemaDriftFallback(() => prisma.insuranceContract.count(), 0),
       withSchemaDriftFallback(
         () =>
           prisma.insuranceContract.findMany({
             orderBy: { createdAt: "desc" },
-            take: 150,
+            take: DASH_CONTRACT_LIMIT,
             select: {
               id: true,
               contractNumber: true,
@@ -662,9 +666,10 @@ export async function GET() {
               user: { select: { id: true, email: true, raisonSociale: true } },
               lifecyclePayments: {
                 orderBy: { createdAt: "desc" },
-                take: 8,
+                take: DASH_CONTRACT_PAYMENT_LIMIT,
                 select: {
                   id: true,
+                  molliePaymentId: true,
                   amount: true,
                   status: true,
                   paidAt: true,
@@ -678,7 +683,7 @@ export async function GET() {
               },
             },
           }),
-        []
+        null
       ),
       fetchUsersDoQuestionnaireRowsSafe(),
       withSchemaDriftFallback(
@@ -754,6 +759,8 @@ export async function GET() {
       }
     })
 
+    const sepaSubscriptions = sepaSubscriptionsData ?? []
+    const insuranceContractsList = insuranceContractsData ?? []
     const pendingUserIds = [...new Set(pendingSignaturesRaw.map((p) => p.userId))]
     const sepaUserIds = [...new Set(sepaSubscriptions.map((s) => s.userId))]
     const pendingUsers =
@@ -848,6 +855,20 @@ export async function GET() {
       sepaPendingPaymentId: s.sepaPendingPaymentId,
       updatedAt: s.updatedAt,
     }))
+    const insuranceContracts = insuranceContractsList.map(({ storedDocuments, ...contract }) => ({
+      ...contract,
+      hasCertificate: storedDocuments.length > 0,
+    }))
+    const paymentReview = buildGestionPaymentReview({
+      payments,
+      subscriptions: sepaSubscriptionsRows,
+      contracts: insuranceContracts,
+      scanLimited: !sepaSubscriptionsData || !insuranceContractsData ||
+        payments.length >= DASH_LIST_LIMIT || sepaSubscriptions.length >= DASH_SEPA_LIMIT ||
+        insuranceContractsCount > insuranceContracts.length ||
+        insuranceContracts.length >= DASH_CONTRACT_LIMIT ||
+        insuranceContracts.some((contract) => contract.lifecyclePayments.length >= DASH_CONTRACT_PAYMENT_LIMIT),
+    })
 
     const rcLeadEmails = [
       ...new Set(
@@ -1349,11 +1370,14 @@ export async function GET() {
       pendingSignatures: sortBySubscriptionOrder(pendingSignatures),
       sepaSubscriptions: sepaSubscriptionsRows,
       echeancesASuivre,
+      paymentReview,
       insuranceContractsCount,
       insuranceContracts: sortBySubscriptionOrder(
-        insuranceContractsList.map(({ storedDocuments, ...contract }) => ({
+        insuranceContracts.map((contract) => ({
           ...contract,
-          hasCertificate: storedDocuments.length > 0,
+          lifecyclePayments: contract.lifecyclePayments.map(({ id, amount, status, paidAt, createdAt }) => ({
+            id, amount, status, paidAt, createdAt,
+          })),
         }))
       ),
       dashboardActions: dashboardActionsLimited,

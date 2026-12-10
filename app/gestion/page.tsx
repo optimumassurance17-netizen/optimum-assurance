@@ -37,6 +37,7 @@ const GESTION_LISTE_IDS = new Set([
   "brouillons-devis",
   "signatures-attente",
   "paiements",
+  "paiements-a-verifier",
   "attestations",
   "factures-en-retard",
   "nouvelles-demandes",
@@ -104,6 +105,8 @@ import { InsuranceContractsGestionBlock } from "@/components/gestion/InsuranceCo
 import { DocumentRequestButton } from "@/components/gestion/DocumentRequestButton"
 import { DeleteErroneousContractButton } from "@/components/gestion/DeleteErroneousContractButton"
 import { DuplicateAccountsPanel } from "@/components/gestion/DuplicateAccountsPanel"
+import { GestionPaymentReviewPanel } from "@/components/gestion/GestionPaymentReviewPanel"
+import type { GestionPaymentReview } from "@/lib/gestion-payment-review"
 import { readResponseJson } from "@/lib/read-response-json"
 import { fetchClientSireneLookup, normalizeSiretForLookup } from "@/lib/client-sirene"
 import { extractClientIdentityFromRecord } from "@/lib/client-identity-extract"
@@ -470,6 +473,7 @@ interface DashboardData {
     sepaPendingPaymentId: string | null
     updatedAt: string
   }[]
+  paymentReview?: GestionPaymentReview
   echeancesASuivre?: {
     userId: string
     clientLabel: string
@@ -2990,6 +2994,14 @@ export default function GestionPage() {
               >
                 Publicité
               </Link>
+              {data.paymentReview ? (
+                <a
+                  href="#paiements-a-verifier"
+                  className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#4a2c08] text-amber-100 border border-amber-700/70 hover:bg-[#5c3710]"
+                >
+                  Paiements à vérifier{data.paymentReview.count > 0 ? ` (${data.paymentReview.count})` : ""}
+                </a>
+              ) : null}
               {data.dashboardActionsSummary ? (
                 <a
                   href="#actions-du-jour"
@@ -4282,6 +4294,8 @@ export default function GestionPage() {
             )}
             </>
             ) : null}
+
+            {data.paymentReview ? <GestionPaymentReviewPanel review={data.paymentReview} /> : null}
 
             {data.dashboardActionsSummary ? (
               <section id="actions-du-jour" className="scroll-mt-24 bg-[#252525] rounded-xl p-5 border border-amber-700/60">
