@@ -14,6 +14,7 @@ import { pdfBytesResponse } from "@/lib/esign/pdf-bytes-response"
 import { qrCodePngDataUri } from "@/lib/qr-pdf"
 import { SITE_URL } from "@/lib/site-url"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { prepareCheckedDecennaleCertificate, renderCheckedDocumentPdf } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 export async function GET(
@@ -89,7 +90,7 @@ export async function GET(
     })
   } catch (error) {
     if (error instanceof CertificateLayoutError) {
-      console.error("[documents/:id/pdf] contrôle attestation", error.control, error.page)
+      await recordCertificateLayoutIncident(error, "téléchargement individuel", (await params).id)
       return NextResponse.json({ error: error.message }, { status: 422 })
     }
     console.error("[documents/:id/pdf] GET", error)

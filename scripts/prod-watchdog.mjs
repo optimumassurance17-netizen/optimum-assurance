@@ -32,6 +32,18 @@ const checks = [
     },
   },
   {
+    name: "alignement-attestations-decennales",
+    path: "/api/health/attestation-layout",
+    timeoutMs: 20_000,
+    contentType: /application\/json/i,
+    validate: async ({ body }) => {
+      const { status, models, incidents } = JSON.parse(body)
+      if (status !== "ok" || models !== "ok" || incidents !== "none") {
+        throw new Error("Contrôle des modèles PDF ou incident d’alignement dans Gestion.")
+      }
+    },
+  },
+  {
     name: "robots",
     path: "/robots.txt",
     contentType: /text\/plain/i,
@@ -117,7 +129,7 @@ async function runCheck(check) {
   const url = `${baseUrl}${check.path}`
   const started = Date.now()
   const res = await fetch(url, {
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(check.timeoutMs ?? 10_000),
     headers: {
       "User-Agent": "Optimum-Assurance-Prod-Watchdog/1.0",
       "Cache-Control": "no-cache",

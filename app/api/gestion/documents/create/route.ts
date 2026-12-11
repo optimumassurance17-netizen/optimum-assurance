@@ -10,6 +10,7 @@ import { logAdminActivity } from "@/lib/admin-activity"
 import { generateOptimizedExclusions } from "@/lib/optimized-exclusions"
 import { parseJsonObject } from "@/lib/decennale-contract-data"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 function generateVerificationToken(): string {
@@ -131,7 +132,7 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     if (error instanceof CertificateLayoutError) {
-      console.error("[gestion/documents/create] contrôle PDF", error.control, error.page)
+      await recordCertificateLayoutIncident(error, "création manuelle")
       return NextResponse.json({ error: error.message }, { status: 422 })
     }
     console.error("Erreur création document admin:", error)

@@ -13,6 +13,7 @@ import { prisma } from "@/lib/prisma"
 import type { Prisma } from "@/lib/prisma-client"
 import { SITE_URL } from "@/lib/site-url"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 const blocked = (reason: string) => ({ kind: "blocked" as const, reason })
@@ -197,12 +198,10 @@ export async function runAnnualDispatch(now = new Date(), sender = sendEmail) {
         })
       } catch (error) {
         if (!(error instanceof CertificateLayoutError)) throw error
-        console.error("[attestations-decennale-2027] contrôle PDF", id, error.control, error.page)
         // Ne pas déclarer de première tentative si le PDF n’a pas passé le contrôle.
         // Après une tentative Resend, on conserve le mécanisme de reprise existant.
-        if (row.firstAttemptAt) return null
-        await tx.decennaleAnnualEdition.update({ where: { id }, data: { needsReview: true } })
-        return "review" as const
+        if (!row.firstAttemptAt) await tx.decennaleAnnualEdition.update({ where: { id }, data: { needsReview: true } })
+        return { layoutError: error, documentId: row.documentId, reviewLayout: !row.firstAttemptAt }
       }
       return tx.decennaleAnnualEdition.update({ where: { id }, data: {
         firstAttemptAt: row.firstAttemptAt ?? now,
@@ -211,6 +210,12 @@ export async function runAnnualDispatch(now = new Date(), sender = sendEmail) {
       }, select: { id: true, recipient: true, document: { select: { numero: true } } } })
     }, { timeout: 15_000 })
     if (claimed === "review") { review++; continue }
+    if (claimed && "layoutError" in claimed) {
+      await recordCertificateLayoutIncident(claimed.layoutError, "envoi annuel", claimed.documentId)
+      if (claimed.reviewLayout) review++
+      else deferred++
+      continue
+    }
     if (!claimed?.recipient) { deferred++; continue }
     const link = `${SITE_URL}/espace-client/attestations-annuelles/${claimed.id}`
     try {

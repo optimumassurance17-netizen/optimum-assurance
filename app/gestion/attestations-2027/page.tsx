@@ -7,8 +7,10 @@ import { ANNUAL_YEAR } from "@/lib/decennale-2027"
 import { approveAnnualEdition, listAnnualCandidates } from "@/lib/decennale-2027-service"
 import { prisma } from "@/lib/prisma"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { listRecentCertificateLayoutIncidents, recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 
 const pagePath = "/gestion/attestations-2027"
+const parisDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Paris" })
 
 async function updateCampaign(form: FormData) {
   "use server"
@@ -25,7 +27,7 @@ async function updateCampaign(form: FormData) {
         success = await approveAnnualEdition(id, session.user.email)
       } catch (error) {
         if (!(error instanceof CertificateLayoutError)) throw error
-        console.error("[gestion/attestations-2027] contrôle PDF", id, error.control, error.page)
+        await recordCertificateLayoutIncident(error, "programmation annuelle", id)
         invalidLayout = true
       }
     }
@@ -56,12 +58,31 @@ export default async function Attestations2027Page({ searchParams }: {
   if (!isAdmin(session)) redirect("/espace-client")
   const { after, result } = await searchParams
   const cursor = typeof after === "string" && after.length <= 60 ? after : undefined
-  const { rows, next } = await listAnnualCandidates(cursor)
+  const [{ rows, next }, incidents] = await Promise.all([
+    listAnnualCandidates(cursor), listRecentCertificateLayoutIncidents(),
+  ])
   return (
     <main className="mx-auto max-w-5xl space-y-5 px-4 py-8 text-slate-900">
       <Link href="/gestion" className="text-blue-700 underline">Retour à Gestion</Link>
       <h1 className="text-2xl font-semibold">Attestations décennales 2027</h1>
       <p>Vérifiez la liste avant l’envoi. Les éditions autorisées sont envoyées automatiquement par e-mail à partir du 15 décembre 2026 si les échéances sont toujours à jour. Le numéro d’attestation est conservé.</p>
+      <section aria-labelledby="surveillance-pdf" className="rounded-lg border p-4">
+        <h2 id="surveillance-pdf" className="font-semibold">Surveillance de l’alignement des attestations décennales</h2>
+        {incidents.length === 0 ? <p>Aucun PDF bloqué par le contrôle au cours des dernières 24 heures.</p> : (
+          <ul className="mt-2 space-y-2">
+            {incidents.map((incident) => (
+              <li key={incident.id} className="text-sm text-slate-800">
+                <time dateTime={incident.createdAt.toISOString()}>{parisDate.format(incident.createdAt)} (Paris)</time>
+                {" — "}{incident.source || "Contrôle PDF"} : {incident.controle || "PDF non conforme"}
+                {incident.page ? ` (page ${incident.page})` : ""}
+                {incident.targetId && (
+                  <> · <Link href={`/gestion/documents/${encodeURIComponent(incident.targetId)}`} className="text-blue-700 underline">Voir le document</Link></>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       {result && <p role="status" className="rounded border bg-slate-50 p-3">
         {result === "confirmed" ? "Contrôle A4 réussi. Édition programmée ; aucun e-mail n’a encore été envoyé."
           : result === "removed" ? "Édition retirée de la campagne."

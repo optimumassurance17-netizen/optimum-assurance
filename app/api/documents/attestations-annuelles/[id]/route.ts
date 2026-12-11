@@ -9,6 +9,7 @@ import { parseJsonObject } from "@/lib/decennale-contract-data"
 import { pdfBytesResponse } from "@/lib/esign/pdf-bytes-response"
 import { SITE_URL } from "@/lib/site-url"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -35,7 +36,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     return pdfBytesResponse(pdf, `${filename}-${edition.year}.pdf`, "attachment")
   } catch (error) {
     if (!(error instanceof CertificateLayoutError)) throw error
-    console.error("[attestations-annuelles/pdf] contrôle PDF", error.control, error.page)
+    await recordCertificateLayoutIncident(error, "téléchargement annuel", edition.documentId)
     return NextResponse.json({ error: error.message }, { status: 422 })
   }
 }

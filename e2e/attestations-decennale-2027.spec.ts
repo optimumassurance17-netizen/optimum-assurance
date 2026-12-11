@@ -60,6 +60,7 @@ test("La campagne conserve le numéro, contrôle les règlements et ne renvoie p
   const user = await prisma.user.create({
     data: { email: `${suffix}@example.test`, passwordHash: await bcrypt.hash(password, 10) },
   })
+  let monitoredAttestationId: string | undefined
   try {
     const paidAt = new Date("2026-12-05T10:00:00Z")
     const data = {
@@ -74,6 +75,10 @@ test("La campagne conserve le numéro, contrôle les règlements et ne renvoie p
     const attestation = await prisma.document.create({ data: {
       userId: user.id, numero: `ATT-${suffix}`, type: "attestation", createdAt: paidAt, data: original,
     } })
+    monitoredAttestationId = attestation.id
+    const monitor = await request.get("/api/health/attestation-layout")
+    expect(monitor.status()).toBe(200)
+    expect(await monitor.json()).toEqual({ status: "ok", models: "ok", incidents: "none" })
     const payment = await prisma.payment.create({ data: {
       userId: user.id, molliePaymentId: `virement_${suffix}`, amount: 100, status: "pending", createdAt: paidAt,
       metadata: JSON.stringify({ type: "virement_externe", echeanceId: "decennale:1", installmentNumber: "1" }),
@@ -101,6 +106,9 @@ test("La campagne conserve le numéro, contrôle les règlements et ne renvoie p
     })
     expect(await prisma.decennaleAnnualEdition.findFirstOrThrow({ where: { documentId: attestation.id } }))
       .toMatchObject({ needsReview: true, firstAttemptAt: null, sentAt: null, snapshot: null })
+    const monitorFailure = await request.get("/api/health/attestation-layout")
+    expect(monitorFailure.status()).toBe(503)
+    expect(await monitorFailure.json()).toEqual({ status: "error", models: "ok", incidents: "detected" })
     await prisma.decennaleAnnualEdition.deleteMany({ where: { documentId: attestation.id, firstAttemptAt: null } })
     await prisma.document.update({ where: { id: attestation.id }, data: { data: original } })
     expect(approve(attestation.id, before)).toBe(true)
@@ -148,11 +156,29 @@ test("La campagne conserve le numéro, contrôle les règlements et ne renvoie p
     const invalidDownload = await request.get(pdfPath)
     expect(invalidDownload.status()).toBe(422)
     expect((await invalidDownload.json()).error).toContain("contrôle de mise en page")
+    const incidents = await prisma.adminActivityLog.findMany({ where: {
+      action: "attestation_decennale_layout_failed", targetId: attestation.id,
+    } })
+    expect(incidents).toHaveLength(2) // Envoi + téléchargement.
+    expect(incidents.map((incident) => JSON.parse(incident.details!).source).sort())
+      .toEqual(["envoi annuel", "téléchargement annuel"])
+    await prisma.adminActivityLog.updateMany({
+      where: { id: { in: incidents.map(({ id }) => id) } },
+      data: { createdAt: new Date(Date.now() - 25 * 60 * 60_000) },
+    })
+    const healthyAgain = await request.get("/api/health/attestation-layout")
+    expect(healthyAgain.status()).toBe(200)
+    expect(await healthyAgain.json()).toEqual({ status: "ok", models: "ok", incidents: "none" })
     await prisma.decennaleAnnualEdition.update({ where: { id: edition.id }, data: { snapshot: edition.snapshot } })
     await prisma.document.update({ where: { id: contract.id }, data: { status: "resilie" } })
     expect(await (await request.get(`/v/${edition.verificationToken}`)).text()).toContain("Attestation non valide")
     expect((await request.get(pdfPath)).status()).toBe(404)
   } finally {
+    if (monitoredAttestationId) {
+      await prisma.adminActivityLog.deleteMany({
+        where: { action: "attestation_decennale_layout_failed", targetId: monitoredAttestationId },
+      })
+    }
     await prisma.user.delete({ where: { id: user.id } })
     await prisma.$disconnect()
   }

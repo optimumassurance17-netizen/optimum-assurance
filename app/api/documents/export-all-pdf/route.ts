@@ -6,6 +6,7 @@ import { stripSignatureBinaries } from "@/lib/esign/local-signature-fallback"
 import { qrCodePngDataUri } from "@/lib/qr-pdf"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { renderCheckedDocumentPdf } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 type AssuranceFilter = "decennale" | "do" | "rc_fabriquant" | "assurance_titre"
@@ -105,7 +106,7 @@ export async function GET(request: NextRequest) {
     })
   } catch (error) {
     if (error instanceof CertificateLayoutError) {
-      console.error("[export-all-pdf] contrôle attestation", error.control, error.page)
+      await recordCertificateLayoutIncident(error, "export groupé")
       return NextResponse.json({ error: error.message }, { status: 422 })
     }
     console.error("Erreur export PDF groupé:", error)

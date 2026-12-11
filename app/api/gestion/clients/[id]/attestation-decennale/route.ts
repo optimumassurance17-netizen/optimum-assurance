@@ -18,6 +18,7 @@ import {
 import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
 import { afficherValiditeDecennale } from "@/lib/decennale-validite"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 function generateVerificationToken(): string {
@@ -276,7 +277,7 @@ export async function POST(
     })
   } catch (error) {
     if (error instanceof CertificateLayoutError) {
-      console.error("[gestion/attestation-decennale] contrôle PDF", error.control, error.page)
+      await recordCertificateLayoutIncident(error, "création depuis la fiche client")
       return NextResponse.json({ error: error.message }, { status: 422 })
     }
     console.error("[gestion/clients/:id/attestation-decennale] POST", error)

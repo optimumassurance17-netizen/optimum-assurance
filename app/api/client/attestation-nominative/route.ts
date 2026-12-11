@@ -10,6 +10,7 @@ import { resolveDecennaleFranchisePlafond } from "@/lib/decennale-garanties-affi
 import { afficherValiditeDecennale } from "@/lib/decennale-validite"
 import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 type CreateNominativeBody = {
@@ -222,7 +223,7 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     if (error instanceof CertificateLayoutError) {
-      console.error("[attestation-nominative] contrôle PDF", error.control, error.page)
+      await recordCertificateLayoutIncident(error, "création nominative")
       return NextResponse.json({ error: error.message }, { status: 422 })
     }
     if (error instanceof Error && error.message === "PAYMENT_OUTDATED_SUSPENDED") {
