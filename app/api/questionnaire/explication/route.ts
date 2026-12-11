@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import OpenAI from "openai"
+import { askAssistantModel } from "@/lib/assistant-model"
 import { isQuestionnaireProduct, quoteQuestions } from "@/lib/quote-questionnaire"
 import { rateLimitResponse } from "@/lib/rate-limit"
 
@@ -15,25 +15,19 @@ export async function POST(request: NextRequest) {
   if (!question) return NextResponse.json({ error: "Question inconnue." }, { status: 400 })
 
   const fallback = (degraded = false) => NextResponse.json({ explanation: question.help, source: "guide", ...(degraded ? { degraded } : {}) })
-  const apiKey = process.env.OPENAI_API_KEY?.trim()
-  if (!apiKey) return fallback()
+  if (!process.env.OPENAI_API_KEY?.trim()) return fallback()
   try {
     const limited = await rateLimitResponse(request, "chat")
     if (limited) return limited
-    const client = new OpenAI({ apiKey, timeout: 5000, maxRetries: 0 })
-    const result = await client.chat.completions.create({
-      model: "gpt-4o-mini",
-      messages: [
-        { role: "system", content: "En français simple, reformule exclusivement l’aide du formulaire ci-dessous en deux phrases maximum. N’ajoute ni condition de garantie, ni tarif, ni recommandation personnelle. Ne propose aucune réponse pour le client." },
-        { role: "user", content: `${question.label}\n${question.help}` },
-      ],
-      max_completion_tokens: 160,
-    })
-    const explanation = result.choices[0]?.message?.content?.trim()
-    return explanation && explanation.length <= 640
-      ? NextResponse.json({ explanation, source: "ia" })
-      : fallback(true)
   } catch {
+    console.warn("[assistant-ia]", { area: "questionnaire", reason: "rate-limit-unavailable" })
     return fallback(true)
   }
+  const explanation = await askAssistantModel(
+    "questionnaire",
+    "En français simple, reformule exclusivement l’aide du formulaire ci-dessous en deux phrases maximum. N’ajoute ni condition de garantie, ni tarif, ni recommandation personnelle. Ne propose aucune réponse pour le client.",
+    `${question.label}\n${question.help}`,
+    160,
+  )
+  return explanation ? NextResponse.json({ explanation, source: "ia" }) : fallback(true)
 }

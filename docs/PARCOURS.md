@@ -52,7 +52,7 @@ Documentation de référence pour les parcours **dommage ouvrage (DO)** et **ass
 
 ## Assistant IA (chat)
 
-Le fichier **`lib/site-knowledge.ts`** décrit le fonctionnement du site pour le prompt de l’assistant (routes, parcours, limites). À synchroniser avec ce document lors d’un changement de parcours.
+Le fichier **`lib/site-knowledge.ts`** documente les parcours internes. Le guide public de l’assistant est dans **`lib/assistant-guide.ts`** : ses réponses et liens doivent rester alignés sur les étapes côté client. Le modèle sélectionne une rubrique prédéfinie ; il ne consulte pas les dossiers et ne peut pas déclencher d’action.
 
 ---
 

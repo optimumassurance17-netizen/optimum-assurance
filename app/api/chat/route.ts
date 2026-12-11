@@ -1,70 +1,28 @@
 import { NextRequest, NextResponse } from "next/server"
-import { CHATBOT_SYSTEM_PROMPT, findBestFaqMatch } from "@/lib/chatbot-context"
+import { answerAssistant } from "@/lib/assistant-guide"
+import { askAssistantModel } from "@/lib/assistant-model"
+import { isAssistantProduct } from "@/lib/assistant-public"
 import { rateLimitResponse } from "@/lib/rate-limit"
-import { asJsonObject } from "@/lib/json-object"
-
-const FALLBACK_REPLY =
-  "Je n’ai pas trouvé de réponse précise. Pour obtenir de l’aide, écrivez à l’assistance sur WhatsApp, sans appeler. Vous pouvez aussi consulter la FAQ."
-
-function getFaqReply(message: string): string | null {
-  const reply = findBestFaqMatch(message)
-  if (reply) {
-    return reply + "\n\nPour une aide sur votre dossier, écrivez à l’assistance sur WhatsApp."
-  }
-  return null
-}
 
 export async function POST(req: NextRequest) {
-  const limited = await rateLimitResponse(req, "chat")
-  if (limited) return limited
-
-  try {
-    const body = asJsonObject<{ message?: string }>(await req.json())
-    const { message } = body
-    if (!message || typeof message !== "string") {
-      return NextResponse.json({ error: "Message requis" }, { status: 400 })
-    }
-
-    const trimmed = message.trim().slice(0, 500)
-    if (!trimmed) {
-      return NextResponse.json({ error: "Message vide" }, { status: 400 })
-    }
-
-    const apiKey = process.env.OPENAI_API_KEY
-
-    if (apiKey) {
-      try {
-        const OpenAI = (await import("openai")).default
-        const openai = new OpenAI({ apiKey })
-
-        const completion = await openai.chat.completions.create({
-          model: "gpt-4o-mini",
-          messages: [
-            { role: "system", content: CHATBOT_SYSTEM_PROMPT },
-            { role: "user", content: trimmed },
-          ],
-          max_tokens: 500,
-        })
-
-        const text = completion.choices[0]?.message?.content?.trim()
-        if (text) {
-          return NextResponse.json({ reply: text })
-        }
-      } catch (openaiErr) {
-        console.error("[chat] OpenAI error:", openaiErr)
-        const faqReply = getFaqReply(trimmed)
-        if (faqReply) return NextResponse.json({ reply: faqReply })
-      }
-    }
-
-    const faqReply = getFaqReply(trimmed)
-    if (faqReply) {
-      return NextResponse.json({ reply: faqReply })
-    }
-
-    return NextResponse.json({ reply: FALLBACK_REPLY })
-  } catch (err) {
-    console.error("[chat]", err)
-    return NextResponse.json({ reply: FALLBACK_REPLY }, { status: 200 })
+  const body: unknown = await req.json().catch(() => null)
+  if (!body || typeof body !== "object" || !("message" in body) ||
+      typeof body.message !== "string" || !body.message.trim() || body.message.length > 500) {
+    return NextResponse.json({ error: "Saisissez une question de 500 caractères maximum." }, { status: 400 })
   }
+  const message = body.message.trim()
+  const product = "product" in body && isAssistantProduct(body.product) ? body.product : null
+  let canUseModel = Boolean(process.env.OPENAI_API_KEY?.trim())
+  try {
+    const limited = await rateLimitResponse(req, "chat")
+    if (limited) return limited
+  } catch {
+    // Si la limitation distribuée échoue, l’aide locale reste disponible sans appel payant.
+    canUseModel = false
+    console.warn("[assistant-ia]", { area: "chat", reason: "rate-limit-unavailable" })
+  }
+  const result = await answerAssistant(message, product, canUseModel
+    ? (instructions, input) => askAssistantModel("chat", instructions, input, 48)
+    : undefined)
+  return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } })
 }
