@@ -325,6 +325,21 @@ test("rejette les accès sans session et ne consulte pas de référence incertai
   assert.equal(remoteReads + creations + emails + audits.length, 0)
 })
 
+test("reconnaît le lien d’origine d’un paiement carte sans le relancer", async () => {
+  setLegacy("paid")
+  open = {
+    id: "lien-origine", molliePaymentId: "pl_Origine", amount: 125,
+    metadata: JSON.stringify({ ...legacyMetadata, linkRef: "a1b2c3d4" }),
+  }
+  legacy!.metadata = JSON.stringify({ ...JSON.parse(legacy!.metadata), paymentLinkId: open.molliePaymentId })
+  remoteChildren = ["paid"]
+  assert.deepEqual(await (await readStatus()).json(), { status: "paid", reference: open.molliePaymentId })
+  delete process.env.MOLLIE_API_KEY
+  assert.equal((await (await readStatus()).json()).status, "unavailable")
+  assert.equal(remoteReads, 1)
+  assert.equal(creations + emails + audits.length, 0)
+})
+
 test("crée seulement le lien, le réutilise et marque le courriel uniquement après envoi", async () => {
   assert.equal((await (await point("lien")).json()).checkoutUrl, checkoutUrl)
   assert.equal(creations, 1)
