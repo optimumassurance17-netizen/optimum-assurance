@@ -1,13 +1,27 @@
 import type { NextConfig } from "next";
 import bundleAnalyzer from "@next/bundle-analyzer";
 
+const pdfWorker = ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"];
 const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === "true",
 });
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  serverExternalPackages: ["@react-pdf/renderer", "pdf-lib", "@prisma/client", "bcryptjs"],
+  serverExternalPackages: ["@react-pdf/renderer", "pdf-lib", "pdfjs-dist", "@prisma/client", "bcryptjs"],
+  outputFileTracingIncludes: {
+    "/api/client/attestation-nominative": pdfWorker,
+    "/api/contracts/*/pdf/*": pdfWorker,
+    "/api/cron/attestations-decennale-2027": pdfWorker,
+    "/api/documents/*/pdf": pdfWorker,
+    "/api/documents/attestations-annuelles/*": pdfWorker,
+    "/api/documents/export-all-pdf": pdfWorker,
+    "/api/gestion/clients/*/{attestation-decennale,reprise-passe}": pdfWorker,
+    "/api/gestion/documents/create": pdfWorker,
+    "/api/mollie/webhook": pdfWorker,
+    "/api/pdf/{decennale/certificate,generate}": pdfWorker,
+    "/gestion/attestations-2027": pdfWorker,
+  },
   experimental: {
     inlineCss: true,
     optimizePackageImports: ["qrcode.react", "next-auth/react"],

@@ -6,6 +6,7 @@ import { isAdmin } from "@/lib/admin"
 import { ANNUAL_YEAR } from "@/lib/decennale-2027"
 import { approveAnnualEdition, listAnnualCandidates } from "@/lib/decennale-2027-service"
 import { prisma } from "@/lib/prisma"
+import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
 
 const pagePath = "/gestion/attestations-2027"
 
@@ -17,8 +18,17 @@ async function updateCampaign(form: FormData) {
   const after = form.get("after")
   const action = form.get("action")
   let success = false
+  let invalidLayout = false
   if (typeof id === "string" && /^[a-z0-9]{1,60}$/i.test(id)) {
-    if (action === "confirm") success = await approveAnnualEdition(id, session.user.email)
+    if (action === "confirm") {
+      try {
+        success = await approveAnnualEdition(id, session.user.email)
+      } catch (error) {
+        if (!(error instanceof CertificateLayoutError)) throw error
+        console.error("[gestion/attestations-2027] contrôle PDF", id, error.control, error.page)
+        invalidLayout = true
+      }
+    }
     if (action === "remove") {
       const { count } = await prisma.decennaleAnnualEdition.deleteMany({
         where: { documentId: id, year: ANNUAL_YEAR, firstAttemptAt: null },
@@ -26,7 +36,7 @@ async function updateCampaign(form: FormData) {
       success = count > 0
     }
   }
-  const query = new URLSearchParams({ result: success ? action === "remove" ? "removed" : "confirmed" : "blocked" })
+  const query = new URLSearchParams({ result: invalidLayout ? "layout" : success ? action === "remove" ? "removed" : "confirmed" : "blocked" })
   if (typeof after === "string" && after && after.length <= 60) query.set("after", after)
   redirect(`${pagePath}?${query}`)
 }
@@ -35,6 +45,7 @@ const labels = {
   blocked: "À vérifier", confirmed: "Couverture 2027 enregistrée", confirmable: "Reconduction à confirmer",
   queued: "Programmé", sending: "Envoi en cours de vérification ou de réessai",
   sent: "Accepté par le service d’envoi", review: "Envoi à vérifier dans Resend",
+  pdfReview: "Contrôle PDF en échec — aucun envoi",
 }
 
 export default async function Attestations2027Page({ searchParams }: {
@@ -52,8 +63,9 @@ export default async function Attestations2027Page({ searchParams }: {
       <h1 className="text-2xl font-semibold">Attestations décennales 2027</h1>
       <p>Vérifiez la liste avant l’envoi. Les éditions autorisées sont envoyées automatiquement par e-mail à partir du 15 décembre 2026 si les échéances sont toujours à jour. Le numéro d’attestation est conservé.</p>
       {result && <p role="status" className="rounded border bg-slate-50 p-3">
-        {result === "confirmed" ? "Édition programmée. Aucun e-mail n’a été envoyé par cette action."
+        {result === "confirmed" ? "Contrôle A4 réussi. Édition programmée ; aucun e-mail n’a encore été envoyé."
           : result === "removed" ? "Édition retirée de la campagne."
+          : result === "layout" ? "Le contrôle de mise en page a échoué. L’édition n’a pas été programmée."
           : "Impossible de modifier l’envoi : vérifiez l’éligibilité, un éventuel doublon ou un envoi déjà commencé."}
       </p>}
       {rows.length ? (
@@ -65,13 +77,13 @@ export default async function Attestations2027Page({ searchParams }: {
                 <p>N° {row.numero} — {labels[row.status]}</p>
                 {row.reason && <p className="text-sm text-slate-600">{row.reason}</p>}
               </div>
-              {(row.status === "confirmable" || row.status === "confirmed" || row.status === "queued") && (
+              {(row.status === "confirmable" || row.status === "confirmed" || row.status === "queued" || row.status === "pdfReview") && (
                 <form action={updateCampaign}>
                   <input type="hidden" name="id" value={row.id} />
                   <input type="hidden" name="after" value={cursor ?? ""} />
-                  <button name="action" value={row.status === "queued" ? "remove" : "confirm"}
+                  <button name="action" value={row.status === "queued" || row.status === "pdfReview" ? "remove" : "confirm"}
                     className="rounded-lg border border-blue-700 px-3 py-2 font-semibold text-blue-700 hover:bg-blue-50">
-                    {row.status === "queued" ? "Retirer de la campagne"
+                    {row.status === "queued" || row.status === "pdfReview" ? "Retirer de la campagne"
                       : row.status === "confirmable" ? "Confirmer la reconduction et programmer"
                       : "Programmer l’envoi"}
                   </button>

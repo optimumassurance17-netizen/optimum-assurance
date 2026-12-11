@@ -130,15 +130,15 @@ function AttestationQrBlock({ dataUri, url }: { dataUri?: string; url?: string }
   )
 }
 
-function DecennaleAttestationHeading({ numero, nominative, qr, url }: {
-  numero: string; nominative?: boolean; qr?: string; url?: string
+function DecennaleAttestationHeading({ numero, nominative, qr, url, startId }: {
+  numero: string; nominative?: boolean; qr?: string; url?: string; startId?: string
 }) {
   return (
     <View wrap={false}>
       <PdfBrandHeader compact tagline={nominative ? "Attestation décennale nominative" : "Assurance décennale professionnelle"} />
       <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 10 }}>
         <View style={{ flex: 1, paddingRight: qr ? 12 : 0 }}>
-          <Text style={[pdfTheme.h2, { fontSize: 15, marginTop: 0, marginBottom: 5 }]}>
+          <Text id={startId} style={[pdfTheme.h2, { fontSize: 15, marginTop: 0, marginBottom: 5 }]}>
             {nominative ? "ATTESTATION D’ASSURANCE NOMINATIVE" : "ATTESTATION D’ASSURANCE"}
           </Text>
           <Text hyphenationCallback={wrapLongField} style={{ fontSize: 10, color: "#2563eb", fontFamily: "Helvetica-Bold" }}>N° {numero}</Text>
@@ -181,11 +181,11 @@ function DecennaleAttestationEmission({ date }: { date?: string }) {
   )
 }
 
-function CpLines({ lines }: { lines: readonly string[] }) {
+function CpLines({ lines, endId }: { lines: readonly string[]; endId?: string }) {
   return (
     <View style={{ marginTop: 8 }}>
-      {lines.map((line) => (
-        <Text key={line} style={pdfTheme.p}>
+      {lines.map((line, index) => (
+        <Text key={line} id={index === lines.length - 1 ? endId : undefined} style={pdfTheme.p}>
           • {pdfHelveticaText(line)}
         </Text>
       ))}
@@ -193,7 +193,7 @@ function CpLines({ lines }: { lines: readonly string[] }) {
   )
 }
 
-function DecennaleRegimePages({ title, numero }: { title: string; numero: string }) {
+function DecennaleRegimePages({ title, numero, endId }: { title: string; numero: string; endId?: string }) {
   const cpPages = chunkLinesByLength(decennaleCadreCompletLines(), 1400)
   return (
     <>
@@ -204,7 +204,7 @@ function DecennaleRegimePages({ title, numero }: { title: string; numero: string
             {title} — page {index + 1}
           </Text>
           <Text style={pdfTheme.p}>Document n° {numero}</Text>
-          <CpLines lines={chunk} />
+          <CpLines lines={chunk} endId={index === cpPages.length - 1 ? endId : undefined} />
         </Page>
       ))}
     </>
@@ -312,9 +312,11 @@ export function ContratPDFPage({
 export function AttestationPDFPage({
   numero,
   data,
+  layoutId,
 }: {
   numero: string
   data: Record<string, unknown>
+  layoutId?: string
 }) {
   const d = data as {
     raisonSociale?: string
@@ -338,7 +340,7 @@ export function AttestationPDFPage({
   return (
     <>
     <Page size="A4" style={pdfTheme.page}>
-      <DecennaleAttestationHeading numero={numero} qr={d.verificationQrDataUri} url={d.verificationUrl} />
+      <DecennaleAttestationHeading numero={numero} qr={d.verificationQrDataUri} url={d.verificationUrl} startId={layoutId && `${layoutId}-start`} />
       <View style={[pdfTheme.attestCard, { padding: 14 }]}>
         <Text style={attestationParagraph}>La société Optimum Assurance atteste que :</Text>
         <Text hyphenationCallback={wrapLongField} style={[attestationParagraph, { fontFamily: "Helvetica-Bold", color: "#0f172a" }]}>{d.raisonSociale ?? "—"}</Text>
@@ -373,7 +375,7 @@ export function AttestationPDFPage({
       <DecennaleAttestationEmission date={d.dateEmission} />
     </Page>
     <ActivitesDescriptifPages numero={numero} activities={activityLines} />
-    <DecennaleRegimePages title="Conditions particulières" numero={numero} />
+    <DecennaleRegimePages title="Conditions particulières" numero={numero} endId={layoutId && `${layoutId}-end`} />
     </>
   )
 }
@@ -381,9 +383,11 @@ export function AttestationPDFPage({
 export function AttestationNominativePDFPage({
   numero,
   data,
+  layoutId,
 }: {
   numero: string
   data: Record<string, unknown>
+  layoutId?: string
 }) {
   const d = data as {
     raisonSociale?: string
@@ -406,7 +410,7 @@ export function AttestationNominativePDFPage({
   return (
     <>
     <Page size="A4" style={pdfTheme.page}>
-      <DecennaleAttestationHeading numero={numero} nominative qr={d.verificationQrDataUri} url={d.verificationUrl} />
+      <DecennaleAttestationHeading numero={numero} nominative qr={d.verificationQrDataUri} url={d.verificationUrl} startId={layoutId && `${layoutId}-start`} />
       <View style={[pdfTheme.attestCard, { padding: 14 }]}>
         <Text style={attestationParagraph}>La société Optimum Assurance atteste que :</Text>
         <Text hyphenationCallback={wrapLongField} style={[attestationParagraph, { fontFamily: "Helvetica-Bold", color: "#0f172a" }]}>{d.raisonSociale ?? "—"}</Text>
@@ -430,9 +434,9 @@ export function AttestationNominativePDFPage({
         <Text minPresenceAhead={25} style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#1e40af" }]}>
           Bénéficiaire nominatif
         </Text>
-        <Text style={pdfTheme.p}>Bénéficiaire : {d.beneficiaireNom ?? "—"}</Text>
-        {d.chantierAdresse ? <Text style={pdfTheme.p}>Adresse du chantier : {d.chantierAdresse}</Text> : null}
-        {d.objetMission ? <Text style={pdfTheme.p}>Objet / lot : {d.objetMission}</Text> : null}
+        <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>Bénéficiaire : {d.beneficiaireNom ?? "—"}</Text>
+        {d.chantierAdresse ? <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>Adresse du chantier : {d.chantierAdresse}</Text> : null}
+        {d.objetMission ? <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>Objet / lot : {d.objetMission}</Text> : null}
       </View>
 
       <Text style={[pdfTheme.legalText, { marginTop: 14 }]}>{pdfLegalLinksLine()}</Text>
@@ -441,7 +445,7 @@ export function AttestationNominativePDFPage({
       </Text>
     </Page>
     <ActivitesDescriptifPages numero={numero} activities={activities} />
-    <DecennaleRegimePages title="Conditions particulières" numero={numero} />
+    <DecennaleRegimePages title="Conditions particulières" numero={numero} endId={layoutId && `${layoutId}-end`} />
     </>
   )
 }

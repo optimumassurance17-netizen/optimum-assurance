@@ -16,6 +16,7 @@ import { DECENNALE_SOUS_TRAITANCE_ATTESTATION, decennaleCadreCompletLines } from
 import { drawClausesPaginated } from "../shared/drawClauses"
 import { appendDecennaleActivityDetailsAnnex } from "./activityDetailsAnnex"
 import { afficherValiditeDecennale } from "@/lib/decennale-validite"
+import { assertDecennaleCertificateLayout } from "./checkCertificateLayout"
 
 /**
  * Attestation décennale — RC décennale, articles 1792, QR vérification.
@@ -100,15 +101,6 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
 
   drawTextPdf(page, "Assuré", { x: PDF_PAGE.marginX, y, size: 11, font: fontBold, color: PDF_COLORS.text })
   y -= 14
-  y = drawWrappedText(page, data.clientName, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, fontBold, 10, 13)
-  if (data.siret) {
-    y -= 4
-    y = drawWrappedText(page, `SIRET : ${data.siret}`, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 10, 13)
-  }
-  y -= 8
-  y = drawWrappedText(page, data.address, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 10, 13)
-  y -= 16
-
   /** Hauteur du bloc tampon, du titre jusqu'au-dessus du pied de page. */
   const SIGNATURE_BLOCK_HEIGHT = 90
   const continueAttestation = (subtitle: string) => {
@@ -132,6 +124,15 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
       y -= lineHeight
     }
   }
+
+  drawFlow(data.clientName, fontBold, 10, 13, PDF_COLORS.text, "Assuré")
+  if (data.siret) {
+    y -= 4
+    drawFlow(`SIRET : ${data.siret}`, font, 10, 13, PDF_COLORS.text, "Assuré")
+  }
+  y -= 8
+  drawFlow(data.address, font, 10, 13, PDF_COLORS.text, "Assuré")
+  y -= 16
 
   if (y < PDF_PAGE.marginBottom + 48) continueAttestation("Activités")
   drawTextPdf(page, "Couverture : RC décennale", {
@@ -354,5 +355,7 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
     documentLabel: "attestation",
   })
 
-  return finalizeWithFooters(pdfDoc, font, fontBold)
+  const bytes = await finalizeWithFooters(pdfDoc, font, fontBold)
+  await assertDecennaleCertificateLayout(bytes, [{ layout: "platform" }])
+  return bytes
 }

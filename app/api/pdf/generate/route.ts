@@ -6,6 +6,8 @@ import { prisma } from "@/lib/prisma"
 import { renderContractPdf, type DocPdfType } from "@/lib/insurance-contract-pdf"
 import { prepareDoContractForPdf } from "@/lib/do-attestation-source"
 import { PdfValidationError } from "@/lib/pdf/errors"
+import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { handlePdfError } from "@/lib/pdf/api-helpers"
 import { asJsonObject } from "@/lib/json-object"
 
 const ALLOWED_DOC_TYPES: DocPdfType[] = ["quote", "fic", "policy", "certificate", "invoice", "schedule"]
@@ -82,10 +84,7 @@ export async function POST(request: NextRequest) {
         { status: isQr ? 503 : isCert ? 403 : 400 }
       )
     }
-    if (e instanceof PdfValidationError) {
-      const status = e.code === "CERTIFICATE_BLOCKED" ? 403 : 400
-      return NextResponse.json({ error: e.message, code: e.code }, { status })
-    }
+    if (e instanceof PdfValidationError || e instanceof CertificateLayoutError) return handlePdfError(e)
     console.error(e)
     return NextResponse.json({ error: "Erreur génération" }, { status: 500 })
   }

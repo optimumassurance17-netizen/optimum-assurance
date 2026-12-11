@@ -12,6 +12,8 @@ import { sendEmail } from "@/lib/email"
 import { prisma } from "@/lib/prisma"
 import type { Prisma } from "@/lib/prisma-client"
 import { SITE_URL } from "@/lib/site-url"
+import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 const blocked = (reason: string) => ({ kind: "blocked" as const, reason })
 const text = (value: unknown) => typeof value === "string" ? value.trim() : ""
@@ -130,8 +132,8 @@ export async function listAnnualCandidates(after?: string, now = new Date()) {
   const rows = await Promise.all(page.map(async (doc) => {
     const edition = doc.annualEditions[0]
     const result = await evaluate(doc, now)
-    const status: typeof result.kind | "sent" | "review" | "sending" | "queued" =
-      edition?.sentAt ? "sent" : edition?.needsReview ? "review" : edition?.firstAttemptAt ? "sending"
+    const status: typeof result.kind | "sent" | "review" | "pdfReview" | "sending" | "queued" =
+      edition?.sentAt ? "sent" : edition?.needsReview ? edition.firstAttemptAt ? "review" : "pdfReview" : edition?.firstAttemptAt ? "sending"
       : edition ? "queued" : result.kind
     return {
       id: doc.id, numero: doc.numero, userId: doc.userId,
@@ -149,9 +151,13 @@ export async function approveAnnualEdition(documentId: string, actor: string, no
     if (!doc) return false
     const result = await evaluate(doc, now, tx)
     if (result.kind === "blocked") return false
+    const verificationToken = `ann-${randomBytes(20).toString("hex")}`
+    await prepareCheckedDecennaleCertificate({
+      numero: doc.numero, data: annualSnapshot(result.data, now), verificationToken,
+    })
     const inserted = await tx.decennaleAnnualEdition.createMany({
       data: { documentId, year: ANNUAL_YEAR, contractKey: result.contractKey,
-        verificationToken: `ann-${randomBytes(20).toString("hex")}`, confirmedBy: actor, confirmedAt: now, nextAttemptAt: now },
+        verificationToken, confirmedBy: actor, confirmedAt: now, nextAttemptAt: now },
       skipDuplicates: true,
     })
     return inserted.count === 1
@@ -184,9 +190,23 @@ export async function runAnnualDispatch(now = new Date(), sender = sendEmail) {
       }
       const result = await evaluate(row.document, now, tx)
       if (result.kind === "blocked" || result.contractKey !== row.contractKey) return null
+      const snapshot = row.snapshot ?? JSON.stringify(annualSnapshot(result.data, now))
+      try {
+        await prepareCheckedDecennaleCertificate({
+          numero: row.document.numero, data: parseJsonObject(snapshot), verificationToken: row.verificationToken,
+        })
+      } catch (error) {
+        if (!(error instanceof CertificateLayoutError)) throw error
+        console.error("[attestations-decennale-2027] contrôle PDF", id, error.control, error.page)
+        // Ne pas déclarer de première tentative si le PDF n’a pas passé le contrôle.
+        // Après une tentative Resend, on conserve le mécanisme de reprise existant.
+        if (row.firstAttemptAt) return null
+        await tx.decennaleAnnualEdition.update({ where: { id }, data: { needsReview: true } })
+        return "review" as const
+      }
       return tx.decennaleAnnualEdition.update({ where: { id }, data: {
         firstAttemptAt: row.firstAttemptAt ?? now,
-        snapshot: row.snapshot ?? JSON.stringify(annualSnapshot(result.data, now)),
+        snapshot,
         recipient: row.recipient ?? row.document.user.email.trim(),
       }, select: { id: true, recipient: true, document: { select: { numero: true } } } })
     }, { timeout: 15_000 })

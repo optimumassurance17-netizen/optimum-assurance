@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { PdfValidationError } from "./errors"
+import { CertificateLayoutError } from "./decennale/checkCertificateLayout"
 
 export function pdfBufferResponse(buffer: Uint8Array, filename: string): NextResponse {
   return new NextResponse(Buffer.from(buffer), {
@@ -13,6 +14,10 @@ export function pdfBufferResponse(buffer: Uint8Array, filename: string): NextRes
 }
 
 export function handlePdfError(e: unknown): NextResponse {
+  if (e instanceof CertificateLayoutError) {
+    console.error("[api/pdf] contrôle attestation", e.control, e.page)
+    return NextResponse.json({ error: e.message }, { status: 422 })
+  }
   if (e instanceof PdfValidationError) {
     const status = e.code === "CERTIFICATE_BLOCKED" ? 403 : 400
     return NextResponse.json({ error: e.message, code: e.code }, { status })

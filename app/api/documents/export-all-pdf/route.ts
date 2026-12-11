@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
-import { renderToBuffer } from "@react-pdf/renderer"
-import React from "react"
 import { authOptions } from "@/lib/auth"
 import { loadDocumentExcerpts } from "@/lib/client-dossier-excerpt"
-import { DocumentsCombinedPDF } from "@/components/pdf/DocumentsCombinedPDF"
 import { stripSignatureBinaries } from "@/lib/esign/local-signature-fallback"
 import { qrCodePngDataUri } from "@/lib/qr-pdf"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
+import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { renderCheckedDocumentPdf } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 type AssuranceFilter = "decennale" | "do" | "rc_fabriquant" | "assurance_titre"
 
@@ -80,6 +79,7 @@ export async function GET(request: NextRequest) {
           try {
             data.verificationQrDataUri = await qrCodePngDataUri(verificationUrl)
           } catch (e) {
+            if (doc.type !== "attestation_do") throw new CertificateLayoutError("QR indisponible", undefined, e)
             console.warn("[export-all-pdf] Génération QR:", e)
           }
         }
@@ -92,9 +92,7 @@ export async function GET(request: NextRequest) {
       })
     )
 
-    const pdfElement = React.createElement(DocumentsCombinedPDF, { documents: docsWithData })
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- renderToBuffer attend un Document react-pdf
-    const pdfBuffer = await renderToBuffer(pdfElement as any)
+    const pdfBuffer = await renderCheckedDocumentPdf(docsWithData)
 
     const filename = `documents-optimum-${assurance}-${new Date().toISOString().slice(0, 10)}.pdf`
 
@@ -106,6 +104,10 @@ export async function GET(request: NextRequest) {
       },
     })
   } catch (error) {
+    if (error instanceof CertificateLayoutError) {
+      console.error("[export-all-pdf] contrôle attestation", error.control, error.page)
+      return NextResponse.json({ error: error.message }, { status: 422 })
+    }
     console.error("Erreur export PDF groupé:", error)
     return NextResponse.json(
       { error: "Erreur lors de l'export" },

@@ -8,6 +8,9 @@ import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-re
 import { getNextNumero } from "@/lib/documents"
 import { logAdminActivity } from "@/lib/admin-activity"
 import { generateOptimizedExclusions } from "@/lib/optimized-exclusions"
+import { parseJsonObject } from "@/lib/decennale-contract-data"
+import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 function generateVerificationToken(): string {
   return randomBytes(16).toString("hex")
@@ -91,14 +94,19 @@ export async function POST(request: NextRequest) {
       normalizedData = dataRecord
     }
 
+    const storedData = JSON.stringify(normalizedData || {})
+    const verificationToken = type === "attestation" ? generateVerificationToken() : null
+    if (verificationToken) {
+      await prepareCheckedDecennaleCertificate({ numero, data: parseJsonObject(storedData), verificationToken })
+    }
     const document = await prisma.document.create({
       data: {
         userId,
         type,
         numero,
-        data: JSON.stringify(normalizedData || {}),
-        ...(type === "attestation" && {
-          verificationToken: generateVerificationToken(),
+        data: storedData,
+        ...(verificationToken && {
+          verificationToken,
           status: "valide",
         }),
       },
@@ -122,6 +130,10 @@ export async function POST(request: NextRequest) {
       verificationToken: document.verificationToken,
     })
   } catch (error) {
+    if (error instanceof CertificateLayoutError) {
+      console.error("[gestion/documents/create] contrôle PDF", error.control, error.page)
+      return NextResponse.json({ error: error.message }, { status: 422 })
+    }
     console.error("Erreur création document admin:", error)
     return NextResponse.json(
       { error: "Erreur lors de la création" },

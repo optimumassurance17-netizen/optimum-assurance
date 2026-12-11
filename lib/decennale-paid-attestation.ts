@@ -8,6 +8,7 @@ import { periodiciteDecennale, primeEcheanceDecennale } from "@/lib/premium"
 import { prisma } from "@/lib/prisma"
 import { FRAIS_GESTION_PRELEVEMENT } from "@/lib/types"
 import { loadSignedContratPaymentData } from "@/lib/client-dossier-excerpt"
+import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 export function expectedDecennaleCardAmount(annual: number, periodicite: string | null | undefined): number {
   return primeEcheanceDecennale(annual, periodiciteDecennale(periodicite)) + FRAIS_GESTION_PRELEVEMENT
@@ -118,14 +119,17 @@ export async function finalizeDecennaleCardAttestation(input: {
         if (byContract) return "ready"
         const prefix = `ATT-${calendarDateInParis(new Date()).slice(0, 4)}-`
         const docs = await tx.document.findMany({ where: { numero: { startsWith: prefix } }, select: { numero: true } })
+        const numero = nextSerialNumero(prefix, docs.map((doc) => doc.numero))
+        const verificationToken = randomBytes(16).toString("hex")
+        await prepareCheckedDecennaleCertificate({ numero, data, verificationToken })
         await tx.document.create({
           data: {
             userId: input.userId,
             type: "attestation",
-            numero: nextSerialNumero(prefix, docs.map((doc) => doc.numero)),
+            numero,
             data: JSON.stringify(data),
             status: "valide",
-            verificationToken: randomBytes(16).toString("hex"),
+            verificationToken,
           },
         })
         return "ready"

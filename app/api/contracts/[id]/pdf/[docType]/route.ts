@@ -8,6 +8,8 @@ import { renderContractPdf, type DocPdfType } from "@/lib/insurance-contract-pdf
 import { generateQuarterlyScheduleInsurancePdf } from "@/lib/insurance-contract-schedule-pdf"
 import { prepareDoContractForPdf } from "@/lib/do-attestation-source"
 import { PdfValidationError } from "@/lib/pdf/errors"
+import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { handlePdfError } from "@/lib/pdf/api-helpers"
 import { insuranceProductHasBundledQuotePolicy, insuranceProductHasSchedule } from "@/lib/insurance-product"
 import type { InsuranceContract } from "@/lib/prisma-client"
 
@@ -120,10 +122,7 @@ export async function GET(
             : 400
       return NextResponse.json({ error: body }, { status })
     }
-    if (e instanceof PdfValidationError) {
-      const status = e.code === "CERTIFICATE_BLOCKED" ? 403 : 400
-      return NextResponse.json({ error: e.message, code: e.code }, { status })
-    }
+    if (e instanceof PdfValidationError || e instanceof CertificateLayoutError) return handlePdfError(e)
     console.error(e)
     return NextResponse.json({ error: "Génération PDF impossible" }, { status: 500 })
   }

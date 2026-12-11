@@ -14,6 +14,8 @@ import { PDF_PAGE } from "@/lib/pdf/shared/pdfLayout"
 import type { InsuranceCertificateData } from "@/lib/pdf/types"
 import { annualSnapshot } from "@/lib/decennale-2027"
 import { qrCodePngDataUri } from "@/lib/qr-pdf"
+import { assertDecennaleCertificateLayout, CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { renderCheckedDocumentPdf } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 const require = createRequire(import.meta.url)
 const pdfjs = require("pdf-parse/lib/pdf.js/v2.0.550/build/pdf.js") as {
@@ -261,6 +263,28 @@ async function main() {
   const nominativeItems = await readItems(new Uint8Array(nominativePdf))
   assert.match(nominativeItems.map((item) => item.str).join(" "), /Adresse du chantier :\s+20 rue des Travaux/)
   await assertClientPrint(nominativePdf, nominativeItems, "attestation nominative longue")
+
+  await renderCheckedDocumentPdf([
+    { id: "before", type: "devis", numero: "DEV-0001", data: {} },
+    { id: "general", type: "attestation", numero: "ATT-2026-0042", data: longData },
+    { id: "nominative", type: "attestation_nominative", numero: "ATT-NOM-0042",
+      data: { ...annualData, chantierAdresse: "X".repeat(220) } },
+    { id: "after", type: "devis", numero: "DEV-0002", data: {} },
+  ])
+  await assertDecennaleCertificateLayout(annualPdf, [{ layout: "general" }])
+
+  const misplaced = await PDFDocument.load(annualPdf)
+  const page = misplaced.getPages()[0]
+  page.translateContent(-32, 0)
+  await assert.rejects(() => misplaced.save().then((bytes) =>
+    assertDecennaleCertificateLayout(bytes, [{ layout: "general" }])),
+  (error) => error instanceof CertificateLayoutError && error.control === "texte hors des marges")
+
+  const wrongPageSize = await PDFDocument.load(annualPdf)
+  wrongPageSize.getPages()[0].setSize(612, 792)
+  await assert.rejects(() => wrongPageSize.save().then((bytes) =>
+    assertDecennaleCertificateLayout(bytes, [{ layout: "general" }])),
+  (error) => error instanceof CertificateLayoutError && error.control === "format autre que A4 portrait")
 
   if (process.env.DECENNALE_LAYOUT_SAMPLE) await writeFile(process.env.DECENNALE_LAYOUT_SAMPLE, annualPdf)
 

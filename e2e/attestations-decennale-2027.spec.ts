@@ -15,7 +15,7 @@ function isLocal(value: string | undefined) {
 
 function execute<T>(action: string, date: Date, param = ""): T {
   const output = execFileSync(process.execPath, [
-    "--conditions=react-server", "--import", "tsx", "scripts/attestations-2027-e2e.ts",
+    "--require", "./scripts/allow-server-only-in-tests.cjs", "--import", "tsx", "scripts/attestations-2027-e2e.ts",
     action, date.toISOString(), param,
   ], { encoding: "utf8" })
   return JSON.parse(output) as T
@@ -23,7 +23,7 @@ function execute<T>(action: string, date: Date, param = ""): T {
 
 const approve = (id: string, now: Date) => execute<boolean>("approve", now, id)
 const dispatch = (date: Date, result = "accept") => execute<{
-  report: { sent: number }; messages: Parameters<typeof sendEmail>[0][]
+  report: { sent: number; review: number }; messages: Parameters<typeof sendEmail>[0][]
 }>("dispatch", date, result)
 
 test("Une échéance due, non vérifiée ou annulée bloque la campagne", () => {
@@ -92,11 +92,24 @@ test("La campagne conserve le numéro, contrôle les règlements et ne renvoie p
     expect(dispatch(start)).toMatchObject({ report: { sent: 0 }, messages: [] })
 
     await prisma.payment.update({ where: { id: payment.id }, data: { status: "paid" } })
-    const failed = dispatch(new Date(start.getTime() + 30 * 60_000), "reject")
-    const success = dispatch(new Date(start.getTime() + 60 * 60_000))
+    // Un ancien dossier a été modifié après programmation : le texte sort des marges.
+    await prisma.document.update({ where: { id: attestation.id }, data: { data: JSON.stringify({
+      ...JSON.parse(original), siret: "9".repeat(220),
+    }) } })
+    expect(dispatch(new Date(start.getTime() + 30 * 60_000))).toMatchObject({
+      report: { sent: 0, review: 1 }, messages: [],
+    })
+    expect(await prisma.decennaleAnnualEdition.findFirstOrThrow({ where: { documentId: attestation.id } }))
+      .toMatchObject({ needsReview: true, firstAttemptAt: null, sentAt: null, snapshot: null })
+    await prisma.decennaleAnnualEdition.deleteMany({ where: { documentId: attestation.id, firstAttemptAt: null } })
+    await prisma.document.update({ where: { id: attestation.id }, data: { data: original } })
+    expect(approve(attestation.id, before)).toBe(true)
+
+    const failed = dispatch(new Date(start.getTime() + 60 * 60_000), "reject")
+    const success = dispatch(new Date(start.getTime() + 90 * 60_000))
     expect(failed.report.sent).toBe(0)
     expect(success.report.sent).toBe(1)
-    expect(dispatch(new Date(start.getTime() + 90 * 60_000)).report.sent).toBe(0)
+    expect(dispatch(new Date(start.getTime() + 120 * 60_000)).report.sent).toBe(0)
     expect(success.messages).toHaveLength(1)
     expect(success.messages).toEqual(failed.messages)
     expect(success.messages[0]?.subject).toContain(attestation.numero)
@@ -127,6 +140,15 @@ test("La campagne conserve le numéro, contrôle les règlements et ne renvoie p
     expect(pdfResponse.headers()["content-disposition"]).toContain(`${attestation.numero}-2027.pdf`)
     const pdf = await PDFDocument.load(await pdfResponse.body())
     expect(pdf.getPages()[0]?.getWidth()).toBeCloseTo(595.28, 1)
+    expect((await request.get(`/api/documents/${attestation.id}/pdf`)).headers()["content-type"]).toBe("application/pdf")
+    expect((await request.get("/api/documents/export-all-pdf?assurance=decennale")).headers()["content-type"]).toBe("application/pdf")
+    await prisma.decennaleAnnualEdition.update({ where: { id: edition.id }, data: {
+      snapshot: JSON.stringify({ ...JSON.parse(edition.snapshot!), siret: "9".repeat(220) }),
+    } })
+    const invalidDownload = await request.get(pdfPath)
+    expect(invalidDownload.status()).toBe(422)
+    expect((await invalidDownload.json()).error).toContain("contrôle de mise en page")
+    await prisma.decennaleAnnualEdition.update({ where: { id: edition.id }, data: { snapshot: edition.snapshot } })
     await prisma.document.update({ where: { id: contract.id }, data: { status: "resilie" } })
     expect(await (await request.get(`/v/${edition.verificationToken}`)).text()).toContain("Attestation non valide")
     expect((await request.get(pdfPath)).status()).toBe(404)
