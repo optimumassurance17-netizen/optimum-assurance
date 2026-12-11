@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { RuntimeIncidentNotice } from "@/components/RuntimeIncidentNotice"
 
 export default function GlobalError({
   error,
@@ -18,9 +19,7 @@ export default function GlobalError({
             {error.message}
           </p>
         )}
-        <p style={{ color: "#404040", marginBottom: "2rem", textAlign: "center", maxWidth: "400px" }}>
-          Le site rencontre un problème. Veuillez réessayer ou nous contacter.
-        </p>
+        <div style={{ marginBottom: "2rem", maxWidth: "400px" }}><RuntimeIncidentNotice /></div>
         <button
           onClick={reset}
           style={{

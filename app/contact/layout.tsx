@@ -8,7 +8,7 @@ const baseUrl = SITE_URL
 export const metadata: Metadata = {
   title: absoluteBrandTitle("Contact assurance décennale, dommage ouvrage et sinistre"),
   description: truncateForDescription(
-    "Contact Optimum Assurance : question sur devis décennale, dommage ouvrage, attestation, sinistre ou dossier en cours. Réponse sous 24 h via formulaire et assistant.",
+    "Assistance Optimum Assurance : écrivez-nous sur WhatsApp pour votre dossier. Formulaire de contact pour les autres demandes, dont les devis et sinistres.",
     158
   ),
   alternates: { canonical: `${baseUrl}/contact` },
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     url: `${baseUrl}/contact`,
     title: "Contact décennale, dommage ouvrage et sinistre | Optimum Assurance",
     description:
-      "Besoin d'aide sur un devis, une attestation, un sinistre ou un dossier en cours ? Réponse sous 24 h.",
+      "Assistance client par message WhatsApp. Pour les autres demandes, utilisez le formulaire de contact.",
     locale: "fr_FR",
     siteName: "Optimum Assurance",
     type: "website",
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Contact décennale, dommage ouvrage et sinistre | Optimum Assurance",
     description:
-      "Question sur devis, attestation, sinistre ou dossier en cours : réponse sous 24 h.",
+      "Assistance client par message WhatsApp. Formulaire de contact pour les autres demandes.",
     images: [`${baseUrl}/opengraph-image`],
   },
 }

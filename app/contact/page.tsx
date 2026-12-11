@@ -3,6 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { Header } from "@/components/Header"
+import { WhatsAppAssistanceLink } from "@/components/WhatsAppAssistanceLink"
 import { readResponseJson } from "@/lib/read-response-json"
 
 export default function ContactPage() {
@@ -43,9 +44,13 @@ export default function ContactPage() {
       <Header />
       <div className="max-w-xl mx-auto px-4 sm:px-6 py-10 sm:py-14">
         <h1 className="text-3xl font-bold text-[#0a0a0a] mb-2">Nous contacter</h1>
-        <p className="text-[#171717] mb-8">
-          Une question sur l’assurance décennale ou l’assurance dommages-ouvrage ? Remplissez le formulaire : nous vous répondrons sous 24 h.
-        </p>
+        <section aria-labelledby="contact-assistance" className="mb-8 space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950">
+          <h2 id="contact-assistance" className="text-lg font-semibold">Assistance client</h2>
+          <p>Un problème avec votre dossier, votre signature ou votre paiement ? L’assistance répond uniquement par message WhatsApp. Merci de ne pas appeler.</p>
+          <WhatsAppAssistanceLink className="inline-block rounded-xl bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800" />
+        </section>
+        <h2 className="mb-2 text-lg font-semibold text-[#0a0a0a]">Autres demandes</h2>
+        <p className="text-[#171717] mb-8">Pour une demande de devis, un sinistre, un partenariat ou une question générale, utilisez le formulaire ci-dessous.</p>
 
         {done ? (
           <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl">

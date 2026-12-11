@@ -17,7 +17,7 @@ const FAQ_BASE: { q: string; r: string }[] = [
   { q: "payer plusieurs fois prélèvement SEPA mensuel trimestriel", r: "Oui. Paiement en 12 fois par an : 1er mois par carte (+ frais de gestion), puis prélèvements SEPA mensuels automatiques sur l'IBAN (reconduction annuelle)." },
   { q: "résilier contrat lettre recommandée échéance", r: "Les demandes de résiliation doivent être envoyées par lettre recommandée au plus tard 2 mois avant la date d'échéance (31 décembre). Un minimum d'un an de contrat est requis avant toute résiliation à l'échéance." },
   { q: "avenant frais modification", r: "Les avenants de modification sont soumis à des frais de 60 € uniques. Ces frais sont automatiquement reportés sur la prochaine échéance de prélèvement SEPA." },
-  { q: "sinistre déclarer avis maître ouvrage", r: "Contactez-nous par email (info@optimum-assurance.eu) ou via le chat. Nos experts vous accompagnent pour constituer votre dossier. Prévenez votre assureur dans les 5 jours après réception de l'avis du maître d'ouvrage." },
+  { q: "sinistre déclarer avis maître ouvrage", r: "Vous pouvez déclarer le sinistre depuis votre espace client. Pour obtenir de l’aide, écrivez à l’assistance sur WhatsApp. Prévenez votre assureur dans les 5 jours après réception de l'avis du maître d'ouvrage." },
   { q: "reprise du passé rétroactif", r: "La reprise du passé permet de couvrir rétroactivement vos ouvrages des 3 derniers mois, sous réserve de non sinistralité. Elle n'est disponible que si vous n'avez déclaré aucun sinistre sur les 5 dernières années. Une majoration de 40 % s'applique sur ces 3 mois." },
   { q: "dommage ouvrage devis DO", r: "Après le formulaire sur /devis-dommage-ouvrage, poursuivez la souscription sur /souscription-dommage-ouvrage avec le même email (lien aussi dans l'email d'estimation). Signez ensuite le devis émis. Le règlement est un virement unique Mollie du montant indiqué, en une seule fois, une fois le dossier accepté. L'attestation arrive après réception des fonds. Le questionnaire d'étude complète le dossier dans l'espace client." },
   { q: "étapes souscription parcours", r: "1) Devis — tarif en 3 minutes, paiement mensuel ; 2) Souscription — coordonnées ; 3) Compte — email et mot de passe ; 4) Signature électronique du contrat ; 5) Mandat SEPA — IBAN ; 6) Paiement — 1er mois + frais par carte, puis prélèvements SEPA mensuels automatiques ; 7) Confirmation — attestation dans l'espace client après paiement, contrôle dossier et acceptation du risque." },
@@ -25,7 +25,7 @@ const FAQ_BASE: { q: string; r: string }[] = [
   { q: "signature électronique contrat", r: "Après création de votre compte, vous suivez la page Signature : vous ouvrez le PDF et apposez votre signature électronique. Vous poursuivez ensuite vers le mandat SEPA et le paiement (Mollie)." },
   { q: "moyens paiement Mollie SEPA", r: "1er mois par carte bancaire (Mollie), puis prélèvements SEPA mensuels automatiques sur l'IBAN du mandat (reconduction annuelle)." },
   { q: "après paiement attestation", r: "Dès validation du paiement, votre attestation décennale est disponible dans votre espace client. Vous pouvez la télécharger en PDF et la partager avec vos clients. Un QR code permet de vérifier son authenticité." },
-  { q: "téléphone appeler contact", r: "Nous ne proposons pas de contact téléphonique. Toutes nos réponses se font en ligne : par email (info@optimum-assurance.eu), via ce chat, ou via le formulaire de contact sur notre site." },
+  { q: "téléphone appeler contact assistance whatsapp", r: "L’assistance client répond uniquement par message WhatsApp. Utilisez le bouton d’assistance sans appeler." },
   { q: "devis obtenir tarif", r: "Rendez-vous sur /devis pour l'assurance décennale ou /devis-dommage-ouvrage pour le dommage ouvrage. Devis en 3 minutes, sans engagement." },
   {
     q: "rc fabriquant fabricant responsabilité civile produit mise sur le marché",
@@ -44,7 +44,7 @@ const FAQ_BASE: { q: string; r: string }[] = [
   { q: "comment fonctionne assurance décennale réception parfait achèvement biennale", r: "L'entreprise souscrit avant l'ouverture du chantier. À la réception partent trois délais : 1 an pour le parfait achèvement, 2 ans pour les équipements dissociables, 10 ans pour les dommages qui menacent la solidité ou l'usage. Le détail est sur /guides/fonctionnement-assurance-decennale." },
   { q: "comment fonctionne dommage ouvrage délais 60 90 jours préfinancement", r: "Le maître d'ouvrage souscrit la dommage ouvrage avant l'ouverture du chantier. Elle paie les réparations de nature décennale sans attendre le responsable. L'assureur se prononce en principe sous 60 jours et propose une indemnité sous 90 jours. Le détail est sur /guides/fonctionnement-dommage-ouvrage." },
   { q: "conditions générales dommage ouvrage CG DO", r: "Les conditions générales du produit dommage ouvrage sont sur /conditions-generales-dommage-ouvrage (annexées au devis). Les CGV de distribution sont sur /cgv." },
-  { q: "contact formulaire email sans téléphone", r: "Pas de contact téléphone. Utilisez le formulaire /contact, l'email info@optimum-assurance.eu, ou ce chat. Réponse sous 24h en général pour l'email." },
+  { q: "contact formulaire email sans téléphone", r: "Pour l’assistance, écrivez sur WhatsApp sans appeler. Le formulaire /contact reste disponible pour les autres demandes." },
   { q: "reprendre devis brouillon lien sauvegardé", r: `Si vous avez sauvegardé un devis décennale par email, utilisez le lien reçu : /devis/resume/[token] — valable ${QUOTE_VALIDITY_DAYS} jours.` },
   { q: "étude dossier sinistres devis complexe", r: "Si le formulaire de /devis indique qu'une étude est nécessaire (ex. plusieurs sinistres), vous pouvez être orienté vers /etude pour laisser votre email et être recontacté sous 24 h avec une proposition." },
   { q: "activité pas dans la liste métier domaine introuvable spécial", r: "Si votre activité BTP n'apparaît pas dans la liste du devis, ouvrez la page /etude/domaine : décrivez votre domaine, votre email et éventuellement SIRET et CA. Notre équipe étudie le dossier et recontacte sous 24 h." },
@@ -65,14 +65,14 @@ RÈGLES IMPORTANTES :
 - Réponds UNIQUEMENT en français, de manière courtoise et professionnelle.
 - Base-toi UNIQUEMENT sur les informations ci-dessous. Ne invente rien.
 - Pour les questions hors assurance (météo, blagues, etc.), redirige poliment vers l'assurance.
-- Nous ne proposons PAS de contact téléphonique — uniquement en ligne (email, chat, formulaire).
+- Pour l’assistance client, indique que l’équipe répond uniquement par message WhatsApp via le bouton d’assistance. Ne donne pas de numéro à appeler, ne recommande ni appel WhatsApp ni e-mail pour l’assistance. Le formulaire /contact est destiné aux autres demandes.
 - Pour un devis décennale : dirige vers /devis
 - Pour un devis dommage ouvrage : dirige vers /devis-dommage-ouvrage
 - Pour une demande assurance titre (transaction immobilière, refinancement, risque sur le titre) : dirige vers /assurance-titre — pas de tarif instantané, étude par l’équipe, puis poursuite possible dans /espace-client/assurance-titre
 - Pour une demande RC fabriquant (fabricant, produits, mise sur le marché) : dirige vers /devis-rc-fabriquant — pas de tarif instantané, étude par l’équipe
 - Pour une question sur **où cliquer**, **l’ordre des étapes** ou **une page du site** : utilise la section « Fonctionnement du site » ci-dessous.
-- Pour une question sur **un dossier personnel** (statut, impayé, document manquant) : tu n’y as pas accès — oriente vers info@optimum-assurance.eu ou l’espace client après connexion.
-- Pour une question complexe ou personnalisée : invite à écrire à info@optimum-assurance.eu
+- Pour une question sur **un dossier personnel** (statut, impayé, document manquant) : tu n’y as pas accès. Oriente vers l’espace client après connexion et, si nécessaire, vers l’assistance par message WhatsApp.
+- Pour une question complexe ou personnalisée : invite à écrire à l’assistance sur WhatsApp.
 
 FONCTIONNEMENT DU SITE OPTIMUM ASSURANCE (navigation, parcours, URLs, limites) :
 ${SITE_KNOWLEDGE}
@@ -91,12 +91,12 @@ INFORMATIONS OPTIMUM ASSURANCE (rappel synthétique) :
 - Prélèvement mensuel : 1er mois par carte (+ 60 € frais), puis SEPA mensuel automatique (reconduction)
 - Avenants : 60 €
 - Résiliation : lettre recommandée 2 mois avant échéance (31 décembre), minimum 1 an de contrat
-- Pas de téléphone — support 100 % en ligne
+- Assistance client uniquement par message WhatsApp — pas d’appel.
 
 FAQ COMPLÈTE (utilise ces réponses exactes) :
 ${FAQ_TEXTE}
 
-Si la question ne correspond à aucune info ci-dessus, dis : "Je n'ai pas trouvé de réponse précise. Pour une réponse personnalisée, contactez-nous à info@optimum-assurance.eu ou consultez notre FAQ : /faq"`
+Si la question ne correspond à aucune info ci-dessus, dis : "Je n’ai pas trouvé de réponse précise. Écrivez à l’assistance sur WhatsApp ou consultez notre FAQ : /faq."`
 
 function normalize(str: string): string {
   return str

@@ -56,6 +56,10 @@ const nextConfig: NextConfig = {
             : []),
         ],
       },
+      {
+        source: "/api/whatsapp/assistance",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
     ]
   },
 };

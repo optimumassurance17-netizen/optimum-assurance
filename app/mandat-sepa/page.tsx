@@ -7,6 +7,8 @@ import { useSession } from "next-auth/react"
 import { Header } from "@/components/Header"
 import { Stepper } from "@/components/Stepper"
 import { Breadcrumb } from "@/components/Breadcrumb"
+import { IncidentNotice } from "@/components/IncidentNotice"
+import { reportClientIncident, type ClientIncident } from "@/lib/client-incident"
 import type { SouscriptionData } from "@/lib/types"
 import { STORAGE_KEYS, FRAIS_GESTION_PRELEVEMENT } from "@/lib/types"
 import { inputFieldBg, inputTextDark } from "@/lib/form-input-styles"
@@ -25,6 +27,7 @@ export default function MandatSepaPage() {
   const [titulaire, setTitulaire] = useState("")
   const [accepteSepa, setAccepteSepa] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [incident, setIncident] = useState<ClientIncident | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const periodicite = periodiciteDecennale(data?.signedContractData?.periodicitePrelevement)
@@ -128,6 +131,7 @@ export default function MandatSepaPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    setIncident(null)
     const primeAnnuelle = data?.tarif?.primeAnnuelle ?? 0
     if (!data?.signedContractNumero || !(primeAnnuelle > 0)) {
       setError("Le montant du contrat est introuvable. Réessayez depuis votre espace client.")
@@ -162,7 +166,8 @@ export default function MandatSepaPage() {
         contractNumero: data.signedContractNumero,
       }))
     } catch {
-      setError("Le navigateur n’a pas pu enregistrer le mandat. Autorisez le stockage pour ce site et réessayez.")
+      setError(null)
+      setIncident(reportClientIncident("mandat-sepa"))
       return
     }
     setError(null)
@@ -311,6 +316,7 @@ export default function MandatSepaPage() {
               {error}
             </div>
           )}
+          {incident && <IncidentNotice incident={incident} />}
 
           <button
             type="submit"

@@ -61,6 +61,8 @@ async function mockAuthenticatedSession(page: import("@playwright/test").Page) {
 test.describe("Tunnel signature et paiement", () => {
   test("Décennale : signature -> mandat SEPA -> paiement -> confirmation", async ({ page }) => {
     await mockAuthenticatedSession(page)
+    let signatureRequests = 0
+    let paymentRequests = 0
 
     await page.route("**/api/devoir-conseil/log", async (route) => {
       await route.fulfill({
@@ -71,6 +73,10 @@ test.describe("Tunnel signature et paiement", () => {
     })
 
     await page.route("**/api/sign/create-request", async (route) => {
+      if (++signatureRequests === 1) {
+        await route.fulfill({ status: 502, body: "Échec technique privé" })
+        return
+      }
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -84,6 +90,10 @@ test.describe("Tunnel signature et paiement", () => {
     })
 
     await page.route("**/api/mollie/create-payment", async (route) => {
+      if (++paymentRequests === 1) {
+        await route.fulfill({ status: 503, json: { error: "Échec technique privé" } })
+        return
+      }
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -146,6 +156,12 @@ test.describe("Tunnel signature et paiement", () => {
     await page.locator("#devoir-conseil-signature").check()
     await expect(signButton).toBeEnabled()
 
+    const signatureIncident = page.waitForRequest("**/api/incidents-client")
+    await signButton.click()
+    await expect(page.getByRole("alert").filter({ hasText: "L’ouverture de la signature" })).toContainText("Vérifiez d’abord")
+    expect((await signatureIncident).postDataJSON()).toEqual({ kind: "signature", status: 502, reference: expect.any(String) })
+    await expect(page.getByText("Échec technique privé")).toHaveCount(0)
+    expect(signatureRequests).toBe(1)
     await signButton.click()
 
     await expect(page).toHaveURL(/\/signature\/callback\?success=1/)
@@ -166,7 +182,14 @@ test.describe("Tunnel signature et paiement", () => {
     await expect(page.getByRole("heading", { name: "Paiement" })).toBeVisible()
     await expect(page.getByText("Paiement sécurisé par Mollie")).toBeVisible()
 
-    await page.getByRole("button", { name: "Payer le 1er mois par carte" }).click()
+    const payButton = page.getByRole("button", { name: "Payer le 1er mois par carte" })
+    const paymentIncident = page.waitForRequest("**/api/incidents-client")
+    await payButton.click()
+    await expect(page.getByRole("alert").filter({ hasText: "L’ouverture du paiement" })).toContainText("ne payez pas une seconde fois")
+    expect((await paymentIncident).postDataJSON()).toEqual({ kind: "paiement", status: 503, reference: expect.any(String) })
+    await expect(page).toHaveURL(/\/paiement$/)
+    expect(paymentRequests).toBe(1)
+    await payButton.click()
 
     await expect(page).toHaveURL(/\/confirmation\?payment_id=pl_test123/)
     await expect(page.getByRole("heading", { name: "Paiement confirmé" })).toBeVisible()
@@ -193,6 +216,34 @@ test.describe("Tunnel signature et paiement", () => {
     await expect(page.getByRole("heading", { name: "Paiement confirmé" })).toBeVisible()
     await expect(page.getByText(/Suivez la mise en place du SEPA/)).toBeVisible()
     expect(writings).toEqual([])
+  })
+
+  for (const scenario of ["réseau interrompu", "statut absent"] as const) {
+    test(`La vérification du paiement ne confond pas ${scenario} et refus`, async ({ page }) => {
+      await page.route("**/api/mollie/payment-status**", async (route) => {
+        if (scenario === "réseau interrompu") await route.abort()
+        else await route.fulfill({ json: {} })
+      })
+      const report = page.waitForRequest("**/api/incidents-client")
+      await page.goto("/confirmation?payment_id=pl_test123")
+      await expect(page.getByRole("heading", { name: "Paiement à vérifier" })).toBeVisible()
+      await expect(page.getByRole("alert").filter({ hasText: "Cela ne signifie pas qu’il a échoué" })).toBeVisible()
+      await expect(page.getByRole("link", { name: "Réessayer le paiement" })).toHaveCount(0)
+      const incident = await report
+      expect(incident.postDataJSON()).toEqual({
+        kind: "verification-paiement",
+        reference: expect.any(String),
+        ...(scenario === "statut absent" ? { status: 200 } : {}),
+      })
+      expect(await incident.headerValue("referer")).toBeNull()
+    })
+  }
+
+  test("Un échec de paiement confirmé par Mollie reste affiché comme tel", async ({ page }) => {
+    await page.route("**/api/mollie/payment-status**", (route) => route.fulfill({ json: { status: "failed" } }))
+    await page.goto("/confirmation?payment_id=pl_test123")
+    await expect(page.getByRole("heading", { name: "Paiement échoué" })).toBeVisible()
+    await expect(page.getByRole("link", { name: "Réessayer le paiement" })).toBeVisible()
   })
 
   test("DO : confirmation de paiement contrat plateforme", async ({ page }) => {

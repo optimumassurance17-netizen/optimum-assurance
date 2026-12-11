@@ -9,6 +9,9 @@ import { useSession } from "next-auth/react"
 import { Header } from "@/components/Header"
 import { Stepper } from "@/components/Stepper"
 import { Breadcrumb } from "@/components/Breadcrumb"
+import { AssistantQuestionnaire } from "@/components/devis/AssistantQuestionnaire"
+import { IncidentNotice } from "@/components/IncidentNotice"
+import { reportClientIncident, type ClientIncident } from "@/lib/client-incident"
 import { DecennaleDevisJsonLd } from "@/app/devis/DecennaleDevisJsonLd"
 import { calculerTarif, type DevisResult } from "@/lib/tarification"
 import type { DevisData } from "@/lib/types"
@@ -112,6 +115,8 @@ function DevisPageContent() {
   const [emailDevis, setEmailDevis] = useState("")
   const [sendEmailLoading, setSendEmailLoading] = useState(false)
   const [sendEmailDone, setSendEmailDone] = useState(false)
+  const [sendEmailIncident, setSendEmailIncident] = useState<ClientIncident | null>(null)
+  const [resumeIncident, setResumeIncident] = useState<ClientIncident | null>(null)
   const [trackingContext, setTrackingContext] = useState<ConversionTrackingContext | null>(null)
 
   useEffect(() => {
@@ -281,8 +286,19 @@ function DevisPageContent() {
     item.activite.toLowerCase().includes(activiteRecherche.trim().toLowerCase())
   )
 
+  function storeForNextStep(key: string, value: Record<string, unknown>) {
+    try {
+      sessionStorage.setItem(key, JSON.stringify(value))
+      return true
+    } catch {
+      setResumeIncident(reportClientIncident("reprise-devis-decennale"))
+      return false
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setResumeIncident(null)
     if (besoinEtude) {
       const dataEtude: Record<string, unknown> = {
         siret,
@@ -297,9 +313,7 @@ function DevisPageContent() {
       if (hasConversionTrackingContext(trackingContext)) {
         dataEtude.tracking = trackingContext
       }
-      if (typeof window !== "undefined") {
-        sessionStorage.setItem("optimum-etude", JSON.stringify(dataEtude))
-      }
+      if (!storeForNextStep("optimum-etude", dataEtude)) return
       trackConversion("devis_completed", {
         product: "decennale",
         source: "manual_review",
@@ -340,11 +354,12 @@ function DevisPageContent() {
     if (jamaisAssure && dateCreationSociete.trim()) {
       data.dateCreationSociete = dateCreationSociete.trim()
     }
-    if (typeof window !== "undefined") {
-      if (hasConversionTrackingContext(trackingContext)) {
-        data.tracking = trackingContext
-      }
-      sessionStorage.setItem(STORAGE_KEYS.devis, JSON.stringify(data))
+    if (hasConversionTrackingContext(trackingContext)) {
+      data.tracking = trackingContext
+    }
+    if (!storeForNextStep(STORAGE_KEYS.devis, data)) {
+      setLoading(false)
+      return
     }
     trackConversion("devis_completed", {
       product: "decennale",
@@ -429,6 +444,16 @@ function DevisPageContent() {
           </p>
         </div>
 
+        <AssistantQuestionnaire
+          product="decennale"
+          initial={{ chiffreAffaires, activites, sinistres, jamaisAssure: jamaisAssure ? "oui" : "" }}
+          onApply={(answers) => {
+            if (typeof answers.chiffreAffaires === "string") setChiffreAffaires(answers.chiffreAffaires)
+            if (Array.isArray(answers.activites)) setActivites(answers.activites)
+            if (typeof answers.sinistres === "string") setSinistres(answers.sinistres)
+            if (answers.jamaisAssure === "oui" || answers.jamaisAssure === "non") setJamaisAssure(answers.jamaisAssure === "oui")
+          }}
+        />
         <form onSubmit={handleSubmit} className="space-y-8">
           <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
             <label className="block mb-3 font-semibold text-slate-900">
@@ -495,10 +520,11 @@ function DevisPageContent() {
           </div>
 
           <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
-            <label className="block mb-3 font-semibold text-slate-900">
+            <label htmlFor="devis-chiffre-affaires" className="block mb-3 font-semibold text-slate-900">
               Chiffre d&apos;affaires annuel (€)
             </label>
             <input
+              id="devis-chiffre-affaires"
               type="number"
               value={chiffreAffaires}
               onChange={(e) => setChiffreAffaires(e.target.value)}
@@ -520,10 +546,11 @@ function DevisPageContent() {
           </div>
 
           <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
-            <label className="block mb-3 font-semibold text-slate-900">
+            <label htmlFor="devis-sinistres" className="block mb-3 font-semibold text-slate-900">
               Nombre de sinistres sur les 5 dernières années
             </label>
             <input
+              id="devis-sinistres"
               type="number"
               value={sinistres}
               onChange={(e) => setSinistres(e.target.value)}
@@ -801,16 +828,23 @@ function DevisPageContent() {
                     id="email-devis-save"
                     type="email"
                     value={emailDevis}
-                    onChange={(e) => setEmailDevis(e.target.value)}
+                    onChange={(e) => {
+                      setEmailDevis(e.target.value)
+                      setSendEmailDone(false)
+                      setSendEmailIncident(null)
+                    }}
                     placeholder="votre@email.com"
                     className={`flex-1 rounded-xl px-4 py-2.5 text-sm ${inputFieldBg} ${inputTextDark}`}
                   />
                   <button
                     type="button"
-                    onClick={async () => {
+                    onClick={async (event) => {
                       if (!emailDevis) return
+                      const input = event.currentTarget.form?.querySelector<HTMLInputElement>("#email-devis-save")
+                      if (input && !input.reportValidity()) return
                       setSendEmailLoading(true)
                       setSendEmailDone(false)
+                      setSendEmailIncident(null)
                       try {
                         const devisData = {
                           siret,
@@ -834,6 +868,9 @@ function DevisPageContent() {
                           }),
                         })
                         if (res.ok) setSendEmailDone(true)
+                        else setSendEmailIncident(reportClientIncident("email-devis-decennale", res.status))
+                      } catch {
+                        setSendEmailIncident(reportClientIncident("email-devis-decennale"))
                       } finally {
                         setSendEmailLoading(false)
                       }
@@ -844,10 +881,12 @@ function DevisPageContent() {
                     {sendEmailLoading ? "Envoi..." : sendEmailDone ? "Envoyé ✓" : "Sauvegarder et recevoir le lien"}
                   </button>
                 </div>
+                {sendEmailIncident && <div className="mt-3"><IncidentNotice incident={sendEmailIncident} /></div>}
               </div>
             </div>
           )}
 
+          {resumeIncident && <IncidentNotice incident={resumeIncident} />}
           <button
             type="submit"
             disabled={

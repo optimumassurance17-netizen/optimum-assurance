@@ -4,12 +4,12 @@ import { rateLimitResponse } from "@/lib/rate-limit"
 import { asJsonObject } from "@/lib/json-object"
 
 const FALLBACK_REPLY =
-  "Je n'ai pas trouvé de réponse précise à votre question. Pour une réponse personnalisée, contactez-nous par email à info@optimum-assurance.eu — nous répondons sous 24h. Vous pouvez aussi consulter notre FAQ : /faq"
+  "Je n’ai pas trouvé de réponse précise. Pour obtenir de l’aide, écrivez à l’assistance sur WhatsApp, sans appeler. Vous pouvez aussi consulter la FAQ."
 
 function getFaqReply(message: string): string | null {
   const reply = findBestFaqMatch(message)
   if (reply) {
-    return reply + "\n\nPour toute question personnalisée, écrivez-nous à info@optimum-assurance.eu"
+    return reply + "\n\nPour une aide sur votre dossier, écrivez à l’assistance sur WhatsApp."
   }
   return null
 }

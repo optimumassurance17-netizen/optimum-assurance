@@ -1,0 +1,20 @@
+import Link from "next/link"
+import { incidentMessage, type ClientIncident } from "@/lib/client-incident"
+import { WhatsAppAssistanceLink } from "@/components/WhatsAppAssistanceLink"
+
+export function IncidentNotice({ incident, nonBlocking = false }: { incident: ClientIncident; nonBlocking?: boolean }) {
+  const { kind, reference } = incident
+  return (
+    <div role={nonBlocking ? "status" : "alert"} className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-slate-900">
+      <p>{incidentMessage(kind)}</p>
+      {(kind === "signature" || kind === "signature-document" || kind === "paiement" || kind === "verification-paiement") && (
+        <p><Link className="font-semibold underline" href="/espace-client">Vérifier dans mon espace client</Link></p>
+      )}
+      <p>L’assistance répond uniquement par message WhatsApp. Merci de ne pas appeler.</p>
+      <p>
+        <WhatsAppAssistanceLink className="font-semibold underline" reference={reference} />
+      </p>
+      {reference && <p>Code de suivi : <code className="break-all">{reference}</code></p>}
+    </div>
+  )
+}
