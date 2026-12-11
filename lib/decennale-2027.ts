@@ -36,10 +36,10 @@ export function annualInstallmentsUpToDate(rows: ClientEcheance[], now: Date) {
 }
 
 export function annualSnapshot(data: Record<string, unknown>, now: Date) {
-  const {
-    reprisePasse: _reprise, dateReprisePasse: _dateReprise,
-    verificationUrl: _url, verificationQrDataUri: _qr, ...original
-  } = data
+  const original = { ...data }
+  for (const key of ["reprisePasse", "dateReprisePasse", "verificationUrl", "verificationQrDataUri"]) {
+    delete original[key]
+  }
   return {
     ...original,
     dateEffet: "01/01/2027", dateEffetIso: ANNUAL_START,
