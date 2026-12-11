@@ -1,6 +1,8 @@
 "use client"
 
+import { useState } from "react"
 import { echeanceDomId, type ClientEcheance } from "@/lib/client-echeances"
+import type { MollieEcheanceReading } from "@/lib/gestion-echeance-mollie"
 
 export type GestionEcheance = Pick<ClientEcheance, "id" | "label" | "amount" | "dueDate" | "paid" | "paidAt"> &
   Partial<Pick<ClientEcheance, "cardLinkStatus" | "checkoutUrl" | "cardLinkSentAt" | "sepaInProgress" | "sepaFailure" | "clientNotifiedAt" | "paidMethod" | "unverifiedCardPointage" | "manualPointageId" | "canRecheckValidatedPointage" | "pointageAnnule">>
@@ -31,9 +33,59 @@ function pointage(row: GestionEcheance, today: string) {
   return { label: "À régler", color: "bg-amber-900/50 text-amber-200" }
 }
 
+const mollieStatuses: Record<MollieEcheanceReading["status"], string> = {
+  paid: "Encaissement confirmé par Mollie.",
+  "card-open": "Lien carte encore ouvert. Encaissement non confirmé.",
+  "card-processing": "Paiement carte en cours de traitement.",
+  "debit-open": "Prélèvement SEPA en cours chez Mollie.",
+  closed: "Paiement ou lien clos chez Mollie, sans encaissement confirmé.",
+  unavailable: "Impossible de confirmer le statut chez Mollie. Cela ne prouve pas un impayé.",
+  unlinked: "Aucune référence Mollie ne peut être rattachée avec certitude à cette échéance.",
+  ambiguous: "Plusieurs références Mollie correspondent à cette échéance. Aucun statut unique ne peut être confirmé.",
+  manual: "Virement direct pointé par Gestion : il ne peut pas être vérifié chez Mollie.",
+}
+
+function MollieStatusButton({ clientId, echeanceId, disabled }: { clientId: string; echeanceId: string; disabled: boolean }) {
+  const [checking, setChecking] = useState(false)
+  const [result, setResult] = useState<MollieEcheanceReading | null>(null)
+
+  async function check() {
+    setChecking(true)
+    setResult(null)
+    try {
+      const query = new URLSearchParams({ echeanceId })
+      const response = await fetch(`/api/gestion/clients/${encodeURIComponent(clientId)}/echeances?${query}`, { cache: "no-store" })
+      const data = await response.json() as MollieEcheanceReading
+      setResult(response.ok && Object.hasOwn(mollieStatuses, data.status) ? data : { status: "unavailable" })
+    } catch {
+      setResult({ status: "unavailable" })
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  return (
+    <div className="mt-2">
+      <button type="button" disabled={disabled || checking} className={secondary} onClick={() => void check()}>
+        {checking ? "Lecture Mollie…" : "Vérifier chez Mollie"}
+      </button>
+      <div aria-live="polite" className="mt-1 max-w-xs text-xs text-gray-200">
+        {result ? (
+          <>
+            <p>{mollieStatuses[result.status]}</p>
+            {result.reference ? <p className="break-all">Réf. Mollie : {result.reference}</p> : null}
+            <p className="text-gray-300">Pointage inchangé. Aucune relance envoyée.</p>
+          </>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
 export function ClientEcheancePanel({
-  rows, busy, onAction, onVirement, onReview, onCopy,
+  clientId, rows, busy, onAction, onVirement, onReview, onCopy,
 }: {
+  clientId: string
   rows: GestionEcheance[]
   busy: string | null
   onAction: (id: string, action: Exclude<EcheanceAction, "virement" | "corriger" | "relancer">) => void
@@ -75,6 +127,9 @@ export function ClientEcheancePanel({
                   const expired = !row.paid && row.cardLinkStatus === "expired"
                   const canAct = !row.paid && !row.unverifiedCardPointage && !row.sepaInProgress && row.amount > 0
                   const canRecheck = row.amount > 0 && (row.unverifiedCardPointage || row.canRecheckValidatedPointage || (!row.paid && row.sepaInProgress))
+                  const canReadMollie = row.amount > 0 && !row.manualPointageId && row.paidMethod !== "Virement direct" &&
+                    (canRecheck || (row.cardLinkStatus && row.cardLinkStatus !== "none") || row.sepaFailure ||
+                      row.paidMethod === "Carte" || row.paidMethod === "Prélèvement SEPA")
                   return (
                     <tr id={echeanceDomId(row.id)} key={row.id} className="scroll-mt-24 border-b border-gray-700/60 last:border-0 target:bg-sky-950/60">
                       <th scope="row" className="p-3 font-medium text-white">{row.label}</th>
@@ -139,9 +194,13 @@ export function ClientEcheancePanel({
                           </button>
                         ) : canRecheck ? (
                           <button type="button" disabled={busy !== null} className={secondary} onClick={() => onReview(row, "relancer")}>
-                            {busy === `${row.id}:relancer` ? "Vérification…" : "Vérifier le paiement"}
+                            {busy === `${row.id}:relancer` ? "Vérification…" : "Préparer une relance"}
                           </button>
                         ) : <span className="text-xs text-gray-300">{row.paid && !row.unverifiedCardPointage ? "Aucun lien nécessaire" : "Aucun lien disponible"}</span>}
+                        {canReadMollie ? <MollieStatusButton
+                          key={`${row.paid}:${row.cardLinkStatus}:${row.paidAt}:${row.sepaInProgress}:${row.unverifiedCardPointage}`}
+                          clientId={clientId} echeanceId={row.id} disabled={busy !== null}
+                        /> : null}
                       </td>
                     </tr>
                   )

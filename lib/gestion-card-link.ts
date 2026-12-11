@@ -26,7 +26,7 @@ export type RemotePaymentLock =
   | { kind: "debit-open" }
   | { kind: "paid" }
   | { kind: "closed" }
-  | { kind: "blocked"; message: string }
+  | { kind: "blocked"; message: string; cardProcessing?: true }
 
 const CARD_LINK_LOOKUP_MS = 10 * 24 * 60 * 60 * 1000
 
@@ -150,6 +150,7 @@ export async function readRemoteCardLink(
       if (current) {
         return {
           kind: "blocked",
+          ...(molliePaymentIsOpen(current.status) ? { cardProcessing: true } : {}),
           message: "Une tentative de paiement sur ce lien n'est pas terminée. Aucune relance n'a été envoyée.",
         }
       }
@@ -240,7 +241,7 @@ export async function readRemoteCardLink(
     metadata.type === "decennale_premier_trimestre"
   if (!isCard) return { kind: "debit-open" }
   if (pointage && remote.status !== "open") {
-    return { kind: "blocked", message: "Le paiement carte est encore en cours de traitement. Aucune relance n'a été envoyée." }
+    return { kind: "blocked", cardProcessing: true, message: "Le paiement carte est encore en cours de traitement. Aucune relance n'a été envoyée." }
   }
 
   const checkoutUrl = remote._links?.checkout?.href || (storedCheckoutUrl?.startsWith("https://") ? storedCheckoutUrl : "")

@@ -1592,10 +1592,12 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
     const paid = pointage.getByRole("row", { name: /^Échéance 1/ })
     await expect(paid.getByText("Réglée", { exact: true })).toBeVisible()
     await expect(paid.getByText(/Le .* · Carte/)).toBeVisible()
-    await expect(paid.getByRole("button")).toHaveCount(0)
+    await expect(paid.getByRole("button", { name: "Vérifier chez Mollie" })).toBeVisible()
+    await expect(paid.getByRole("button")).toHaveCount(1)
     const inProgress = pointage.getByRole("row", { name: /^Échéance 2/ })
     await expect(inProgress.getByText("Prélèvement SEPA en cours")).toBeVisible()
-    await expect(inProgress.getByRole("button", { name: "Vérifier le paiement" })).toBeVisible()
+    await expect(inProgress.getByRole("button", { name: "Vérifier chez Mollie" })).toBeVisible()
+    await expect(inProgress.getByRole("button", { name: "Préparer une relance" })).toBeVisible()
     await expect(pointage.getByRole("row", { name: /^Échéance 4/ }).getByText("À venir")).toBeVisible()
 
     const late = pointage.getByRole("row", { name: /^Échéance 3/ })
@@ -1642,6 +1644,13 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
       json: { ...buildGestionClientData({ user: { id: "client_pointage_verification" } }), echeances: rows },
     }))
     let attempts = 0
+    let reads = 0
+    await page.route((url) => url.pathname.endsWith("/client_pointage_verification/echeances") && url.searchParams.has("echeanceId"), async (route) => {
+      expect(route.request().method()).toBe("GET")
+      expect(new URL(route.request().url()).searchParams.get("echeanceId")).toBe("decennale:2")
+      reads++
+      await route.fulfill({ json: { status: "paid", reference: "tr_fixture" } })
+    })
     await page.route("**/api/gestion/clients/client_pointage_verification/echeances", async (route) => {
       if (++attempts === 1) {
         expect(route.request().postDataJSON()).toEqual({ echeanceId: "decennale:2", action: "relancer", sendEmail: false })
@@ -1660,8 +1669,14 @@ test.describe("Gestion CRM — historique de paiement sur la fiche", () => {
     await expect(wire.getByRole("button")).toHaveCount(0)
     await expect(disputed.getByText("Paiement à vérifier")).toBeVisible()
     await expect(panel.getByRole("status")).toContainText("1 à vérifier")
-    await disputed.getByRole("button", { name: "Vérifier le paiement" }).click()
-    const dialog = page.getByRole("dialog", { name: "Vérifier le paiement" })
+    await disputed.getByRole("button", { name: "Vérifier chez Mollie" }).click()
+    await expect(disputed.getByText("Encaissement confirmé par Mollie.")).toBeVisible()
+    await expect(disputed.getByText("Réf. Mollie : tr_fixture")).toBeVisible()
+    await expect(disputed.getByText("Paiement à vérifier")).toBeVisible()
+    expect(reads).toBe(1)
+    expect(attempts).toBe(0)
+    await disputed.getByRole("button", { name: "Préparer une relance" }).click()
+    const dialog = page.getByRole("dialog", { name: "Préparer une relance" })
     await expect(dialog).toBeVisible()
     expect(attempts).toBe(0)
     await dialog.getByRole("button", { name: "Préparer le lien sans e-mail" }).click()

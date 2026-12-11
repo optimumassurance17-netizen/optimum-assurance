@@ -1181,6 +1181,7 @@ export default function ClientDetailPage() {
             }}
           />
           <ClientEcheancePanel
+            clientId={clientId}
             rows={echeances}
             busy={echeanceBusy}
             onAction={(id, action) => void handleEcheance(id, action)}
@@ -3211,7 +3212,7 @@ export default function ClientDetailPage() {
         <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/60">
           <div role="dialog" aria-modal="true" aria-labelledby="titre-correction-pointage" className="mx-4 w-full max-w-xl rounded-xl border border-gray-600 bg-[#252525] p-6">
             <h3 id="titre-correction-pointage" className="mb-2 text-lg font-semibold text-white">
-              {revisionPointage.action === "corriger" ? "Corriger le paiement validé" : "Vérifier le paiement"}
+              {revisionPointage.action === "corriger" ? "Corriger le paiement validé" : "Préparer une relance"}
             </h3>
             <p className="mb-4 text-sm text-gray-200">
               {revisionPointage.row.label} · {revisionPointage.row.amount.toLocaleString("fr-FR")} €.{" "}

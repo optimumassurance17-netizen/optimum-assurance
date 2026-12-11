@@ -38,6 +38,7 @@ let recordedInstallments = 0
 let createFails = false
 let competingStatus: string | null = null
 let audits: string[] = []
+let remoteReads = 0
 
 const legacyMetadata = { type: "echeance_carte", userId, echeanceId: row.id, sepaSubscriptionId: row.sepaSubscriptionId! }
 function setLegacy(status: string, molliePaymentId = "tr_Legacy") {
@@ -65,6 +66,7 @@ stub("@mollie/api-client", {
   createMollieClient: () => ({
     payments: {
       get: async (id: string) => {
+        remoteReads++
         if (remoteMissing) throw Object.assign(new Error("Mollie indisponible"), { statusCode: 404 })
         return {
           id, status: remoteStatus, amount: { currency: "EUR", value: remoteValue },
@@ -75,16 +77,19 @@ stub("@mollie/api-client", {
       },
     },
     paymentLinks: {
-      get: async (id: string) => ({
-        id, amount: { currency: "EUR", value: remoteValue }, description: "ref a1b2c3d4 — Échéance",
-        archived: remoteLinkArchived, getPaymentUrl: () => checkoutUrl,
-        getPayments: () => ({
-          find: async (predicate: (payment: { status: string }) => boolean) => {
-            if (remoteMissing) throw new Error("Liste indisponible")
-            return remoteChildren.map((status) => ({ status })).find(predicate)
-          },
-        }),
-      }),
+      get: async (id: string) => {
+        remoteReads++
+        return {
+          id, amount: { currency: "EUR", value: remoteValue }, description: "ref a1b2c3d4 — Échéance",
+          archived: remoteLinkArchived, getPaymentUrl: () => checkoutUrl,
+          getPayments: () => ({
+            find: async (predicate: (payment: { status: string }) => boolean) => {
+              if (remoteMissing) throw new Error("Liste indisponible")
+              return remoteChildren.map((status) => ({ status })).find(predicate)
+            },
+          }),
+        }
+      },
     },
   }),
 })
@@ -156,10 +161,14 @@ const transactionDb = {
       },
     },
     payment: {
-      findMany: async ({ where }: { where: { status?: unknown; id?: object } }) => {
+      findMany: async ({ where, select }: { where: { userId?: string; status?: unknown; id?: object }; select?: { amount?: boolean } }) => {
         if (where.status === "pending") return [open, legacy?.status === "pending" ? legacy : null].filter(Boolean)
         if (where.id) return competingStatus ? [{ status: competingStatus, metadata: JSON.stringify(legacyMetadata) }] : []
         if (where.status) return legacy ? [legacy] : []
+        if (select?.amount) {
+          assert.equal(where.userId, userId)
+          return [legacy, open, manual].filter(Boolean)
+        }
         return [
           ...(manual ? [{ ...manual, createdAt: new Date(), paidAt: new Date() }] : []),
           ...(open ? [{ ...open, status: "pending", createdAt: new Date(), paidAt: null }] : []),
@@ -230,7 +239,11 @@ requireForTest.cache[servicePath] = mockedService
 
 const { readRemoteCardLink: actualReader } = requireForTest("../lib/gestion-card-link.ts") as typeof import("../lib/gestion-card-link")
 stub("../lib/gestion-card-link.ts", cardMocks)
-const { POST } = requireForTest("../app/api/gestion/clients/[id]/echeances/route.ts") as typeof import("../app/api/gestion/clients/[id]/echeances/route")
+const { GET, POST } = requireForTest("../app/api/gestion/clients/[id]/echeances/route.ts") as typeof import("../app/api/gestion/clients/[id]/echeances/route")
+function readStatus(echeanceId = row.id) {
+  const query = new URLSearchParams({ echeanceId })
+  return GET(new NextRequest(`http://localhost/api/gestion/clients/${userId}/echeances?${query}`), { params: Promise.resolve({ id: userId }) })
+}
 function point(action: string, extra = {}) {
   return POST(new NextRequest(`http://localhost/api/gestion/clients/${userId}/echeances`, {
     method: "POST",
@@ -259,11 +272,57 @@ beforeEach(() => {
   remoteLinkArchived = true
   remoteChildren = []
   sepaLockKind = "debit-open"
-  emails = creations = 0
+  emails = creations = remoteReads = 0
 })
 after(() => {
   if (originalApiKey === undefined) delete process.env.MOLLIE_API_KEY
   else process.env.MOLLIE_API_KEY = originalApiKey
+})
+
+test("consulte le statut carte sans changer le pointage ni lancer de relance", async () => {
+  setLegacy("valide")
+  const before = structuredClone(legacy)
+  for (const [remote, expected] of [["paid", "paid"], ["pending", "card-processing"], ["open", "card-open"], ["expired", "closed"]]) {
+    remoteStatus = remote
+    const response = await readStatus()
+    assert.equal(response.headers.get("cache-control"), "private, no-store")
+    assert.deepEqual(await response.json(), { status: expected, reference: "tr_Legacy" })
+  }
+  remoteStatus = "paid"
+  remoteUser = "autre-client"
+  assert.equal((await (await readStatus()).json()).status, "unavailable")
+  remoteUser = userId
+  remoteValue = "130.00"
+  assert.equal((await (await readStatus()).json()).status, "unavailable")
+  assert.deepEqual(legacy, before)
+  assert.equal(remoteReads, 6)
+  assert.equal(creations + emails + audits.length, 0)
+  assert.equal(open, null)
+})
+
+test("rattache le prélèvement en cours sans consommer son verrou SEPA", async () => {
+  pendingDebit = "tr_Debit"
+  remoteMethod = "directdebit"
+  remoteMetadata = { type: "sepa_trimestre", sepaInstallmentNumber: "1" }
+  remoteStatus = "pending"
+  assert.deepEqual(await (await readStatus()).json(), { status: "debit-open", reference: pendingDebit })
+  remoteStatus = "failed"
+  assert.equal((await (await readStatus()).json()).status, "closed")
+  assert.equal(pendingDebit, "tr_Debit")
+  assert.equal(creations + emails + audits.length, 0)
+})
+
+test("rejette les accès sans session et ne consulte pas de référence incertaine", async () => {
+  authenticated = false
+  assert.equal((await readStatus()).status, 403)
+  authenticated = true
+  assert.equal((await readStatus("invalide")).status, 400)
+  assert.equal((await readStatus("decennale:20")).status, 404)
+  assert.equal((await (await readStatus()).json()).status, "unlinked")
+  setLegacy("valide")
+  open = { id: "autre-carte", molliePaymentId: "pl_Autre", amount: 125, metadata: JSON.stringify(legacyMetadata) }
+  assert.equal((await (await readStatus()).json()).status, "ambiguous")
+  assert.equal(remoteReads + creations + emails + audits.length, 0)
 })
 
 test("crée seulement le lien, le réutilise et marque le courriel uniquement après envoi", async () => {

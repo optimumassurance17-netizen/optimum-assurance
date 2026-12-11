@@ -11,10 +11,47 @@ import { logAdminActivity } from "@/lib/admin-activity"
 import { applyEcheancePaidEffects, loadClientEcheances } from "@/lib/client-echeance-service"
 import { findClientEcheance, legacyCardPointageId, manualPointageTarget, matchesPointageScope, normalizeVirementReference, paymentPointageTarget, readOpenCardTarget, stringRecordFromMetadata, validatedMolliePointageTarget, type ClientEcheance } from "@/lib/client-echeances"
 import { createStoredCardPayment, readRemoteCardLink, readRemotePaymentLock, retireRemoteCardLink } from "@/lib/gestion-card-link"
+import { findMollieEcheanceReference, type MollieEcheanceReading } from "@/lib/gestion-echeance-mollie"
 import { sendEcheancePaidReceipt, sendSepaFailureNotice } from "@/lib/echeance-receipt"
 import { SITE_URL } from "@/lib/site-url"
 
 const ECHEANCE_ID_RE = /^(decennale:\d+|avenant:[a-z0-9]+|attestation:[a-z0-9]+)$/i
+
+const readOnlyResponse = (body: { error: string } | MollieEcheanceReading, status = 200) =>
+  NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } })
+
+/** Consultation indépendante des actions de pointage et de relance. */
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.email || !isAdmin(session)) return readOnlyResponse({ error: "Non autorisé" }, 403)
+    const { id: userId } = await params
+    const echeanceId = request.nextUrl.searchParams.get("echeanceId")?.trim() || ""
+    if (!ECHEANCE_ID_RE.test(echeanceId)) return readOnlyResponse({ error: "Échéance invalide." }, 400)
+    const echeance = findClientEcheance(await loadClientEcheances(userId), echeanceId)
+    if (!echeance) return readOnlyResponse({ error: "Échéance introuvable." }, 404)
+    const [payments, subscription] = await Promise.all([
+      prisma.payment.findMany({ where: { userId }, select: { molliePaymentId: true, metadata: true, amount: true } }),
+      echeance.kind === "decennale" ? prisma.sepaSubscription.findUnique({
+        where: { userId },
+        select: { id: true, status: true, sepaPendingPaymentId: true, firstTrimesterPaidAt: true, trimestresSepaPayes: true },
+      }) : null,
+    ])
+    const candidate = findMollieEcheanceReference(userId, echeance, payments, subscription)
+    if ("status" in candidate) return readOnlyResponse(candidate)
+    const reference = candidate.molliePaymentId
+    const apiKey = process.env.MOLLIE_API_KEY
+    if (!apiKey) return readOnlyResponse({ status: "unavailable", reference })
+    const reading = await readRemoteCardLink(createMollieClient({ apiKey }), reference, undefined, {
+      userId, echeanceId, amount: echeance.amount, metadata: candidate.metadata,
+    })
+    const status = reading.kind === "blocked" ? (reading.cardProcessing ? "card-processing" : "unavailable") : reading.kind
+    return readOnlyResponse({ status, reference })
+  } catch (error) {
+    console.error("[gestion/clients/echeances] consultation Mollie", error)
+    return readOnlyResponse({ status: "unavailable" })
+  }
+}
 
 type PendingCardRow = {
   id: string
@@ -336,7 +373,7 @@ async function pointEcheance(db: Prisma.TransactionClient, {
       return NextResponse.json({ error: "Échéance introuvable." }, { status: 404 })
     }
     if (echeance.unverifiedCardPointage && !recheckPointage) {
-      return NextResponse.json({ error: "Utilisez « Vérifier le paiement » pour contrôler le pointage existant." }, { status: 409 })
+      return NextResponse.json({ error: "Utilisez « Vérifier chez Mollie » pour consulter le statut ou « Préparer une relance » pour agir sur le pointage." }, { status: 409 })
     }
     const recheckValidated = recheckPointage && echeance.canRecheckValidatedPointage === true && !echeance.unverifiedCardPointage
     let manualPointage: LegacyPointage | null = null
