@@ -53,6 +53,9 @@ jobs:
       - name: TypeScript
         run: npm run typecheck
 
+      - name: Vérification des déclenchements de l’autoréparation
+        run: node --test scripts/journey-autorepair.test.mjs
+
       - name: Vérification mentions contractuelles PDF
         run: npm run test:pdf-contractual
 
