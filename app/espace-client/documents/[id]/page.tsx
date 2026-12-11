@@ -77,6 +77,7 @@ export default function DocumentPage() {
     data: Record<string, unknown>
     verificationToken?: string | null
     allowDevisEdition?: boolean
+    annualEditionId?: string | null
     createdAt?: string
   } | null>(null)
   const [loading, setLoading] = useState(true)
@@ -488,6 +489,12 @@ export default function DocumentPage() {
               >
                 Imprimer / PDF
               </button>
+            )}
+            {document.annualEditionId && (
+              <Link href={`/espace-client/attestations-annuelles/${document.annualEditionId}`}
+                className="rounded-xl border border-blue-600 px-4 py-2 font-medium text-blue-700 hover:bg-blue-50">
+                Attestation décennale 2027
+              </Link>
             )}
             {document.type === "contrat" && (
               <a href={`/api/documents/${document.id}/pdf`} className="text-sm font-medium text-[#2563eb] hover:underline">

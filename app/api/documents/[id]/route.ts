@@ -16,6 +16,8 @@ import {
 } from "@/lib/devis-edition"
 import { stripSignatureBinaries } from "@/lib/esign/local-signature-fallback"
 import { logAdminActivity } from "@/lib/admin-activity"
+import { ANNUAL_YEAR } from "@/lib/decennale-2027"
+import { annualEditionIsActive } from "@/lib/decennale-2027-service"
 import {
   BLOCKING_QUOTE_PAYMENT_STATUSES,
   avenantFeeBlocksDocumentDelete,
@@ -67,6 +69,14 @@ export async function GET(
       documentId: document.id,
       userId: session.user.id,
     })
+    const annualEdition = document.type === "attestation" && document.status === "valide"
+      ? await prisma.decennaleAnnualEdition.findFirst({
+        where: { documentId: id, year: ANNUAL_YEAR, firstAttemptAt: { not: null }, snapshot: { not: null } },
+        select: { id: true, contractKey: true },
+      })
+      : null
+    const annualEditionId = annualEdition && await annualEditionIsActive({ ...annualEdition, document })
+      ? annualEdition.id : null
     return NextResponse.json({
       id: document.id,
       userId: document.userId,
@@ -77,6 +87,7 @@ export async function GET(
       createdAt: document.createdAt,
       data,
       allowDevisEdition,
+      annualEditionId,
     })
   } catch (error) {
     console.error("Erreur récupération document:", error)

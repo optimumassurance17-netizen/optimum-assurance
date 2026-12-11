@@ -1,0 +1,137 @@
+import { randomUUID } from "node:crypto"
+import { execFileSync } from "node:child_process"
+import { expect, test } from "@playwright/test"
+import bcrypt from "bcryptjs"
+import { PDFDocument } from "pdf-lib"
+import { PrismaClient } from "../lib/prisma-client"
+import { annualCoverage, annualDispatchOpen, annualInstallmentsUpToDate } from "../lib/decennale-2027"
+import { buildClientEcheances } from "../lib/client-echeances"
+import type { sendEmail } from "../lib/email"
+
+function isLocal(value: string | undefined) {
+  try { return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value ?? "").hostname) }
+  catch { return false }
+}
+
+function execute<T>(action: string, date: Date, param = ""): T {
+  const output = execFileSync(process.execPath, [
+    "--conditions=react-server", "--import", "tsx", "scripts/attestations-2027-e2e.ts",
+    action, date.toISOString(), param,
+  ], { encoding: "utf8" })
+  return JSON.parse(output) as T
+}
+
+const approve = (id: string, now: Date) => execute<boolean>("approve", now, id)
+const dispatch = (date: Date, result = "accept") => execute<{
+  report: { sent: number }; messages: Parameters<typeof sendEmail>[0][]
+}>("dispatch", date, result)
+
+test("Une échéance due, non vérifiée ou annulée bloque la campagne", () => {
+  const first = new Date("2026-11-15T10:00:00Z")
+  const second = new Date("2026-12-15T10:00:00Z")
+  const rows = buildClientEcheances({
+    primeAnnuelle: 1200, anchorDate: first, firstTrimesterPaidAt: first, trimestresSepaPayes: 0,
+    sepaSubscriptionId: null, periodicite: "mensuel", explicitPaidInstallments: [],
+    avenantFees: [], suspendedAttestations: [],
+  })
+  expect(annualInstallmentsUpToDate(rows, new Date("2026-12-14T20:00:00Z"))).toBe(true)
+  expect(annualInstallmentsUpToDate(rows, second)).toBe(false)
+  rows[1] = { ...rows[1], paid: true, paidAt: second.toISOString(), pointageAnnule: true }
+  expect(annualInstallmentsUpToDate(rows, second)).toBe(false)
+  rows[1] = { ...rows[1], pointageAnnule: false, unverifiedCardPointage: true }
+  expect(annualInstallmentsUpToDate(rows, second)).toBe(false)
+  rows[1] = { ...rows[1], unverifiedCardPointage: false }
+  expect(annualInstallmentsUpToDate(rows, second)).toBe(true)
+})
+
+test("La campagne conserve le numéro, contrôle les règlements et ne renvoie pas le même e-mail", async ({ request, baseURL }) => {
+  test.skip(!isLocal(baseURL) || !isLocal(process.env.DATABASE_URL), "Nécessite le serveur et PostgreSQL de test locaux")
+  const prisma = new PrismaClient()
+  const before = new Date("2026-12-14T22:59:59Z")
+  const start = new Date("2026-12-14T23:00:00Z")
+  expect(annualDispatchOpen(before)).toBe(false)
+  expect(annualDispatchOpen(start)).toBe(true)
+  expect(annualCoverage("2026-10-01", "2026-12-31")).toBe("confirmable")
+  expect(annualCoverage("2026-10-01", "2027-12-31")).toBe("confirmed")
+  expect(annualCoverage("2027-02-01", "2027-12-31")).toBe("blocked")
+
+  const suffix = randomUUID()
+  const password = randomUUID()
+  const user = await prisma.user.create({
+    data: { email: `${suffix}@example.test`, passwordHash: await bcrypt.hash(password, 10) },
+  })
+  try {
+    const paidAt = new Date("2026-12-05T10:00:00Z")
+    const data = {
+      insuranceProduct: "decennale", activites: ["Maçonnerie"], raisonSociale: "Entreprise E2E",
+      primeAnnuelle: 1200, dateEffet: "05/12/2026", dateEcheance: "31/12/2026",
+      periodicitePrelevement: "mensuel", reprisePasse: true, dateReprisePasse: "01/11/2026",
+    }
+    const contract = await prisma.document.create({ data: {
+      userId: user.id, numero: `CTR-${suffix}`, type: "contrat", createdAt: paidAt, data: JSON.stringify(data),
+    } })
+    const original = JSON.stringify({ ...data, sourceContractId: contract.id, contractNumero: contract.numero })
+    const attestation = await prisma.document.create({ data: {
+      userId: user.id, numero: `ATT-${suffix}`, type: "attestation", createdAt: paidAt, data: original,
+    } })
+    const payment = await prisma.payment.create({ data: {
+      userId: user.id, molliePaymentId: `virement_${suffix}`, amount: 100, status: "pending", createdAt: paidAt,
+      metadata: JSON.stringify({ type: "virement_externe", echeanceId: "decennale:1", installmentNumber: "1" }),
+    } })
+    expect(approve(attestation.id, before)).toBe(false)
+    await prisma.payment.update({ where: { id: payment.id }, data: { status: "paid", paidAt } })
+    expect(approve(attestation.id, before)).toBe(true)
+    expect(approve(attestation.id, before)).toBe(false)
+    const duplicate = await prisma.document.create({ data: {
+      userId: user.id, numero: `ATT-DOUBLE-${suffix}`, type: "attestation", createdAt: paidAt, data: original,
+    } })
+    expect(approve(duplicate.id, before)).toBe(false)
+
+    expect(dispatch(before).report.sent).toBe(0)
+    await prisma.payment.update({ where: { id: payment.id }, data: { status: "pending" } })
+    expect(dispatch(start)).toMatchObject({ report: { sent: 0 }, messages: [] })
+
+    await prisma.payment.update({ where: { id: payment.id }, data: { status: "paid" } })
+    const failed = dispatch(new Date(start.getTime() + 30 * 60_000), "reject")
+    const success = dispatch(new Date(start.getTime() + 60 * 60_000))
+    expect(failed.report.sent).toBe(0)
+    expect(success.report.sent).toBe(1)
+    expect(dispatch(new Date(start.getTime() + 90 * 60_000)).report.sent).toBe(0)
+    expect(success.messages).toHaveLength(1)
+    expect(success.messages).toEqual(failed.messages)
+    expect(success.messages[0]?.subject).toContain(attestation.numero)
+    const edition = await prisma.decennaleAnnualEdition.findFirstOrThrow({ where: { documentId: attestation.id } })
+    expect(edition.sentAt).not.toBeNull()
+    expect(JSON.parse(edition.snapshot!)).toMatchObject({
+      dateEffet: "01/01/2027", dateEcheance: "31/12/2027", activites: ["Maçonnerie"],
+    })
+    expect(JSON.parse(edition.snapshot!)).not.toHaveProperty("reprisePasse")
+    expect((await prisma.document.findUniqueOrThrow({ where: { id: attestation.id } })).data).toBe(original)
+    const publicResponse = await request.get(`/v/${edition.verificationToken}`)
+    expect(publicResponse.ok()).toBe(true)
+    expect(await publicResponse.text()).toContain(attestation.numero)
+    const pdfPath = `/api/documents/attestations-annuelles/${edition.id}`
+    const download = await request.get(pdfPath, { maxRedirects: 0 })
+    expect(download.headers().location).toContain("/connexion?callbackUrl=")
+    const { csrfToken } = await (await request.get("/api/auth/csrf")).json()
+    await request.post("/api/auth/callback/credentials", {
+      form: { csrfToken, email: user.email, password, json: "true" },
+    })
+    expect((await (await request.get("/api/auth/session")).json()).user?.email).toBe(user.email)
+    expect(await (await request.get(`/api/documents/${attestation.id}`)).json()).toMatchObject({
+      numero: attestation.numero, annualEditionId: edition.id,
+    })
+    expect(await (await request.get(`/espace-client/attestations-annuelles/${edition.id}`)).text()).toContain("Télécharger le PDF")
+    const pdfResponse = await request.get(pdfPath)
+    expect(pdfResponse.headers()["content-type"]).toBe("application/pdf")
+    expect(pdfResponse.headers()["content-disposition"]).toContain(`${attestation.numero}-2027.pdf`)
+    const pdf = await PDFDocument.load(await pdfResponse.body())
+    expect(pdf.getPages()[0]?.getWidth()).toBeCloseTo(595.28, 1)
+    await prisma.document.update({ where: { id: contract.id }, data: { status: "resilie" } })
+    expect(await (await request.get(`/v/${edition.verificationToken}`)).text()).toContain("Attestation non valide")
+    expect((await request.get(pdfPath)).status()).toBe(404)
+  } finally {
+    await prisma.user.delete({ where: { id: user.id } })
+    await prisma.$disconnect()
+  }
+})

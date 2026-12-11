@@ -2994,6 +2994,12 @@ export default function GestionPage() {
               >
                 Publicité
               </Link>
+              <Link
+                href="/gestion/attestations-2027"
+                className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#222] text-gray-200 border border-gray-600 hover:bg-[#333]"
+              >
+                Attestations décennales 2027
+              </Link>
               {data.paymentReview ? (
                 <a
                   href="#paiements-a-verifier"

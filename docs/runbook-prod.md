@@ -58,6 +58,13 @@ Ce document sert de procedure standard pour deployer, verifier et surveiller la 
   - `/api/cron/rappel-paiements-contrats`
   - `/api/cron/sepa-trimestriel`
 
+### Campagne des attestations décennales 2027
+
+1. Avant le déploiement Vercel, appliquer la migration additive `20261211160000_decennale_annual_edition` sur la base de production. `prisma migrate deploy` suppose un historique à jour. Si la base a été maintenue hors migrations, faire vérifier l’historique avant d’avancer ; le SQL de la migration a été testé seul sur le schéma préexistant. Le build Vercel n’applique aucune migration.
+2. Dans **Gestion → Attestations décennales 2027**, vérifier la couverture assureur et programmer les contrats à jour. Pour une période qui finit le 31/12/2026, confirmer effectivement sa reconduction avant de programmer l’envoi. Un contrat non relié avec certitude, ambigu, en résiliation ou dont un règlement est incertain reste à vérifier.
+3. Le cron `/api/cron/attestations-decennale-2027` ne traite que les éditions programmées, à compter du 15/12/2026 (date de Paris). Il recontrôle le contrat et les règlements. Le client reçoit un lien sécurisé vers le PDF 2027 au numéro d’origine ; le PDF et le QR de l’édition précédente restent inchangés.
+4. Suivre les statuts dans Gestion. « Accepté par le service d’envoi » ne signifie pas livré. Après une réponse indéterminée, le cron réessaie avec la même clé Resend pendant moins de 24 h. Si Gestion indique « Envoi à vérifier dans Resend », vérifier le journal Resend avant toute réexpédition ; aucune nouvelle tentative automatique n’a lieu. Pour arrêter une édition avant sa première tentative, utiliser « Retirer de la campagne ».
+
 ## 5) Gestion incident build Next.js (cas connu)
 
 ### Symptom

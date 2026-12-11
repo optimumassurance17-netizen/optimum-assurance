@@ -8,6 +8,10 @@
       "schedule": "0 9 * * *"
     },
     {
+      "path": "/api/cron/attestations-decennale-2027",
+      "schedule": "15 7,9,11,13,15,17,19 * * *"
+    },
+    {
       "path": "/api/cron/rappel-devis-abandonne",
       "schedule": "0 10 * * *"
     },
