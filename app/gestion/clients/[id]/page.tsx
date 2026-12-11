@@ -481,7 +481,10 @@ export default function ClientDetailPage() {
     const id = window.location.hash.replace(/^#/, "")
     if (!id) return
     const timer = window.setTimeout(() => {
-      document.getElementById(id)?.scrollIntoView({ behavior: "auto", block: "start" })
+      const target = document.getElementById(id) ??
+        (id.startsWith("echeance-") ? document.getElementById("echeances-client") ?? document.getElementById("paiements-client")
+          : id.startsWith("assurance-client-") ? document.getElementById("assurances-client") : null)
+      target?.scrollIntoView({ behavior: "auto", block: "start" })
     }, 80)
     return () => window.clearTimeout(timer)
   }, [status, loading, data])
@@ -2101,7 +2104,7 @@ export default function ClientDetailPage() {
                       hasCertificate: contract.hasCertificate,
                     })
                     return (
-                    <tr key={contract.id} className="border-b border-gray-700/50">
+                    <tr key={contract.id} id={`assurance-client-${contract.id}`} className="scroll-mt-24 border-b border-gray-700/50">
                       <td className="p-4">
                         <p>{getInsuranceProductLabel(contract.productType)}</p>
                         {contract.status ? (
