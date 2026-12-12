@@ -44,6 +44,7 @@ async function main() {
   stub("../lib/prisma", { prisma })
   stub("next-auth", { getServerSession: async () => ({ user: current }) })
   stub("../lib/auth", { authOptions: {} })
+  stub("../lib/admin", { isAdmin: () => true })
   stub("../lib/admin-activity", { logAdminActivity: async () => {} })
   stub("../lib/pdf/logPdfGeneration", { logPdfGeneration: async () => {} })
   stub("../lib/dda-compliance", {
@@ -86,6 +87,7 @@ async function main() {
     const questionnaire = await import("../app/api/client/do-questionnaire/route")
     const subscription = await import("../app/api/client/do-souscription/route")
     const contract = await import("../app/api/contracts/create/route")
+    const managedContract = await import("../app/api/gestion/contracts/do/create/route")
     const payment = await import("../app/api/contracts/pay/route")
     const estimate = await import("../app/api/client/do-projects/[id]/estimation/route")
     const upload = await import("../app/api/documents/uploaded/upload/route")
@@ -207,6 +209,21 @@ async function main() {
     })).map((row) => row.contractId)), new Set([idA, idB]))
     assert.equal((await pay(idA)).status, 200)
     assert.equal(transactions.size, 2, "relancer un paiement ne crée pas une deuxième transaction")
+    const { projectId: c } = await (await submit(make(300_000, "PC C"))).json()
+    const makeManaged = () => managedContract.POST(body("/api/gestion/contracts/do/create", {
+      userId: user.id, leadId: c, primeAnnuelle: 4000, adresseOperation: rows[0].projectAddress,
+      coutConstruction: 300_000, typeConstruction: "Maison individuelle",
+    }))
+    const m1 = await makeManaged()
+    const m2 = await makeManaged()
+    assert.equal(m1.status, 200, await m1.clone().text())
+    assert.equal(m2.status, 200, await m2.clone().text())
+    const first = await m1.json()
+    const again = await m2.json()
+    assert.ok(again.reused)
+    assert.equal(first.contract.id, again.contract.id)
+    assert.ok(![idA, idB].includes(first.contract.id))
+    assert.equal((await prisma.insuranceContract.findUniqueOrThrow({ where: { id: first.contract.id } })).doProjectId, c)
     current = user
     for (const id of createdGedIds) await doc.DELETE(get("/"), { params: Promise.resolve({ id }) })
     console.log("Dossiers DO : demande, estimation, questionnaire, GED, contrat, signature et virement isolés ; rejeux vérifiés.")
