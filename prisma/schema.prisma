@@ -77,6 +77,8 @@ model InsuranceContract {
   storedDocuments    ContractStoredDocument[]
   lifecyclePayments  ContractLifecyclePayment[]
   actionLogs         ContractActionLog[]
+
+  @@index([productType, createdAt, id])
 }
 
 model ContractStoredDocument {
@@ -99,6 +101,8 @@ model ContractLifecyclePayment {
   status          String
   paidAt          DateTime?
   createdAt       DateTime          @default(now())
+
+  @@index([contractId, status])
 }
 
 model ContractActionLog {
@@ -253,6 +257,9 @@ model Document {
   resiliationLogs      ResiliationLog[]
   resiliationRequests  ResiliationRequest[]
   annualEditions       DecennaleAnnualEdition[]
+
+  @@index([type, createdAt, id])
+  @@index([userId, type])
 }
 
 /// Édition annuelle distincte : le numéro public reste celui du Document.
@@ -287,6 +294,8 @@ model Payment {
   paidAt          DateTime?
   metadata        String?  // JSON
   createdAt       DateTime @default(now())
+
+  @@index([userId, status])
 }
 
 model AvenantFee {
@@ -375,6 +384,8 @@ model PendingSignature {
   contractData       String   // JSON du contrat
   contractNumero     String
   createdAt          DateTime @default(now())
+
+  @@index([userId, contractNumero, createdAt])
 }
 
 model DevoirConseilLog {
@@ -425,6 +436,8 @@ model DevisDraft {
   produit   String   @default("decennale") // decennale | dommage-ouvrage
   expiresAt DateTime
   createdAt DateTime @default(now())
+
+  @@index([produit, expiresAt])
 }
 
 model ClientNote {
@@ -434,6 +447,20 @@ model ClientNote {
   content    String
   adminEmail String
   createdAt  DateTime @default(now())
+}
+
+/// Organisation CRM indépendante des statuts de souscription, de paiement et de couverture.
+model CrmDossierFollowup {
+  source        String
+  dossierId     String
+  priority      String   @default("normale")
+  assigneeEmail String?
+  dueOn         DateTime? @db.Date
+  revision      Int      @default(1)
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  @@id([source, dossierId])
+  @@index([dueOn])
 }
 
 model AdminActivityLog {
