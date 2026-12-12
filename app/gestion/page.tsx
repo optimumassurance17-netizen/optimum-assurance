@@ -4401,18 +4401,19 @@ export default function GestionPage() {
                           }>(res)
                           if (!res.ok) throw new Error(j.error || "Échec de la remédiation DDA en lot.")
 
+                          const s = j.summary
+                          if (!s || ![s.total, s.sent, s.alreadySent, s.failed].every((n) => Number.isSafeInteger(n) && n >= 0)
+                            || s.total === 0 || s.total !== s.sent + s.alreadySent + s.failed) {
+                            setToast({ message: "Le résultat des relances DDA n’a pas été confirmé.", type: "warning" })
+                            return
+                          }
                           const dashRes = await fetch("/api/gestion/dashboard", { credentials: "include" })
                           if (dashRes.ok) setData(await readResponseJson<DashboardData>(dashRes))
 
-                          const s = j.summary
-                          if (s) {
-                            setToast({
-                              message: `Remédiation DDA en lot : ${s.sent} envoyée(s), ${s.alreadySent} déjà envoyée(s), ${s.failed} en échec.`,
-                              type: s.failed > 0 ? "warning" : "success",
-                            })
-                          } else {
-                            setToast({ message: "Remédiation DDA en lot terminée.", type: "success" })
-                          }
+                          setToast({
+                            message: `Remédiation DDA en lot : ${s.sent} envoyée(s), ${s.alreadySent} déjà envoyée(s), ${s.failed} en échec.`,
+                            type: s.failed > 0 ? "warning" : "success",
+                          })
                         } catch (err) {
                           setToast({
                             message: err instanceof Error ? err.message : "Erreur remédiation DDA en lot",
@@ -4534,11 +4535,16 @@ export default function GestionPage() {
                                     error?: string
                                     alreadySent?: boolean
                                     emailSent?: boolean
+                                    sent?: boolean
                                     warning?: string
                                   }>(res)
                                   if (!res.ok) throw new Error(j.error || "Impossible d'envoyer la relance DDA.")
                                   if (j.emailSent === false) {
                                     setToast({ message: j.warning || "Email non envoyé.", type: "warning" })
+                                    return
+                                  }
+                                  if (j.alreadySent !== true && j.emailSent !== true && j.sent !== true) {
+                                    setToast({ message: "L’envoi de la relance DDA n’a pas été confirmé.", type: "warning" })
                                     return
                                   }
 

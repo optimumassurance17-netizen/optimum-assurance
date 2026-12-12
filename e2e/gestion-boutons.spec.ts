@@ -18,6 +18,7 @@ type DashboardActionFixture = {
   href: string
   ageHours: number
   focusQuery?: string
+  remediation?: { kind: "dda"; toEmail: string; clientLabel: string; produitLabel: string; ctaPath: string }
 }
 
 function buildDashboard() {
@@ -190,6 +191,64 @@ async function expectInsideViewport(locator: Locator) {
 }
 
 test.describe("Gestion — boutons d'action", () => {
+  test("Affiche l’état réel de la relance DDA et refuse de confirmer une réponse incomplète", async ({ page }) => {
+    await mockAdmin(page)
+    const dashboard = buildDashboard()
+    const action = {
+      id: "dda-contract-fictif",
+      kind: "dda_proof_missing",
+      priority: "high",
+      title: "DDA incomplète",
+      description: "Contrat fictif",
+      href: "/gestion/clients/client_do_1#assurances-client",
+      ageHours: 80,
+      remediation: { kind: "dda" as const, toEmail: "dda@example.invalid", clientLabel: "Client fictif", produitLabel: "DO", ctaPath: "/espace-client" },
+    }
+    dashboard.dashboardActions.push(action)
+    await page.route("**/api/gestion/dashboard", (route) => route.fulfill({ json: dashboard }))
+    const replies = [
+      { ok: true },
+      { ok: true, emailSent: false, warning: "La relance n’est pas partie." },
+      { ok: true, sent: true, emailSent: true },
+      { ok: true, alreadySent: true },
+    ]
+    const batchReplies = [
+      { ok: true },
+      { ok: false, summary: { total: 1, sent: 0, alreadySent: 0, failed: 1 } },
+    ]
+    await page.route("**/api/gestion/actions-du-jour/remediate", (route) => {
+      const payload = route.request().postDataJSON()
+      const item = { actionId: action.id, remediation: action.remediation }
+      if (Array.isArray(payload.items)) {
+        expect(payload).toEqual({ items: [item] })
+        return route.fulfill({ json: batchReplies.shift() })
+      }
+      expect(payload).toEqual(item)
+      return route.fulfill({ json: replies.shift() })
+    })
+    await page.goto("/gestion")
+    const button = page.getByRole("button", { name: "Remédier auto DDA" })
+    for (const message of [
+      "L’envoi de la relance DDA n’a pas été confirmé.",
+      "La relance n’est pas partie.",
+      "Relance DDA envoyée automatiquement.",
+      "Relance DDA déjà envoyée aujourd'hui.",
+    ]) {
+      await button.click()
+      await expect(page.getByText(message, { exact: true })).toBeVisible()
+    }
+    expect(replies).toHaveLength(0)
+    const batch = page.getByRole("button", { name: "Remédier tout DDA prioritaire (1)" })
+    for (const message of [
+      "Le résultat des relances DDA n’a pas été confirmé.",
+      "Remédiation DDA en lot : 0 envoyée(s), 0 déjà envoyée(s), 1 en échec.",
+    ]) {
+      await batch.click()
+      await expect(page.getByText(message, { exact: true })).toBeVisible()
+    }
+    expect(batchReplies).toHaveLength(0)
+  })
+
   test("Le tableau de bord déclenche chaque action principale", async ({ page }) => {
     test.setTimeout(60_000)
     await page.setViewportSize({ width: 1280, height: 900 })

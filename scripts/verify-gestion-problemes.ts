@@ -223,7 +223,7 @@ assert.doesNotMatch(devisDoRoute, /payments\.create|allocateNextContractNumber/)
 const dashboard = readFileSync("app/gestion/page.tsx", "utf8")
 assert.match(dashboard, /Prime indicative/)
 assert.match(dashboard, /disabled=\{!devisDoForm\.userId\}/)
-assert.match(dashboard, /disabled=\{!matchingUser\}/)
+assert.match(dashboard, /disabled=\{!matchingUserId\}[\s\S]{0,250}onClick=\{\(\) => prefillDevisDoFromLead\(d\.id\)\}/)
 assert.match(dashboard, /Le formulaire DO reste bloqué sans fiche/)
 
 const createRoute = readFileSync("app/api/gestion/contracts/do/create/route.ts", "utf8")

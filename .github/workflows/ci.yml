@@ -79,6 +79,9 @@ jobs:
       - name: Vérification des descriptifs d'activités
         run: npm run test:descriptifs-activites
 
+      - name: Vérification du repli de la nomenclature d’activités
+        run: npm run test:activity-fallback
+
       - name: Vérification attestation dommage ouvrage
         run: npm run test:do-attestation
 
@@ -148,6 +151,24 @@ jobs:
 
       - name: Vérification des montants de facture
         run: npm run test:factures
+
+      - name: Vérification des dossiers, devis et actions Gestion
+        run: |
+          npx tsx scripts/verify-gestion-problemes.ts
+          npx tsx scripts/verify-devis-intake.ts
+          npx tsx scripts/verify-devis-do-lead.ts
+          npx tsx scripts/verify-do-dossier-valide.ts
+          npx tsx scripts/verify-demande-document.ts
+          npx tsx scripts/verify-duplicate-accounts.ts
+          npx tsx scripts/verify-client-sinistre.ts
+          npx tsx scripts/verify-client-quote-delete.ts
+
+      - name: Vérification des virements administratifs et contrats RC fabricant
+        run: |
+          npx tsx scripts/verify-do-manual-payment.ts
+          npx tsx scripts/verify-rc-fabriquant-contrat.ts
+          npx tsx scripts/verify-rc-manual-payment.ts
+          npx tsx scripts/verify-rc-attestation-window.ts
 
       - name: Vérification signature du devis dommage ouvrage
         run: |
