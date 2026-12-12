@@ -5,4 +5,4 @@
  * Exports nommés (pas d'`export *`) pour éviter les warnings Turbopack sur module CJS.
  */
 export { Prisma, PrismaClient } from "./generated/prisma"
-export type { InsuranceContract, PendingSignature } from "./generated/prisma"
+export type { InsuranceContract, ManualPaymentEmail, ManualPaymentRequest, PendingSignature } from "./generated/prisma"

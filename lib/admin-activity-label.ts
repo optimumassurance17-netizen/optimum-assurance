@@ -26,6 +26,15 @@ const ACTION_LABELS: Record<string, string> = {
   pending_signature_cancelled: "Demande de signature annulée",
   crm_suivi_updated: "Suivi CRM modifié",
   crm_do_request_created: "Nouvelle demande dommages-ouvrage enregistrée",
+  manual_payment_created: "Demande de règlement créée",
+  manual_payment_link_created: "Lien de règlement Mollie généré",
+  manual_payment_replaced: "Demande de règlement remplacée",
+  manual_payment_replacement_check: "Clôture Mollie vérifiée avant remplacement",
+  manual_payment_email: "Envoi de la demande de règlement",
+  manual_payment_reminder: "Relance de la demande de règlement",
+  manual_payment_cancel: "Annulation de la demande vérifiée chez Mollie",
+  manual_payment_copied: "Lien de règlement récupéré pour copie",
+  manual_payment_verify: "Demande de règlement vérifiée chez Mollie",
   status_change: "Statut de document modifié",
   resiliation: "Document résilié",
   attestation_decennale_generated_by_admin: "Attestation décennale générée",
@@ -92,6 +101,9 @@ export function adminActivityLabel(action: string, details?: string | null): str
   if (action === "signature_relance_manuelle") {
     const sent = readActivityDetails(details)?.emailSent
     if (sent === false || sent === "false") return "Relance de signature : e-mail non envoyé"
+  }
+  if ((action === "manual_payment_email" || action === "manual_payment_reminder") && readActivityDetails(details)?.sent === false) {
+    return action === "manual_payment_email" ? "Demande de règlement : e-mail non envoyé" : "Relance de règlement : e-mail non envoyé"
   }
   return ACTION_LABELS[action] ?? action
 }

@@ -256,6 +256,9 @@ jobs:
       - name: Vérifier l’isolation des dossiers dommages-ouvrage
         run: DO_PROJECTS_TEST_DATABASE_URL="$DATABASE_URL" npx tsx scripts/verify-do-projects.ts
 
+      - name: Vérifier les demandes de paiement manuelles et leur journal sur PostgreSQL
+        run: npx tsx scripts/verify-manual-payment-db.ts
+
       - name: Prisma generate + Next build
         run: npm run build
 

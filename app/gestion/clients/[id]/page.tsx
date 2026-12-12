@@ -31,6 +31,7 @@ import {
 } from "@/components/gestion/ValidateDoPaymentButton"
 import { ValidateRcPaymentButton } from "@/components/gestion/ValidateRcPaymentButton"
 import { ClientPaymentPanel, type ClientPaymentHistoryRow } from "@/components/gestion/ClientPaymentPanel"
+import { ClientManualPaymentPanel } from "@/components/gestion/ClientManualPaymentPanel"
 import { ClientEcheancePanel, type EcheanceAction, type GestionEcheance } from "@/components/gestion/ClientEcheancePanel"
 import { GestionClientSepaPanel } from "@/components/gestion/GestionClientSepaPanel"
 import { CrmNewDoProject } from "@/components/gestion/CrmNewDoProject"
@@ -575,6 +576,14 @@ export default function ClientDetailPage() {
   const prochaineEcheanceImpayee = prochaineEcheance && liensPaiement.length === 0 &&
     !prochaineEcheance.sepaInProgress && !(prochaineEcheance.id.startsWith("decennale:") && sepaEnCours)
     ? prochaineEcheance : null
+  const refreshPaymentHistory = async () => {
+    const response = await fetch(`/api/gestion/clients/${encodeURIComponent(clientId)}`, { cache: "no-store" })
+    const body = await readResponseJson<Pick<ClientData, "user" | "payments"> & { error?: string }>(response)
+    if (!response.ok || body?.user?.id !== clientId || !Array.isArray(body.payments)) {
+      throw new Error(body?.error || "Impossible d’actualiser l’historique principal des paiements.")
+    }
+    setData((current) => current?.user.id === clientId ? { ...current, payments: body.payments } : current)
+  }
   const copyPaymentLink = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url)
@@ -1289,6 +1298,12 @@ export default function ClientDetailPage() {
               if (prochaineEcheanceImpayee) void handleEcheance(prochaineEcheanceImpayee.id, "carte")
             }}
           />
+          {user.id === clientId && <ClientManualPaymentPanel
+            key={`demandes-paiement-${clientId}`}
+            clientId={clientId}
+            clientEmail={user.email}
+            onRefreshPayments={refreshPaymentHistory}
+          />}
         </div>
         <div hidden={!visibleIn("rib-sepa")}>
           <GestionClientSepaPanel key={`sepa-${clientId}`} clientId={clientId} />

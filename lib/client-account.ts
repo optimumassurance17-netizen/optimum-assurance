@@ -87,8 +87,9 @@ export class ClientAccountProtectedError extends Error {
 }
 
 async function assertClientAccountCanBeRemoved(tx: Prisma.TransactionClient, userId: string) {
-  const [payment, contract, document, fee, sepa, project, signature] = await Promise.all([
+  const [payment, manualRequest, contract, document, fee, sepa, project, signature] = await Promise.all([
     tx.payment.findFirst({ where: { userId }, select: { id: true } }),
+    tx.manualPaymentRequest.findFirst({ where: { userId }, select: { id: true } }),
     tx.insuranceContract.findFirst({ where: { userId }, select: { id: true } }),
     tx.document.findFirst({ where: { userId }, select: { id: true } }),
     tx.avenantFee.findFirst({ where: { userId }, select: { id: true } }),
@@ -96,7 +97,7 @@ async function assertClientAccountCanBeRemoved(tx: Prisma.TransactionClient, use
     tx.devisDommageOuvrageLead.findFirst({ where: { userId }, select: { id: true } }),
     tx.pendingSignature.findFirst({ where: { userId }, select: { signatureRequestId: true } }),
   ])
-  if (payment || contract || document || fee || sepa || project || signature) throw new ClientAccountProtectedError()
+  if (payment || manualRequest || contract || document || fee || sepa || project || signature) throw new ClientAccountProtectedError()
 }
 
 async function deleteClientAccountRecords(tx: Prisma.TransactionClient, userId: string, steps: ReturnType<typeof buildUserCleanupPlan>) {

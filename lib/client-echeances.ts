@@ -508,6 +508,9 @@ export function paymentMethodLabel(metadata: string | null | undefined, molliePa
   const parsed = parseMetadataRecord(metadata)
   const type = typeof parsed?.type === "string" ? parsed.type : ""
   if (type === "sepa_trimestre") return "Prélèvement SEPA"
+  if (type === "demande_paiement_manuelle") {
+    return parsed?.method === "paybybank" ? "Pay by Bank" : "Carte"
+  }
   if (type === "echeance_carte" || type === "regularisation" || type === "decennale_premier_trimestre") return "Carte"
   return null
 }

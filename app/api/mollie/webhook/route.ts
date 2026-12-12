@@ -26,6 +26,7 @@ import { finalizeDecennaleCardAttestation } from "@/lib/decennale-paid-attestati
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
 import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { recordMollieWebhookIncident } from "@/lib/operational-control"
+import { MANUAL_PAYMENT_DESCRIPTION } from "@/lib/manual-payment-input"
 
 function mollieLookupFailure(error: unknown) {
   if (error && typeof error === "object" && "statusCode" in error && error.statusCode === 404) {
@@ -93,6 +94,9 @@ export async function POST(request: NextRequest) {
     if (isPaymentLinkId(paymentId)) {
       try {
         const link = await mollieClient.paymentLinks.get(paymentId)
+        if (MANUAL_PAYMENT_DESCRIPTION.test(link.description)) {
+          return NextResponse.json({ received: true, acknowledged: "manual_payment_uses_dedicated_webhook" })
+        }
         const paidChild = await link.getPayments().find((item) => item.status === "paid")
         if (!paidChild) {
           if (link.paidAt) {
@@ -121,6 +125,9 @@ export async function POST(request: NextRequest) {
     if (payment.id !== paymentId) {
       await recordMollieWebhookIncident("reference", null)
       return NextResponse.json({ error: "Référence Mollie incohérente" }, { status: 503 })
+    }
+    if (MANUAL_PAYMENT_DESCRIPTION.test(payment.description)) {
+      return NextResponse.json({ received: true, acknowledged: "manual_payment_uses_dedicated_webhook" })
     }
     const remoteMetadata = stringMapFromUnknown(payment.metadata)
     let metadata = remoteMetadata

@@ -2,6 +2,8 @@ import { getServerSession } from "next-auth"
 import { NextResponse } from "next/server"
 import { isAdmin } from "@/lib/admin"
 import { authOptions } from "@/lib/auth"
+import { stringRecordFromMetadata } from "@/lib/client-echeances"
+import { MANUAL_PAYMENT_TYPE } from "@/lib/manual-payment-input"
 import { prisma } from "@/lib/prisma"
 
 const limit = 10_000
@@ -24,7 +26,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const { id } = await params
     const [user, payments, contractPayments] = await prisma.$transaction([
       prisma.user.findUnique({ where: { id }, select: { id: true } }),
-      prisma.payment.findMany({ where: { userId: id }, select: selectPayment, take: limit + 1 }),
+      prisma.payment.findMany({ where: { userId: id }, select: { ...selectPayment, metadata: true }, take: limit + 1 }),
       prisma.contractLifecyclePayment.findMany({
         where: { contract: { userId: id } },
         select: { ...selectPayment, contract: { select: { contractNumber: true } } },
@@ -37,7 +39,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     }
 
     const rows = [
-      ...payments.map((payment) => ({ ...payment, source: "Fiche client", contractNumber: "" })),
+      ...payments.map((payment) => ({
+        ...payment,
+        source: stringRecordFromMetadata(payment.metadata).type === MANUAL_PAYMENT_TYPE ? "Demande manuelle" : "Fiche client",
+        contractNumber: "",
+      })),
       ...contractPayments.map((payment) => ({
         ...payment, source: "Contrat plateforme", contractNumber: payment.contract.contractNumber,
       })),

@@ -7,6 +7,7 @@ const PAYMENT_TYPES = new Set([
   "decennale_premier_trimestre",
   "devis_do",
   "echeance_carte",
+  "demande_paiement_manuelle",
   "insurance_contract",
   "regularisation",
   "sepa_trimestre",
