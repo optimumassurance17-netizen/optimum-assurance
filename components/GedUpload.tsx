@@ -112,7 +112,7 @@ export function GedUpload({ doProjectId }: { doProjectId?: string }) {
 
   if (doProjectId !== undefined) {
     return (
-      <section id="pieces-do" className="scroll-mt-24 rounded-2xl border border-[#d4d4d4] bg-[#f5f5f5] p-6 shadow-sm">
+      <section className="rounded-2xl border border-[#d4d4d4] bg-[#f5f5f5] p-6 shadow-sm">
         <h2 className="mb-2 text-lg font-bold text-[#0a0a0a]">Pièces de ce chantier</h2>
         <p className="mb-4 text-sm text-[#171717]">PDF ou image, 10 Mo maximum par fichier.</p>
         {error && <p role="alert" className="mb-4 text-sm text-red-700">{error}</p>}

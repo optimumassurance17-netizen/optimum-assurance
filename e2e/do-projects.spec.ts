@@ -24,6 +24,10 @@ test("Dommages-ouvrage : une nouvelle demande reste disponible sans reprendre l'
       "/api/client/insurance-contracts": { contracts: [{
         id: "contrat-a", contractNumber: "OPT-DO-2026-0010", productType: "do", clientName: profile.raisonSociale,
         status: "approved", premium: 3000, doProjectId: "chantier-a", quoteSigned: true, createdAt: "2026-11-12",
+      }, {
+        id: "contrat-ancien", contractNumber: "OPT-DO-2026-0001", productType: "do", clientName: profile.raisonSociale,
+        status: "active", premium: 2700, projectName: "Permis historique", projectAddress: "10 rue du Test",
+        quoteSigned: true, createdAt: "2026-10-12",
       }] },
       "/api/documents/list": [],
       "/api/client/payments": [],
@@ -41,6 +45,7 @@ test("Dommages-ouvrage : une nouvelle demande reste disponible sans reprendre l'
   await expect(chantierA.getByRole("button", { name: "Payer par virement unique" })).toBeVisible()
   await expect(chantierB).toContainText("12 rue du Test")
   await expect(chantierB).toContainText("Demande reçue")
+  await expect(doSection.getByRole("listitem").filter({ hasText: "Permis historique" })).toContainText("10 rue du Test")
   await expect(chantierB.getByRole("link", { name: "Continuer la souscription" })).toHaveAttribute("href", /projet=chantier-b$/)
   await expect(chantierA.getByRole("link", { name: "Pièces du chantier" })).toHaveAttribute("href", /projet=chantier-a#pieces-do$/)
 

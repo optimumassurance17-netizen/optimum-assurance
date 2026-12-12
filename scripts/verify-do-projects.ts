@@ -39,11 +39,13 @@ async function main() {
   let mails = 0
   const transactions = new Map<string, { id: string; status: string; amount: unknown; metadata: unknown; _links: object }>()
   process.env.MOLLIE_API_KEY = "test_fictif"
+  process.env.NEXTAUTH_SECRET = "cle-fictive-du-test-projets-do"
   stub("server-only", {})
   stub("../lib/prisma", { prisma })
   stub("next-auth", { getServerSession: async () => ({ user: current }) })
   stub("../lib/auth", { authOptions: {} })
   stub("../lib/admin-activity", { logAdminActivity: async () => {} })
+  stub("../lib/pdf/logPdfGeneration", { logPdfGeneration: async () => {} })
   stub("../lib/dda-compliance", {
     assertRecentDdaConsent: async () => ({ ok: true, log: {} }),
     normalizeDdaProduct: () => "dommage-ouvrage",
@@ -91,6 +93,7 @@ async function main() {
     const doc = await import("../app/api/documents/uploaded/[id]/route")
     const { emptyDoEtudeQuestionnaire } = await import("../lib/do-etude-questionnaire-types")
     const { loadDoAttestationFacts } = await import("../lib/do-attestation-source")
+    const { issueGedUploadReceipt } = await import("../lib/ged-upload-receipt")
 
     assert.deepEqual(doProjectContact({ ...contact, typeOuvrage: "maison_individuelle", coutTravauxVrd: 99 }), contact)
     const make = (cost: number, ref: string, submissionKey = randomUUID()) => ({
@@ -112,6 +115,8 @@ async function main() {
     const { projectId: a } = await a1.json()
     assert.ok(a)
     assert.equal((await a2.json()).projectId, a)
+    const retried = await submit({ ...aInput, data: { ...aInput.data, adresseConstruction: "Ne doit pas écraser" } })
+    assert.equal((await retried.json()).projectId, a)
     const { projectId: b } = await (await submit(make(280_000, "PC B"))).json()
     assert.ok(b && a !== b, "deux opérations à la même adresse restent distinctes")
     assert.equal(alerts, 2)
@@ -149,6 +154,12 @@ async function main() {
     assert.deepEqual((await listGed(a)).map((d: { filename: string }) => d.filename), ["permis-a.pdf"])
     assert.deepEqual((await listGed(b)).map((d: { filename: string }) => d.filename), ["permis-b.pdf"])
     assert.deepEqual(await listGed(), [])
+    const receipt = issueGedUploadReceipt({
+      userId: user.id, doProjectScope: a, type: "permis_construire",
+      bucket: "ged-fictive", storagePath: `ged/${user.id}/do/${a}/permis_construire/fichier.pdf`,
+      size: 4_000_000, mimeType: "application/pdf", filename: "fichier.pdf",
+    }, process.env.NEXTAUTH_SECRET)
+    assert.equal((await upload.POST(body(`/api/documents/uploaded/upload?projet=${b}`, { confirm: true, receipt }))).status, 400)
 
     current = other
     for (const result of [
@@ -172,6 +183,9 @@ async function main() {
     assert.equal(contractA.signatureLink, repeatedA.signatureLink)
     assert.notEqual(contractA.contract.id, contractB.contract.id)
     assert.notEqual(contractA.signatureLink, contractB.signatureLink)
+    for (const [result, projectId] of [[contractA, a], [contractB, b]] as const) {
+      assert.equal(new URL(result.signatureLink).searchParams.get("next"), `/espace-client#do-project-${projectId}`)
+    }
     assert.equal(await prisma.pendingSignature.count({ where: { userId: user.id } }), 2)
     const rows = await prisma.insuranceContract.findMany({ where: { userId: user.id } })
     assert.equal(rows.length, 2)

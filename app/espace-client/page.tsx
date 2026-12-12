@@ -665,7 +665,8 @@ export default function EspaceClientPage() {
                   </div>
                   {action.href.startsWith("#") ? (
                     <a
-                      href={action.href}
+                      href={action.href === "#contrats-plateforme" && standaloneContracts.length === 0 && doProjects?.length
+                        ? "#dossiers-do" : action.href}
                       className="inline-flex items-center justify-center rounded-xl bg-[#0284c7] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0369a1]"
                     >
                       Continuer
@@ -880,7 +881,8 @@ export default function EspaceClientPage() {
               {standaloneContracts.map((c) => (
                 <li
                   key={c.id}
-                  className="p-4 rounded-xl bg-white border border-[#e5e5e5] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+                  id={`contrat-plateforme-${c.id}`}
+                  className="scroll-mt-24 p-4 rounded-xl bg-white border border-[#e5e5e5] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
                 >
                   <div>
                     <p className="font-mono text-sm text-[#0a0a0a]">{c.contractNumber}</p>

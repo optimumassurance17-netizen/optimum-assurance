@@ -54,7 +54,7 @@ function QuestionnaireDoEtude() {
           Les réponses de la demande de devis de ce chantier sont reprises ci-dessous lorsque c&apos;est possible.
         </p>
         {projectId !== undefined && <Link href="/espace-client#dossiers-do" className="mb-5 inline-flex text-blue-700">Retour aux dossiers DO</Link>}
-        {projectId !== undefined && <div className="mb-8"><GedUpload key={projectId} doProjectId={projectId} /></div>}
+        {projectId !== undefined && <div id="pieces-do" className="mb-8 scroll-mt-24"><GedUpload key={projectId} doProjectId={projectId} /></div>}
         <FormulaireDoEtudeEspaceClient key={projectId ?? "historique"} projectId={projectId} />
       </div>
     </main>

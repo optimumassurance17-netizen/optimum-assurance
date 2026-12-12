@@ -103,6 +103,9 @@ export async function POST(request: NextRequest) {
     }
     async function respondWithExistingDoContract(existing: NonNullable<typeof doProject>["contract"]) {
       if (!existing) throw new Error("Contrat DO introuvable")
+      if (existing.userId !== session?.user?.id) {
+        return NextResponse.json({ error: "Dossier introuvable" }, { status: 404 })
+      }
       let signatureLink: string | null = null
       if (existing.status !== "rejected") {
         const signature = await openDoQuoteSignatureForClient(existing.id)
@@ -285,6 +288,7 @@ export async function POST(request: NextRequest) {
       targetId: contract.id,
       details: {
         consentLogId: ddaCheck.log.id,
+        doProjectId,
         acceptedAt: ddaCheck.log.acceptedAt,
         page: ddaCheck.log.page,
         productLogged: ddaCheck.log.produit,

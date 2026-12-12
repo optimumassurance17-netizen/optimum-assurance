@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { useEffect } from "react"
 import { InsuranceContractPdfLinks } from "@/components/insurance/InsuranceContractPdfLinks"
 import { PayInsuranceContractButton } from "@/components/insurance/PayInsuranceContractButton"
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
@@ -18,7 +19,12 @@ export function DoProjects({
   pendingSignatures: { contractNumero?: string | null; signatureLink: string }[]
   unavailable: boolean
 }) {
+  useEffect(() => {
+    const anchor = window.location.hash.slice(1)
+    if (anchor.startsWith("do-project-")) document.getElementById(anchor)?.scrollIntoView()
+  }, [projects])
   const contractsById = new Map(contracts.map((contract) => [contract.id, contract]))
+  const legacyContracts = contracts.filter((contract) => contract.productType === "do" && !contract.doProjectId)
   return (
     <section id="dossiers-do" className="mb-8 scroll-mt-24 rounded-2xl border border-[#bfdbfe] bg-[#eff6ff] p-5 text-[#0a0a0a]">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -28,7 +34,7 @@ export function DoProjects({
         </Link>
       </div>
       {unavailable && <p className="mt-3 text-sm text-red-700">Impossible de charger les demandes. Réessayez en actualisant la page.</p>}
-      {projects.length > 0 && (
+      {(projects.length > 0 || legacyContracts.length > 0) && (
         <ul className="mt-4 space-y-3">
           {projects.map((project) => {
             const contract = project.contractId ? contractsById.get(project.contractId) : undefined
@@ -40,10 +46,11 @@ export function DoProjects({
               ? actionable && !contract.quoteSigned ? "Devis à signer" : frenchStatusLabel(contract.status)
               : project.contractId ? "Devis émis" : "Demande reçue"
             return (
-              <li key={project.id} className="rounded-xl border border-blue-100 bg-white p-4">
+              <li key={project.id} id={`do-project-${project.id}`} className="scroll-mt-24 rounded-xl border border-blue-100 bg-white p-4">
                 <h3 className="font-bold">{project.title}</h3>
                 <p className="text-sm">{project.address}</p>
-                <p className="mb-3 text-sm"><strong>{status}</strong> · {contract?.contractNumber ?? project.estimationNumber ?? `Demande ${project.id}`}</p>
+                <p className="text-sm"><strong>{status}</strong>{contract && ` · ${contract.contractNumber}`}</p>
+                <p className="mb-3 break-all text-xs text-[#475569]">Réf. demande {project.id}</p>
                 {contract?.rejectedReason && <p className="mb-2 text-sm text-red-700">{contract.rejectedReason}</p>}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   {project.estimationNumber && (
@@ -67,6 +74,14 @@ export function DoProjects({
               </li>
             )
           })}
+          {legacyContracts.map((contract) => (
+            <li key={contract.id} className="rounded-xl border border-blue-100 bg-white p-4">
+              <h3 className="font-bold">{contract.projectName || "Chantier dommage ouvrage"}</h3>
+              {contract.projectAddress && <p className="text-sm">{contract.projectAddress}</p>}
+              <p className="mb-2 text-sm"><strong>{frenchStatusLabel(contract.status)}</strong> · {contract.contractNumber}</p>
+              <a className={linkStyle} href={`#contrat-plateforme-${contract.id}`}>Voir les documents et actions</a>
+            </li>
+          ))}
         </ul>
       )}
     </section>
