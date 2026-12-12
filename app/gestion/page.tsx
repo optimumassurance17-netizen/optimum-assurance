@@ -3000,6 +3000,12 @@ export default function GestionPage() {
               >
                 Attestations décennales 2027
               </Link>
+              <Link
+                href="/gestion/controle-technique"
+                className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#222] text-gray-200 border border-gray-600 hover:bg-[#333]"
+              >
+                Contrôle technique
+              </Link>
               {data.paymentReview ? (
                 <a
                   href="#paiements-a-verifier"

@@ -94,6 +94,7 @@ installModule("../lib/insurance-contract-service.ts", {})
 installModule("../lib/client-echeance-service.ts", {})
 installModule("../lib/prisma.ts", {
   prisma: {
+    adminActivityLog: { createMany: async () => ({ count: 1 }) },
     $transaction: async (fn: (tx: object) => unknown) => fn({
       $executeRaw: async () => {},
       payment: { findMany: async () => [] },

@@ -25,6 +25,7 @@ import { factureDecennaleLignes, factureDoLignes } from "@/lib/facture-montants"
 import { finalizeDecennaleCardAttestation } from "@/lib/decennale-paid-attestation"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
 import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
+import { recordMollieWebhookIncident } from "@/lib/operational-control"
 
 function mollieLookupFailure(error: unknown) {
   if (error && typeof error === "object" && "statusCode" in error && error.statusCode === 404) {
@@ -43,6 +44,7 @@ export function HEAD() {
 }
 
 export async function POST(request: NextRequest) {
+  let incidentReference: string | null = null
   try {
     const { searchParams } = new URL(request.url)
     let paymentId = searchParams.get("id")?.trim() || null
@@ -78,10 +80,12 @@ export async function POST(request: NextRequest) {
     if (!paymentId || paymentId.length > 128 || !/^(?:tr|pl)_[A-Za-z0-9]+$/.test(paymentId)) {
       return NextResponse.json({ received: true, acknowledged: "no_payment_id" })
     }
+    incidentReference = paymentId
 
     const apiKey = process.env.MOLLIE_API_KEY
     if (!apiKey) {
       console.error("[webhook] MOLLIE_API_KEY manquant — configurez Vercel pour les vrais webhooks")
+      await recordMollieWebhookIncident("lookup", null)
       return NextResponse.json({ error: "Vérification Mollie indisponible, notification à rejouer." }, { status: 503 })
     }
 
@@ -99,7 +103,9 @@ export async function POST(request: NextRequest) {
         paymentId = paidChild.id
       } catch (e) {
         console.warn("[webhook] lien carte illisible:", paymentId)
-        return mollieLookupFailure(e)
+        const reply = mollieLookupFailure(e)
+        if (reply.status === 503) await recordMollieWebhookIncident("lookup", null)
+        return reply
       }
     }
 
@@ -108,9 +114,12 @@ export async function POST(request: NextRequest) {
       payment = await mollieClient.payments.get(paymentId)
     } catch (e) {
       console.warn("[webhook] payments.get impossible:", paymentId)
-      return mollieLookupFailure(e)
+      const reply = mollieLookupFailure(e)
+      if (reply.status === 503) await recordMollieWebhookIncident("lookup", null)
+      return reply
     }
     if (payment.id !== paymentId) {
+      await recordMollieWebhookIncident("reference", null)
       return NextResponse.json({ error: "Référence Mollie incohérente" }, { status: 503 })
     }
     const remoteMetadata = stringMapFromUnknown(payment.metadata)
@@ -147,6 +156,7 @@ export async function POST(request: NextRequest) {
     if (payment.status === "paid") {
       if (payment.amount?.currency !== "EUR" || !/^\d+\.\d{2}$/.test(payment.amount.value) || Number(payment.amount.value) <= 0) {
         console.warn("[webhook] montant Mollie à vérifier", paymentId)
+        await recordMollieWebhookIncident("amount", paymentId)
         return NextResponse.json({ received: true, acknowledged: "invalid_amount" })
       }
       if (metadata.type === "insurance_contract" && metadata.insuranceContractId) {
@@ -157,6 +167,7 @@ export async function POST(request: NextRequest) {
           amount
         )
         if (!result.ok) {
+          await recordMollieWebhookIncident("contract", paymentId)
           const noRetry =
             result.error === "NOT_FOUND" ||
             result.error === "INVALID_STATE_FOR_PAYMENT" ||
@@ -586,6 +597,7 @@ export async function POST(request: NextRequest) {
         }
       }
       if (retryDecennaleFinalization) {
+        await recordMollieWebhookIncident("finalization", paymentId)
         return NextResponse.json({ error: "Finalisation décennale à réessayer" }, { status: 503 })
       }
     } else if (payment.status === "failed") {
@@ -608,6 +620,7 @@ export async function POST(request: NextRequest) {
     console.error("[webhook] opération à rejouer", {
       errorName: error instanceof Error ? error.name : "UnknownError",
     })
+    await recordMollieWebhookIncident("error", incidentReference)
     return NextResponse.json({ error: "Erreur webhook" }, { status: 500 })
   }
 }
