@@ -6,28 +6,30 @@ import { DO_SEO } from "@/lib/dommage-ouvrage-seo"
 import {
   seoBreadcrumbListNode,
   seoFaqPageNode,
+  seoInsuranceBrokerageServiceNode,
   seoJsonLdGraph,
   seoWebPageNode,
 } from "@/lib/seo-jsonld-helpers"
 import { SITE_URL } from "@/lib/site-url"
-import { truncateForDescription } from "@/lib/seo-metadata-utils"
 import { absoluteBrandTitle } from "@/lib/seo-title"
 import { buildTrackedHref } from "@/lib/conversion-tracking"
 
 const baseUrl = SITE_URL
+const path = "/dommage-ouvrage"
+const canonical = `${baseUrl}${path}`
+const pageName = "Assurance dommages-ouvrage : profils et garanties"
+const title = absoluteBrandTitle(pageName)
+const description =
+  "Identifiez l’assurance dommages-ouvrage adaptée à votre chantier : particulier, auto-construction, promoteur ou formule clos et couvert."
 
 export const metadata = {
-  title: absoluteBrandTitle("Dommage ouvrage | Profils couverts et devis en ligne"),
-  description: truncateForDescription(
-    "Assurance dommage ouvrage : auto-construction, particulier faisant construire, constructeur-promoteur et garantie clos et couvert. Comparez les profils couverts et demandez votre devis.",
-    158
-  ),
-  alternates: { canonical: `${baseUrl}/dommage-ouvrage` },
+  title,
+  description,
+  alternates: { canonical },
   openGraph: {
-    url: `${baseUrl}/dommage-ouvrage`,
-    title: "Dommage ouvrage | Profils couverts et devis en ligne | Optimum Assurance",
-    description:
-      "Découvrez les profils dommage ouvrage couverts et orientez-vous vers la bonne demande de devis.",
+    url: canonical,
+    title: title.absolute,
+    description,
     locale: "fr_FR",
     siteName: "Optimum Assurance",
     type: "website",
@@ -35,13 +37,13 @@ export const metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Dommage ouvrage | Profils couverts | Optimum Assurance",
-    description: "Auto-construction, particulier, promoteur, clos et couvert : trouvez le bon profil DO.",
+    title: title.absolute,
+    description,
     images: [`${baseUrl}/opengraph-image`],
   },
 }
 
-const HUB_DO_FAQ = [
+const HUB_DO_FAQ: readonly { q: string; r: string; id?: string }[] = [
   {
     q: "Quelle est la différence entre assurance dommage ouvrage et assurance décennale ?",
     r: "L’assurance dommages-ouvrage est souscrite par le maître d'ouvrage (particulier, promoteur) pour préfinancer les réparations sans recherche de responsabilité : l'assureur se prononce en principe sous 60 jours et présente une offre d'indemnité sous 90 jours. L'assurance décennale est souscrite par les artisans et entreprises du BTP pour garantir leur propre responsabilité pendant 10 ans.",
@@ -52,24 +54,34 @@ const HUB_DO_FAQ = [
   },
   {
     q: "Combien coûte une assurance dommage ouvrage ?",
-    r: "La prime unique est généralement comprise entre 1,5 % et 3,5 % du montant total des travaux, selon la nature du sol, les contrôles techniques et le choix entre formule complète ou formule allégée clos et couvert.",
+    r: "La prime dépend notamment du coût des travaux, du projet et des garanties demandées. Le devis est établi à partir des informations de votre chantier.",
   },
   {
     q: "Pourquoi choisir la formule clos et couvert ?",
-    r: "La formule clos et couvert protège l'ossature et l'enveloppe étanche du bâtiment (terrassement, gros œuvre, charpente, toiture, menuiseries extérieures). Elle permet de réduire la prime jusqu'à 30 % à 40 % par rapport à une couverture totale.",
+    r: "La formule clos et couvert protège l'ossature et l'enveloppe étanche du bâtiment (terrassement, gros œuvre, charpente, toiture, menuiseries extérieures).",
+  },
+  {
+    id: "tous-risques-chantier",
+    q: "L’assurance tous risques chantier (TRC) est-elle incluse dans la dommages-ouvrage ?",
+    r: "Non. La TRC est une option à demander dans le devis dommages-ouvrage. Elle vise les dommages aux biens pendant la construction et est réservée au maître d’ouvrage dans ce formulaire.",
   },
 ] as const
 
 const dommageOuvrageHubJsonLd = seoJsonLdGraph([
   seoBreadcrumbListNode([
     { name: "Accueil", path: "/" },
-    { name: "Dommage ouvrage", path: "/dommage-ouvrage" },
+    { name: "Assurance dommages-ouvrage", path },
   ]),
   seoWebPageNode({
-    path: "/dommage-ouvrage",
-    name: "Assurance dommage ouvrage",
-    description:
-      "Hub dommage ouvrage : profils couverts, explications et accès au devis en ligne.",
+    path,
+    name: pageName,
+    description,
+  }),
+  seoInsuranceBrokerageServiceNode({
+    path,
+    name: "Assurance dommages-ouvrage",
+    serviceType: "Courtage en assurance dommages-ouvrage",
+    description,
   }),
   seoFaqPageNode(HUB_DO_FAQ),
 ])
@@ -88,11 +100,11 @@ export default function DommageOuvrageHubPage() {
       <Header />
 
       <div className="mx-auto max-w-5xl px-6 py-14">
-        <Breadcrumb items={[{ label: "Accueil", href: "/" }, { label: "Dommage ouvrage" }]} />
+        <Breadcrumb items={[{ label: "Accueil", href: "/" }, { label: "Assurance dommages-ouvrage" }]} />
 
         <div className="mb-10">
           <h1 className="mb-4 text-3xl font-bold text-[#0a0a0a] md:text-4xl">
-            Assurance dommage ouvrage : profils couverts
+            {pageName}
           </h1>
           <p className="max-w-3xl text-lg leading-relaxed text-[#171717]">
             Cette page regroupe les principaux profils dommage ouvrage traités sur le site :{" "}
@@ -143,8 +155,8 @@ export default function DommageOuvrageHubPage() {
         <div className="mt-10 rounded-2xl border border-[#e5e5e5] bg-white p-6 shadow-sm">
           <h2 className="mb-4 text-xl font-bold text-[#0a0a0a]">Questions fréquentes sur l’assurance dommages-ouvrage</h2>
           <div className="space-y-4">
-            {HUB_DO_FAQ.map((faq, i) => (
-              <div key={i} className="border-b border-[#e5e5e5] pb-4 last:border-0 last:pb-0">
+            {HUB_DO_FAQ.map((faq) => (
+              <div key={faq.q} id={faq.id} className="scroll-mt-24 border-b border-[#e5e5e5] pb-4 last:border-0 last:pb-0">
                 <h3 className="font-semibold text-[#0a0a0a] mb-1.5 text-base">{faq.q}</h3>
                 <p className="text-[#171717] text-sm leading-relaxed">{faq.r}</p>
               </div>

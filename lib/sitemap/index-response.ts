@@ -8,7 +8,6 @@ export function sitemapIndexResponse(): NextResponse {
   const xml = renderSitemapIndex(
     SITEMAPS.map((path) => ({
       url: `${SITE_URL}/${path}`,
-      lastModified: new Date(),
     }))
   )
   return new NextResponse(xml, {

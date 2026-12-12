@@ -40,7 +40,7 @@ export default function CreerComptePage() {
       })
     }
 
-    if (!isDoSouscriptionPayload(payload) && payload.tarif) {
+    if (!isDoSouscriptionPayload(payload) && payload.tarif && !payload.sourceDevisId) {
       const devisRes = await fetch("/api/documents/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -71,9 +71,17 @@ export default function CreerComptePage() {
           },
         }),
       })
+      const devisJson = await readResponseJson<{ error?: string; id?: string }>(devisRes)
       if (!devisRes.ok) {
-        const devisJson = await readResponseJson<{ error?: string }>(devisRes)
         console.warn("[creer-compte] devis non enregistré", devisJson.error || devisRes.status)
+      } else if (devisJson.id) {
+        const linked = { ...payload, sourceDevisId: devisJson.id }
+        sessionStorage.setItem(STORAGE_KEYS.souscription, JSON.stringify(linked))
+        // /signature privilégie une session de signature existante.
+        if (sessionStorage.getItem(STORAGE_KEYS.signature)) {
+          sessionStorage.setItem(STORAGE_KEYS.signature, JSON.stringify(linked))
+        }
+        payload = linked
       }
     }
 

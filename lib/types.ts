@@ -33,6 +33,8 @@ export interface SouscriptionData extends DevisData {
   telephone: string
   representantLegal: string
   civilite: "M" | "Mme" | "Mlle"
+  /** Identifiant du devis décennale enregistré, avant signature. */
+  sourceDevisId?: string
   /** Après `/api/sign/create-request` : identifiant de la demande locale. */
   signatureRequestId?: string
   /** Données contrat pour mandat / paiement (post-signature). */
@@ -51,6 +53,7 @@ export interface SouscriptionData extends DevisData {
 /** Souscription plateforme — dommage ouvrage (sessionStorage → création contrat + Paiement). */
 export interface DoSouscriptionInsurancePayload {
   productType: "do"
+  doProjectId?: string
   /** Optionnel pour les particuliers maîtres d’ouvrage sans société. */
   siret?: string
   qualiteMaitreOuvrage?: string

@@ -121,7 +121,7 @@ export function leadHasIssuedDoQuote(email: string, quotedEmails: ReadonlySet<st
 
 /** Sans recherche : seulement les demandes sans fiche, plus la ligne ouverte par un lien direct. Avec recherche, ou pour la liste complète : toutes les demandes qui correspondent. L'ordre est celui d'arrivée. */
 export function visibleDoDevisLeads<
-  T extends DoLeadSearchFields & { id?: string; createdAt?: Date | string | null },
+  T extends DoLeadSearchFields & { id?: string; createdAt?: Date | string | null; scoped?: boolean; hasDevis?: boolean },
 >(
   leads: T[],
   knownEmails: ReadonlySet<string>,
@@ -134,6 +134,7 @@ export function visibleDoDevisLeads<
     if (pinned && lead.id === pinned) return doLeadMatchesSearch(lead, query)
     if (!doLeadMatchesSearch(lead, query)) return false
     if (query.trim() || includeWithFiche) return true
+    if (lead.scoped) return !lead.hasDevis
     const email = lead.email.trim().toLowerCase()
     return Boolean(email) && !knownEmails.has(email)
   })
@@ -145,6 +146,8 @@ export type DoDevisLeadActionInput = {
   email: string
   data?: string | null
   createdAt: Date
+  scoped?: boolean
+  hasDevis?: boolean
 }
 
 export type DoDevisDashboardAction = {
@@ -184,6 +187,7 @@ export function selectDoDevisDashboardActions(
       if (!Number.isFinite(created) || created < windowStart) return false
       const email = lead.email.trim().toLowerCase()
       if (!email) return false
+      if (lead.scoped) return !lead.hasDevis
       return !knownEmails.has(email)
     })
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())

@@ -37,3 +37,7 @@ export function signatureFlowLabel(flow: PendingSignatureFlow, produitLabel?: st
 
 export const DO_QUOTE_SIGNATURE_REQUIRED_ERROR = "Signez le devis avant le virement."
 export const DO_QUOTE_AFTER_SIGN_PATH = "/espace-client?suite=do"
+
+export function doQuoteAfterSignPath(projectId?: string | null): string {
+  return projectId ? `/espace-client#do-project-${encodeURIComponent(projectId)}` : DO_QUOTE_AFTER_SIGN_PATH
+}

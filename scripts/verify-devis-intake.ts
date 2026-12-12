@@ -187,7 +187,7 @@ before(
   "un devis DO déjà ouvert pour la même adresse est réutilisé"
 )
 assert(gestionDo.includes("reused: true"), "la création gestion signale le devis déjà ouvert")
-assert(page.includes("existe déjà pour cette adresse"), "la gestion prévient que le devis existe déjà")
+assert(page.includes("existe déjà pour ce chantier"), "la gestion prévient que le devis existe déjà")
 
 assert(dashboard.includes("sortRequestsByArrival"), "les listes de devis sont remises dans l'ordre d'arrivée")
 assert(dashboard.includes('orderBy: { createdAt: "desc" }'), "la lecture garde les demandes récentes avant de les trier")

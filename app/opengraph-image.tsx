@@ -39,12 +39,11 @@ export default function Image() {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              fontSize: 28,
-              fontWeight: "bold",
-              color: "white",
             }}
           >
-            O
+            <svg width="60" height="60" viewBox="0 0 96 96">
+              <path fill="#fff" fillRule="evenodd" d="M48 23c-14 0-24 10-24 25s10 25 24 25 24-10 24-25-10-25-24-25Zm0 10c8 0 13 6 13 15s-5 15-13 15-13-6-13-15 5-15 13-15Z" />
+            </svg>
           </div>
           <span style={{ fontSize: 36, fontWeight: "bold", color: "#0a0a0a" }}>
             Optimum Assurance
@@ -54,7 +53,7 @@ export default function Image() {
           Assurance décennale BTP en ligne
         </p>
         <p style={{ fontSize: 24, color: "#404040", marginTop: 16 }}>
-          Devis en 3 minutes • Attestation après validation
+          Devis en ligne • Attestation après validation
         </p>
       </div>
     ),

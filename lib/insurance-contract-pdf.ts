@@ -190,9 +190,10 @@ async function generateSimpleInvoicePdf(c: InsuranceContract): Promise<Uint8Arra
 export type DocPdfType = "quote" | "fic" | "policy" | "certificate" | "invoice" | "schedule"
 
 async function loadSignedQuotePdfBytes(storageKey: string, contract: InsuranceContract): Promise<Uint8Array> {
-  const { LOCAL_DOCUMENT_KEY_PREFIX, LOCAL_SIGNED_DOCUMENT_TYPE, LOCAL_SIGNED_PDF_KEY, MAX_LOCAL_SIGNED_PDF_BYTES, decodeStoredPdfBase64, readContractObject } =
+  const { LOCAL_DOCUMENT_KEY_PREFIX, LOCAL_SIGNED_DOCUMENT_TYPE, readContractObject } =
     await import("@/lib/esign/local-signature-fallback")
   if (storageKey.startsWith(LOCAL_DOCUMENT_KEY_PREFIX)) {
+    const { readSignedPdf, SignedPdfUnavailableError } = await import("@/lib/esign/read-signed-pdf")
     const id = storageKey.slice(LOCAL_DOCUMENT_KEY_PREFIX.length).trim()
     const { prisma } = await import("@/lib/prisma")
     const doc = id
@@ -204,13 +205,9 @@ async function loadSignedQuotePdfBytes(storageKey: string, contract: InsuranceCo
     const stored = doc?.type === LOCAL_SIGNED_DOCUMENT_TYPE &&
       (contract.userId === null || doc.userId === contract.userId) ? readContractObject(doc.data) : null
     if (contract.productType === "do" && stored?.insuranceContractId !== contract.id) {
-      throw new Error("Fichier PDF signé introuvable pour ce dossier.")
+      throw new SignedPdfUnavailableError()
     }
-    const bytes = decodeStoredPdfBase64(stored?.[LOCAL_SIGNED_PDF_KEY], MAX_LOCAL_SIGNED_PDF_BYTES)
-    if (!bytes) {
-      throw new Error("Fichier PDF signé introuvable.")
-    }
-    return bytes
+    return readSignedPdf(stored)
   }
 
   const supabase = createSupabaseServiceClient()

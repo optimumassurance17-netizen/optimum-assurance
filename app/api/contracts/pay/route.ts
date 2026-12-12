@@ -1,24 +1,25 @@
+import { createHash } from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
-import { Prisma } from "@/lib/prisma-client"
 import { createMollieClient, Locale, PaymentMethod } from "@mollie/api-client"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
-import {
-  mollieExpectedAmountForInsuranceContract,
-  premiumMatchesMollieAmount,
-} from "@/lib/insurance-contract-service"
+import { mollieExpectedAmountForInsuranceContract } from "@/lib/insurance-contract-service"
 import { insuranceContractPayLockKeys } from "@/lib/insurance-contract-pay-lock"
+import { inspectContractPaymentAttempts } from "@/lib/insurance-contract-payment-review"
+import { assertDecennaleCompanyCoverage, companySiren, DecennaleCompanyConflict } from "@/lib/decennale-company-contracts"
+import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
+import { finValiditeDecennale } from "@/lib/decennale-validite"
 import { getMolliePublicBaseUrl } from "@/lib/mollie-public-base-url"
 import { getInsuranceProductLabel } from "@/lib/insurance-product"
 import {
   DO_QUOTE_SIGNATURE_REQUIRED_ERROR,
   doQuotePaymentAllowed,
 } from "@/lib/do-quote-signature-rules"
+import { lockDecennaleQuoteDossier, platformDecennalePaymentHasReplacedQuote } from "@/lib/decennale-quote-replacement.server"
+import { REPLACED_DECENNALE_QUOTE_ERROR } from "@/lib/decennale-quote-replacement-rules"
 
-/** Statuts Mollie pour lesquels le client peut encore utiliser le même paiement. */
-const MOLLIE_REUSABLE_STATUSES = new Set(["open", "pending", "authorized"])
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const CONTRACT_ID_RE = /^[a-z0-9]{10,64}$/i
 
@@ -75,14 +76,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: DO_QUOTE_SIGNATURE_REQUIRED_ERROR }, { status: 409 })
     }
 
-    const amount = mollieExpectedAmountForInsuranceContract(
-      contractPreview.productType,
-      contractPreview.premium
-    )
-    if (amount <= 0) {
-      return NextResponse.json({ error: "Montant invalide" }, { status: 400 })
-    }
-
     const email = session.user.email?.trim().toLowerCase()
     if (!email || !EMAIL_RE.test(email)) {
       return NextResponse.json({ error: "Email requis" }, { status: 400 })
@@ -97,6 +90,7 @@ export async function POST(request: NextRequest) {
     const contractIdLocked = contractPreview.id
 
     const payload = await prisma.$transaction(async (tx) => {
+      if (contractPreview.productType === "decennale") await lockDecennaleQuoteDossier(tx, userId)
       const [k1, k2] = insuranceContractPayLockKeys(contractIdLocked)
       await tx.$executeRawUnsafe(
         "SELECT pg_advisory_xact_lock($1::integer, $2::integer)",
@@ -118,44 +112,35 @@ export async function POST(request: NextRequest) {
       if (!contract) {
         return { type: "gone" as const }
       }
+      if (contract.productType === "decennale" && await platformDecennalePaymentHasReplacedQuote(tx, userId, contract)) {
+        return { type: "quote-replaced" as const }
+      }
+      if (!doQuotePaymentAllowed(contract.productType, contract.signedQuoteStorageKey)) return { type: "unsigned" as const }
+      const recurrent = contract.status === CONTRACT_STATUS.active && contract.productType === "rc_fabriquant"
+      if (!recurrent && contract.paidAt) return { type: "review" as const }
+      if (contract.productType === "decennale") {
+        const now = new Date()
+        await assertDecennaleCompanyCoverage(tx, {
+          siren: companySiren(contract.siret), exceptId: contract.id,
+          start: calendarDateInParis(now), end: calendarDateInParis(finValiditeDecennale(now)),
+        })
+      }
+      const amount = mollieExpectedAmountForInsuranceContract(contract.productType, contract.premium)
+      if (!Number.isFinite(amount) || amount <= 0) return { type: "invalid" as const }
 
       const priorPayments = await tx.contractLifecyclePayment.findMany({
         where: { contractId: contractIdLocked },
-        orderBy: { createdAt: "desc" },
-        take: 20,
+        orderBy: { molliePaymentId: "asc" },
       })
-
-      for (const row of priorPayments) {
-        if (!premiumMatchesMollieAmount(amount, row.amount)) continue
-        try {
-          const existing = await mollieClient.payments.get(row.molliePaymentId)
-          const st = existing.status as string
-
-          if (st !== row.status) {
-            await tx.contractLifecyclePayment.update({
-              where: { id: row.id },
-              data: { status: st },
-            })
-          }
-
-          if (!MOLLIE_REUSABLE_STATUSES.has(st)) continue
-
-          const remoteAmount = existing.amount?.value ? parseFloat(existing.amount.value) : 0
-          if (!premiumMatchesMollieAmount(amount, remoteAmount)) continue
-
-          const checkoutUrl = existing._links?.checkout?.href
-          if (!checkoutUrl) continue
-
-          return {
-            type: "reuse" as const,
-            id: existing.id,
-            checkoutUrl,
-            amount,
-          }
-        } catch (e) {
-          console.warn("[contracts/pay] relire Mollie", row.molliePaymentId, e)
-        }
-      }
+      const previous = await inspectContractPaymentAttempts({
+        mollie: mollieClient, contractId: contract.id, amount, attempts: priorPayments,
+        previouslyAllocatedAt: recurrent ? contract.paidAt : null,
+      })
+      if (previous.kind === "reuse") return { type: "reuse" as const, id: previous.id, checkoutUrl: previous.checkoutUrl, amount }
+      if (previous.kind === "paid" || previous.kind === "uncertain") return { type: "review" as const }
+      const idempotencyKey = createHash("sha256").update(JSON.stringify([
+        "insurance-contract", contract.id, amount.toFixed(2), priorPayments.map((row) => row.molliePaymentId),
+      ])).digest("hex")
 
       const payment = await mollieClient.payments.create({
         amount: { currency: "EUR", value: String(amount.toFixed(2)) },
@@ -169,6 +154,7 @@ export async function POST(request: NextRequest) {
         locale: Locale.fr_FR,
         billingEmail: email,
         dueDate,
+        idempotencyKey,
         metadata: {
           type: "insurance_contract",
           insuranceContractId: contract.id,
@@ -177,22 +163,12 @@ export async function POST(request: NextRequest) {
         },
       })
 
-      try {
-        await tx.contractLifecyclePayment.create({
-          data: {
-            contractId: contract.id,
-            molliePaymentId: payment.id,
-            amount,
-            status: payment.status,
-          },
-        })
-      } catch (err) {
-        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-          /* webhook ou doublon — ignorer */
-        } else {
-          throw err
-        }
-      }
+      const stored = await tx.contractLifecyclePayment.upsert({
+        where: { molliePaymentId: payment.id },
+        create: { contractId: contract.id, molliePaymentId: payment.id, amount, status: payment.status },
+        update: {},
+      })
+      if (stored.contractId !== contract.id) return { type: "review" as const }
 
       return {
         type: "new" as const,
@@ -200,10 +176,16 @@ export async function POST(request: NextRequest) {
         checkoutUrl: payment._links?.checkout?.href,
         amount,
       }
-    })
+    }, { timeout: 45_000 })
 
     if (payload.type === "gone") {
       return NextResponse.json({ error: "Contrat introuvable ou non payable" }, { status: 404 })
+    }
+    if (payload.type === "quote-replaced") return NextResponse.json({ error: REPLACED_DECENNALE_QUOTE_ERROR }, { status: 409 })
+    if (payload.type === "unsigned") return NextResponse.json({ error: DO_QUOTE_SIGNATURE_REQUIRED_ERROR }, { status: 409 })
+    if (payload.type === "invalid") return NextResponse.json({ error: "Montant invalide" }, { status: 400 })
+    if (payload.type === "review") {
+      return NextResponse.json({ error: "Un règlement est déjà enregistré ou doit être vérifié. Aucun nouveau paiement n’a été créé." }, { status: 409 })
     }
 
     if (!payload.checkoutUrl) {
@@ -217,6 +199,9 @@ export async function POST(request: NextRequest) {
       reused: payload.type === "reuse",
     })
   } catch (e) {
+    if (e instanceof DecennaleCompanyConflict) {
+      return NextResponse.json(e.forClient(userId), { status: 409 })
+    }
     console.error(e)
     return NextResponse.json({ error: "Erreur paiement" }, { status: 500 })
   }

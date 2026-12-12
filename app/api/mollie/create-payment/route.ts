@@ -14,6 +14,7 @@ import { loadSignedContratPaymentData } from "@/lib/client-dossier-excerpt"
 import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
 import { periodiciteDecennale } from "@/lib/premium"
 import { FRAIS_GESTION_PRELEVEMENT } from "@/lib/types"
+import { isReplacedDecennaleQuote, REPLACED_DECENNALE_QUOTE_ERROR } from "@/lib/decennale-quote-replacement-rules"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const ALLOWED_METHODS = new Set([
@@ -112,6 +113,29 @@ export async function POST(request: NextRequest) {
     }
     if (!ALLOWED_METHODS.has(methodRaw)) {
       return NextResponse.json({ error: "Méthode de paiement invalide" }, { status: 400 })
+    }
+
+    const quoteIds = [metadata.documentId, metadata.sourceDevisId]
+      .filter((value): value is string => typeof value === "string" && Boolean(value.trim())).map((value) => value.trim())
+    const quoteNumeros = [metadata.documentNumero, metadata.sourceDevisNumero, metadata.contractNumero, metadata.signedContractNumero, metadata.contractNumber, metadata.numero]
+      .filter((value): value is string => typeof value === "string" && Boolean(value.trim())).map((value) => value.trim())
+    const storedQuote = quoteIds.length || quoteNumeros.length
+      ? await prisma.document.findFirst({
+          where: {
+            userId: session.user.id,
+            type: "devis",
+            OR: [{ id: { in: quoteIds } }, { numero: { in: quoteNumeros } }],
+          },
+          select: { type: true, status: true },
+        })
+      : null
+    // The supported décennale payment entry point requires a signed contract, not a quote.
+    if (storedQuote || metadata.type === "devis") {
+      return NextResponse.json({
+        error: storedQuote && isReplacedDecennaleQuote(storedQuote)
+          ? REPLACED_DECENNALE_QUOTE_ERROR
+          : "Le premier règlement décennale exige un contrat signé.",
+      }, { status: 409 })
     }
 
     const mollieClient = createMollieClient({ apiKey })

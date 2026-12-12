@@ -10,7 +10,6 @@ import { syncContratAvenantDocumentsFromUser } from "@/lib/sync-user-document-id
 import { asJsonObject } from "@/lib/json-object"
 import { fetchUserDocumentReviews } from "@/lib/user-document-review"
 import { loadContratExcerpts, loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
-import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
 import { LOCAL_SIGNED_DOCUMENT_TYPE } from "@/lib/esign/local-signature-fallback"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
@@ -149,7 +148,6 @@ export async function GET(
       return NextResponse.json({ error: "Client introuvable" }, { status: 404 })
     }
 
-    await collapseDecennaleContractDuplicates({ userId: id })
     try {
       await reconcilePaidMolliePayments(id)
     } catch (error) {
@@ -185,7 +183,7 @@ export async function GET(
       }),
       prisma.userDocument.findMany({
         where: { userId: id },
-        select: { id: true, type: true, filename: true, size: true, createdAt: true },
+        select: { id: true, type: true, filename: true, size: true, createdAt: true, doProjectScope: true },
         orderBy: { type: "asc" },
       }),
       withSchemaDriftFallback(
@@ -196,6 +194,7 @@ export async function GET(
               id: true,
               contractNumber: true,
               productType: true,
+              doProjectId: true,
               createdAt: true,
               status: true,
               premium: true,
@@ -440,7 +439,7 @@ export async function GET(
     const doLead = await withSchemaDriftFallback(
       () =>
         prisma.devisDommageOuvrageLead.findFirst({
-          where: { email: { equals: user.email.trim(), mode: "insensitive" } },
+          where: { email: { equals: user.email.trim(), mode: "insensitive" }, submissionKey: null },
           orderBy: { createdAt: "desc" },
           select: { id: true },
         }),

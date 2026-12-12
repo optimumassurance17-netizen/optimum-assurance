@@ -12,31 +12,6 @@ function slugifyActivity(value: string): string {
     .replace(/^-+|-+$/g, "")
 }
 
-function categoryIntro(categorie: string): string {
-  switch (categorie) {
-    case "Gros œuvre":
-      return "Activité de gros œuvre avec exposition structurelle importante."
-    case "Structure":
-      return "Travaux de structure exigeant une attestation décennale claire avant chantier."
-    case "Toiture":
-      return "Interventions de toiture et d'enveloppe exposées aux risques d'infiltration et d'étanchéité."
-    case "Technique":
-      return "Travaux techniques du bâtiment : réseaux, fluides, électricité ou équipements."
-    case "Finition":
-      return "Activité de second œuvre nécessitant une couverture adaptée aux ouvrages réalisés."
-    case "Extérieur":
-      return "Travaux extérieurs, VRD ou aménagements liés au chantier principal."
-    case "PIB":
-      return "Profession intellectuelle du bâtiment avec exposition décennale spécifique."
-    case "Spécialisé":
-      return "Intervention spécialisée du bâtiment avec étude précise du risque."
-    case "Divers":
-      return "Activité multi-lots ou transverse du bâtiment nécessitant une analyse complète."
-    default:
-      return "Activité du bâtiment nécessitant une assurance décennale adaptée."
-  }
-}
-
 function categoryBenefits(categorie: string): string[] {
   switch (categorie) {
     case "Gros œuvre":
@@ -102,9 +77,7 @@ function categoryBenefits(categorie: string): string[] {
   }
 }
 
-function categoryFaq(categorie: string, activite: string, prixMinAnnuel: number): { q: string; r: string }[] {
-  const prixMensuelEquivalent = Math.max(50, Math.round(prixMinAnnuel / 12))
-
+function categoryFaq(categorie: string, activite: string): { q: string; r: string }[] {
   if (categorie === "PIB") {
     return [
       {
@@ -113,7 +86,7 @@ function categoryFaq(categorie: string, activite: string, prixMinAnnuel: number)
       },
       {
         q: `Quel budget prévoir pour ${activite.toLowerCase()} ?`,
-        r: `Le tarif dépend du chiffre d'affaires, de la nature des missions et de l'historique du dossier. Le niveau d'entrée observé pour cette activité démarre autour de ${prixMinAnnuel} €/an, soit environ ${prixMensuelEquivalent} €/mois en équivalent.`,
+        r: "Le tarif dépend du chiffre d'affaires, de la nature des missions et de l'historique du dossier. Le devis est établi à partir de ces informations.",
       },
     ]
   }
@@ -125,7 +98,7 @@ function categoryFaq(categorie: string, activite: string, prixMinAnnuel: number)
     },
     {
       q: `Quel prix pour une assurance décennale ${activite.toLowerCase()} ?`,
-      r: `Le prix varie selon le chiffre d'affaires, les activités déclarées et la sinistralité. Pour cette activité, le niveau d'entrée constaté démarre autour de ${prixMinAnnuel} €/an, soit environ ${prixMensuelEquivalent} €/mois en équivalent.`,
+      r: "Le prix varie selon le chiffre d'affaires, les activités déclarées et la sinistralité. Le devis tient compte de vos travaux et de votre profil.",
     },
   ]
 }
@@ -206,9 +179,12 @@ const ACTIVITY_ENTRIES: DecennaleSeoEntry[] = TARIFICATION_110_ACTIVITES.map((ac
     nom: categoryGenericName(activity.activite),
     activite: activity.activite,
     prixMin: String(prixMinMensuelEquivalent),
-    description: `${activity.activite} : assurance décennale en ligne avec devis selon chiffre d'affaires, attestation rapide et paiement mensuel. ${categoryIntro(activity.categorie)} Dès ${prixMinMensuelEquivalent} €/mois.`,
+    description:
+      activity.activite === "Photovoltaïque"
+        ? "Assurance décennale pour la pose de panneaux photovoltaïques en toiture ou au sol : activité à déclarer, exclusions et demande de devis."
+        : `${activity.activite} : vérifiez le périmètre de l’assurance décennale, les exclusions et les informations à préparer pour demander un devis.`,
     avantages: categoryBenefits(activity.categorie),
-    faq: categoryFaq(activity.categorie, activity.activite, activity.prime_min),
+    faq: categoryFaq(activity.categorie, activity.activite),
     categorie: activity.categorie,
     activiteSource: activity.activite,
     prixMinAnnuel: activity.prime_min,
@@ -533,7 +509,7 @@ const HEADTERM_ENTRIES: DecennaleSeoEntry[] = HEADTERM_SEEDS.map((seed) => {
     nom: seed.nom,
     activite: seed.activite,
     prixMin: String(prixMinMensuelEquivalent),
-    description: `${seed.descriptionLead} Dès ${prixMinMensuelEquivalent} €/mois, paiement mensuel.`,
+    description: seed.descriptionLead,
     avantages: seed.avantages,
     faq: seed.faq,
     categorie: seed.categorie,

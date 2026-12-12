@@ -1,13 +1,14 @@
 /**
  * Finalisation contrat après signature (POST /api/sign).
  */
-import { Prisma, type PendingSignature } from "@/lib/prisma-client"
+import type { PendingSignature } from "@/lib/prisma-client"
 import { prisma } from "@/lib/prisma"
 import { logAdminActivity } from "@/lib/admin-activity"
 import { getNextNumero } from "@/lib/documents"
 import { allocateNextContractNumber } from "@/lib/pdf/shared/contractNumber"
 import { SITE_URL } from "@/lib/site-url"
-import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
+import { assertDecennaleCompanyCoverage, companySiren, signedDecennaleStart } from "@/lib/decennale-company-contracts"
+import { assertActiveDecennaleSignature, lockDecennaleQuoteDossier } from "@/lib/decennale-quote-replacement.server"
 import { logContractAction } from "@/lib/insurance-contract-service"
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import { IDENTITY_DOC_KEYS, syncUserFromDocumentMergedData } from "@/lib/sync-user-document-identity"
@@ -31,14 +32,11 @@ import {
   LOCAL_SIGNED_PDF_KEY,
   MAX_LOCAL_SIGNED_PDF_BYTES,
   decodeStoredPdfBase64,
+  readContractObject,
 } from "@/lib/esign/local-signature-fallback"
-
-export type PendingFinalizeOptions = {
-  /** Objet fichier dans le bucket « signed » (PDF signé) — ancien flux Supabase */
-  signedQuoteStorageKey?: string
-  /** PDF signé conservé en base, sans Supabase */
-  localSignedPdfBase64?: string
-}
+import { sha256Hex } from "@/lib/esign/hash-pdf"
+import type { LocalSignatureArchive } from "@/lib/esign/local-signature-archive"
+import { LocalSignatureError } from "@/lib/esign/local-signature-error"
 
 function dateMoins3Mois(dateIso: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return null
@@ -49,93 +47,69 @@ function dateMoins3Mois(dateIso: string): string | null {
   return date.toISOString().split("T")[0]
 }
 
-function isUniqueConstraint(error: unknown): boolean {
-  return (
-    (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") ||
-    (typeof error === "object" && error !== null && "code" in error && error.code === "P2002")
-  )
-}
-
 export type PendingFinalizeResult = {
   documentId: string | null
+  archivedDocumentHash?: string
 }
 
-/**
- * Crée le contrat décennale. Si le numéro est déjà pris, reprend le contrat de cette signature
- * ou en attribue un libre. Une pièce trop lourde est réessayée sans le PDF signé embarqué.
- */
 function isContractFromThisSignature(
-  existing: { userId: string; type: string; createdAt: Date } | null,
+  document: { userId: string; type: string },
+  data: Record<string, unknown> | null,
   userId: string,
-  pendingCreatedAt: Date
+  signatureRequestId: string,
 ): boolean {
-  if (!existing || existing.userId !== userId || existing.type !== "contrat") return false
-  return existing.createdAt.getTime() >= pendingCreatedAt.getTime() - 5_000
+  return document.userId === userId && document.type === "contrat" && data?.decennaleSignatureRequestId === signatureRequestId
 }
 
 async function createDecennaleContractDocument(
   userId: string,
   preferredNumero: string,
   contractData: Record<string, unknown>,
-  pendingCreatedAt: Date,
   signatureRequestId: string
-): Promise<{ id: string }> {
-  const keptContract = async (id: string) => {
-    try {
-      await collapseDecennaleContractDuplicates({ userId, keepDocumentId: id })
-    } catch (error) {
-      // Le contrat signé existe déjà : un nettoyage raté ne doit pas faire échouer la signature.
-      console.warn("[pending-signature-finalize] anciens contrats non retirés:", error)
-    }
-    return { id }
-  }
-
-  const already = await prisma.document.findUnique({ where: { numero: preferredNumero } })
-  if (already && isContractFromThisSignature(already, userId, pendingCreatedAt)) {
-    return keptContract(already.id)
-  }
-
-  let numero = already ? await getNextNumero("contrat") : preferredNumero
-  let data: Record<string, unknown> = contractData
-  let strippedPdf = false
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (numero !== preferredNumero) {
-      await prisma.pendingSignature.update({
-        where: { signatureRequestId },
-        data: { contractNumero: numero },
-      })
-    }
-    try {
-      const created = await prisma.document.create({
-        data: {
-          userId,
-          type: "contrat",
-          numero,
-          data: JSON.stringify(data),
-          status: "valide",
-        },
-      })
-      return keptContract(created.id)
-    } catch (error) {
-      if (isUniqueConstraint(error)) {
-        const existing = await prisma.document.findUnique({ where: { numero } })
-        if (existing && isContractFromThisSignature(existing, userId, pendingCreatedAt)) {
-          return keptContract(existing.id)
-        }
-        numero = await getNextNumero("contrat")
-        continue
+): Promise<{ id: string; archivedDocumentHash?: string }> {
+  const siren = companySiren(contractData.siret) || companySiren(contractData.siren)
+  const { [LOCAL_SIGNED_PDF_KEY]: signedPdf, ...metadata } = contractData
+  const data = { ...metadata, siren, decennaleSignatureRequestId: signatureRequestId, [LOCAL_SIGNED_PDF_KEY]: signedPdf }
+  return prisma.$transaction(async (tx) => {
+    await lockDecennaleQuoteDossier(tx, userId)
+    // A replaced quote must not be signed by a request that already loaded its PDF.
+    await assertActiveDecennaleSignature(tx, userId, signatureRequestId, contractData.sourceDevisId)
+    const occupied = await tx.document.findUnique({
+      where: { numero: preferredNumero },
+      select: { id: true, userId: true, type: true, data: true },
+    })
+    let archivedDocumentHash: string | undefined
+    if (occupied) {
+      const saved = readContractObject(occupied.data)
+      if (!isContractFromThisSignature(occupied, saved, userId, signatureRequestId)) {
+        throw new LocalSignatureError("Cette référence est déjà attribuée. Contactez votre courtier pour un nouveau lien de signature.", 409)
       }
-      if (!strippedPdf && LOCAL_SIGNED_PDF_KEY in data) {
-        const copy = { ...data }
-        delete copy[LOCAL_SIGNED_PDF_KEY]
-        data = copy
-        strippedPdf = true
-        continue
+      // Earlier releases committed the contract before consuming the invitation.
+      const proof = saved?.localSignatureAudit as { documentHash?: unknown; email?: unknown } | undefined
+      const attempted = contractData.localSignatureAudit as { email?: unknown } | undefined
+      const bytes = decodeStoredPdfBase64(saved?.[LOCAL_SIGNED_PDF_KEY], MAX_LOCAL_SIGNED_PDF_BYTES)
+      if (!bytes || typeof proof?.documentHash !== "string" || sha256Hex(bytes) !== proof.documentHash ||
+          (typeof attempted?.email === "string" && proof.email !== attempted.email)) {
+        throw new LocalSignatureError("L’intégrité du PDF signé ne peut pas être confirmée. Contactez votre courtier.", 409)
       }
-      throw error
+      archivedDocumentHash = proof.documentHash
+    } else {
+      await assertDecennaleCompanyCoverage(tx, { siren, start: signedDecennaleStart(contractData) })
     }
-  }
-  throw new Error("Création du contrat impossible.")
+    const consumed = await tx.pendingSignature.deleteMany({ where: { userId, signatureRequestId, contractNumero: preferredNumero } })
+    if (!consumed.count) throw new LocalSignatureError("Cette demande de signature n’est plus disponible.", 409)
+    if (occupied) return { id: occupied.id, archivedDocumentHash }
+    return tx.document.create({
+      data: { userId, type: "contrat", numero: preferredNumero, data: JSON.stringify(data), status: "valide" },
+      select: { id: true },
+    })
+  }).catch((error: unknown) => {
+    // Historical links may share a number even across different SIRENs.
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      throw new LocalSignatureError("Cette référence est déjà attribuée. Contactez votre courtier pour un nouveau lien de signature.", 409)
+    }
+    throw error
+  })
 }
 
 /**
@@ -144,39 +118,17 @@ async function createDecennaleContractDocument(
  */
 export async function applyPendingFinalize(
   pending: PendingSignature,
-  options?: PendingFinalizeOptions
+  archive?: LocalSignatureArchive
 ): Promise<PendingFinalizeResult> {
   const raw = JSON.parse(pending.contractData) as Record<string, unknown>
 
   if (raw.customUploadedDevisFlow === true) {
+    if (!archive || archive.signatureRequestId !== pending.signatureRequestId) {
+      throw new Error("Preuve du PDF signé manquante — finalisation impossible.")
+    }
     const user = await prisma.user.findUnique({ where: { id: pending.userId } })
     if (!user) {
       throw new Error("Utilisateur introuvable pour finaliser le devis PDF.")
-    }
-    let signedKey = options?.signedQuoteStorageKey?.trim() || ""
-    let localArchiveId: string | null = null
-    if (!signedKey && options?.localSignedPdfBase64) {
-      const signedBytes = decodeStoredPdfBase64(options.localSignedPdfBase64, MAX_LOCAL_SIGNED_PDF_BYTES)
-      if (!signedBytes) {
-        throw new Error("PDF signé illisible — finalisation impossible.")
-      }
-      const archive = await prisma.document.create({
-        data: {
-          userId: user.id,
-          type: LOCAL_SIGNED_DOCUMENT_TYPE,
-          numero: await getNextNumero(LOCAL_SIGNED_DOCUMENT_TYPE),
-          data: JSON.stringify({
-            [LOCAL_SIGNED_PDF_KEY]: options.localSignedPdfBase64,
-            signatureRequestId: pending.signatureRequestId,
-          }),
-          status: "valide",
-        },
-      })
-      localArchiveId = archive.id
-      signedKey = `${LOCAL_DOCUMENT_KEY_PREFIX}${archive.id}`
-    }
-    if (!signedKey) {
-      throw new Error("Clé du PDF signé manquante — finalisation impossible.")
     }
 
     const productType = normalizeInsurancePlatformProductType(raw.productType, "rc_fabriquant")
@@ -238,7 +190,6 @@ export async function applyPendingFinalize(
       premium = dossierConfig.montantParEcheanceTtc
       exclusionsJson = serializeAssuranceTitreContractConfig(dossierConfig)
       logDetails = {
-        signatureRequestId: pending.signatureRequestId,
         devisReference: raw.devisReference,
         produitLabel: raw.produitLabel,
         primeAnnuelleTtc: dossierConfig.primeAnnuelleTtc,
@@ -276,7 +227,6 @@ export async function applyPendingFinalize(
       premium = dossierConfig.montantParEcheanceTtc
       exclusionsJson = serializeRcFabDossierConfig(dossierConfig)
       logDetails = {
-        signatureRequestId: pending.signatureRequestId,
         devisReference: raw.devisReference,
         produitLabel: raw.produitLabel,
         periodicitePaiement: dossierConfig.periodicite,
@@ -285,9 +235,35 @@ export async function applyPendingFinalize(
       }
     }
 
-    let c: Awaited<ReturnType<typeof prisma.insuranceContract.create>>
-    try {
-      c = await prisma.insuranceContract.create({
+    const context = {
+      productType,
+      ...logDetails,
+      ...(typeof raw.sourceLeadType === "string" ? { sourceLeadType: raw.sourceLeadType } : {}),
+      ...(typeof raw.sourceLeadId === "string" ? { sourceLeadId: raw.sourceLeadId } : {}),
+    }
+    const archiveNumero = await getNextNumero(LOCAL_SIGNED_DOCUMENT_TYPE)
+    const { [LOCAL_SIGNED_PDF_KEY]: signedPdf, ...proof } = archive
+    const archiveData = JSON.stringify({
+      ...proof,
+      context: { contractNumber, ...context },
+      [LOCAL_SIGNED_PDF_KEY]: signedPdf,
+    })
+    const c = await prisma.$transaction(async (tx) => {
+      const consumed = await tx.pendingSignature.deleteMany({
+        where: { signatureRequestId: pending.signatureRequestId, userId: pending.userId },
+      })
+      if (!consumed.count) throw new LocalSignatureError("Cette demande de signature n’est plus disponible.", 409)
+
+      const signedDocument = await tx.document.create({
+        data: {
+          userId: user.id,
+          type: LOCAL_SIGNED_DOCUMENT_TYPE,
+          numero: archiveNumero,
+          data: archiveData,
+          status: "valide",
+        },
+      })
+      const contract = await tx.insuranceContract.create({
         data: {
           contractNumber,
           userId: user.id,
@@ -298,31 +274,29 @@ export async function applyPendingFinalize(
           premium,
           status: CONTRACT_STATUS.approved,
           insurerValidatedAt: new Date(),
-          signedQuoteStorageKey: signedKey,
+          signedQuoteStorageKey: `${LOCAL_DOCUMENT_KEY_PREFIX}${signedDocument.id}`,
           exclusionsJson,
         },
       })
+
+      const baseUrl = `${SITE_URL}/api/contracts/${contract.id}/pdf`
+      await tx.contractStoredDocument.createMany({
+        data: [
+          { contractId: contract.id, type: "quote", url: `${baseUrl}/quote` },
+          { contractId: contract.id, type: "policy", url: `${baseUrl}/policy` },
+        ],
+      })
+      return contract
+    })
+
+    try {
+      await logContractAction(c.id, "created_from_custom_devis_pdf", {
+        signatureRequestId: pending.signatureRequestId,
+        ...context,
+      })
     } catch (error) {
-      if (localArchiveId) {
-        await prisma.document.delete({ where: { id: localArchiveId } }).catch(() => undefined)
-      }
-      throw error
+      console.warn("[pending-signature-finalize] journal du devis personnalisé non écrit:", error)
     }
-
-    const baseUrl = `${SITE_URL}/api/contracts/${c.id}/pdf`
-    await prisma.contractStoredDocument.createMany({
-      data: [
-        { contractId: c.id, type: "quote", url: `${baseUrl}/quote` },
-        { contractId: c.id, type: "policy", url: `${baseUrl}/policy` },
-      ],
-    })
-
-    await logContractAction(c.id, "created_from_custom_devis_pdf", {
-      productType,
-      ...logDetails,
-      ...(typeof raw.sourceLeadType === "string" ? { sourceLeadType: raw.sourceLeadType } : {}),
-      ...(typeof raw.sourceLeadId === "string" ? { sourceLeadId: raw.sourceLeadId } : {}),
-    })
     if (productType === "rc_fabriquant") {
       const periodiciteLabel =
         typeof logDetails.periodicitePaiement === "string" ? logDetails.periodicitePaiement : "trimestrielle"
@@ -354,9 +328,6 @@ export async function applyPendingFinalize(
       })
     }
 
-    await prisma.pendingSignature.deleteMany({
-      where: { signatureRequestId: pending.signatureRequestId },
-    })
     return { documentId: null }
   }
 
@@ -368,9 +339,11 @@ export async function applyPendingFinalize(
     pending.userId,
     pending.contractNumero,
     contractData,
-    pending.createdAt,
     pending.signatureRequestId
   )
+  if (created.archivedDocumentHash) {
+    return { documentId: created.id, archivedDocumentHash: created.archivedDocumentHash }
+  }
 
   const identitySubset: Record<string, unknown> = {}
   for (const key of IDENTITY_DOC_KEYS) {
@@ -429,8 +402,5 @@ export async function applyPendingFinalize(
     console.warn("[pending-signature-finalize] attestation non sinistralité non créée:", error)
   }
 
-  await prisma.pendingSignature.deleteMany({
-    where: { signatureRequestId: pending.signatureRequestId },
-  })
   return { documentId: created.id }
 }

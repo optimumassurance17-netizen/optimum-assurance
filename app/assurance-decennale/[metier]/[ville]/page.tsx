@@ -120,9 +120,9 @@ export default async function MetierVillePage({
   const jsonLd = seoJsonLdGraph([
     seoBreadcrumbListNode([
       { name: "Accueil", path: "/" },
-      { name: "Devis décennale", path: "/devis" },
-      { name: `Décennale ${data.metierNom}`, path: parentPath },
-      { name: `${data.villeNom}`, path },
+      { name: "Assurance décennale", path: "/assurance-decennale" },
+      { name: data.metierNom, path: parentPath },
+      { name: data.villeNom, path },
     ]),
     ...(decision.index
       ? [
@@ -147,8 +147,8 @@ export default async function MetierVillePage({
             Accueil
           </Link>
           <span className="text-[#333333] mx-2">/</span>
-          <Link href="/devis" className="text-blue-600 hover:underline">
-            Devis
+          <Link href="/assurance-decennale" className="text-blue-600 hover:underline">
+            Assurance décennale
           </Link>
           <span className="text-[#333333] mx-2">/</span>
           <Link href={parentPath} className="text-blue-600 hover:underline">

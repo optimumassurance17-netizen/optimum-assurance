@@ -93,7 +93,7 @@ test.describe("Parcours devis → paiement → attestation", () => {
   test("Page accueil et navigation", async ({ page }) => {
     await page.goto("/")
     await expect(page).toHaveTitle("Assurance décennale BTP en ligne | Optimum Assurance")
-    await expect(page.locator("h1")).toContainText("Assurance décennale BTP en ligne, en quelques minutes")
+    await expect(page.locator("h1")).toContainText("Assurance décennale BTP : votre devis en ligne")
     await expect(page.getByRole("link", { name: "Prix de l'assurance décennale", exact: true })).toBeVisible()
 
     // Accepter les cookies si bandeau affiché

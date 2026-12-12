@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createMollieClient, PaymentMethod } from "@mollie/api-client"
-import { randomBytes } from "crypto"
 import React from "react"
 import { Document } from "@react-pdf/renderer"
 import { renderToBuffer } from "@react-pdf/renderer"
 import { FactureDecennalePDFPage, FactureDoPDFPage } from "@/lib/pdf-pages"
 import { prisma } from "@/lib/prisma"
-import { getNextNumero } from "@/lib/documents"
+import { persistMolliePaidDocuments } from "@/lib/mollie-paid-documents"
 import { sendEmail, EMAIL_TEMPLATES } from "@/lib/email"
 import {
   onSepaTrimestreFailed,
@@ -26,10 +25,7 @@ import { factureDecennaleLignes, factureDoLignes } from "@/lib/facture-montants"
 import { finalizeDecennaleCardAttestation } from "@/lib/decennale-paid-attestation"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
 import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
-
-function generateVerificationToken(): string {
-  return randomBytes(16).toString("hex")
-}
+import { recordMollieWebhookIncident } from "@/lib/operational-control"
 
 function mollieLookupFailure(error: unknown) {
   if (error && typeof error === "object" && "statusCode" in error && error.statusCode === 404) {
@@ -48,6 +44,7 @@ export function HEAD() {
 }
 
 export async function POST(request: NextRequest) {
+  let incidentReference: string | null = null
   try {
     const { searchParams } = new URL(request.url)
     let paymentId = searchParams.get("id")?.trim() || null
@@ -83,10 +80,12 @@ export async function POST(request: NextRequest) {
     if (!paymentId || paymentId.length > 128 || !/^(?:tr|pl)_[A-Za-z0-9]+$/.test(paymentId)) {
       return NextResponse.json({ received: true, acknowledged: "no_payment_id" })
     }
+    incidentReference = paymentId
 
     const apiKey = process.env.MOLLIE_API_KEY
     if (!apiKey) {
       console.error("[webhook] MOLLIE_API_KEY manquant — configurez Vercel pour les vrais webhooks")
+      await recordMollieWebhookIncident("lookup", null)
       return NextResponse.json({ error: "Vérification Mollie indisponible, notification à rejouer." }, { status: 503 })
     }
 
@@ -104,7 +103,9 @@ export async function POST(request: NextRequest) {
         paymentId = paidChild.id
       } catch (e) {
         console.warn("[webhook] lien carte illisible:", paymentId)
-        return mollieLookupFailure(e)
+        const reply = mollieLookupFailure(e)
+        if (reply.status === 503) await recordMollieWebhookIncident("lookup", null)
+        return reply
       }
     }
 
@@ -113,7 +114,13 @@ export async function POST(request: NextRequest) {
       payment = await mollieClient.payments.get(paymentId)
     } catch (e) {
       console.warn("[webhook] payments.get impossible:", paymentId)
-      return mollieLookupFailure(e)
+      const reply = mollieLookupFailure(e)
+      if (reply.status === 503) await recordMollieWebhookIncident("lookup", null)
+      return reply
+    }
+    if (payment.id !== paymentId) {
+      await recordMollieWebhookIncident("reference", null)
+      return NextResponse.json({ error: "Référence Mollie incohérente" }, { status: 503 })
     }
     const remoteMetadata = stringMapFromUnknown(payment.metadata)
     let metadata = remoteMetadata
@@ -147,6 +154,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (payment.status === "paid") {
+      if (payment.amount?.currency !== "EUR" || !/^\d+\.\d{2}$/.test(payment.amount.value) || Number(payment.amount.value) <= 0) {
+        console.warn("[webhook] montant Mollie à vérifier", paymentId)
+        await recordMollieWebhookIncident("amount", paymentId)
+        return NextResponse.json({ received: true, acknowledged: "invalid_amount" })
+      }
       if (metadata.type === "insurance_contract" && metadata.insuranceContractId) {
         const amount = payment.amount?.value ? parseFloat(payment.amount.value) : 0
         const result = await processInsuranceContractPaymentSuccess(
@@ -155,9 +167,11 @@ export async function POST(request: NextRequest) {
           amount
         )
         if (!result.ok) {
+          await recordMollieWebhookIncident("contract", paymentId)
           const noRetry =
             result.error === "NOT_FOUND" ||
             result.error === "INVALID_STATE_FOR_PAYMENT" ||
+            result.error === "DECENNALE_COMPANY_CONFLICT" ||
             result.error === "AMOUNT_MISMATCH"
           if (noRetry) {
             console.warn("[webhook] insurance_contract (ack, pas de retry utile):", result.error)
@@ -177,6 +191,9 @@ export async function POST(request: NextRequest) {
       let facturePdfAttachment: { filename: string; content: Buffer } | undefined
       let factureDecennalePdfAttachment: { filename: string; content: Buffer } | undefined
       let decennaleFactureNumero = ""
+      let doFactureCreee = false
+      const amount = payment.amount?.value ? parseFloat(payment.amount.value) : 0
+      const paidAt = new Date(payment.paidAt || payment.createdAt)
 
       // Idempotence : si le paiement est déjà enregistré comme payé, ne pas recréer attestation/facture
       const existingPayment = await prisma.payment.findUnique({
@@ -245,18 +262,6 @@ export async function POST(request: NextRequest) {
               dateEcheance: dateEcheanceStr,
             }
 
-            const numeroAttDo = await getNextNumero("attestation_do")
-            await prisma.document.create({
-              data: {
-                userId: user.id,
-                type: "attestation_do",
-                numero: numeroAttDo,
-                data: JSON.stringify(attestationData),
-                verificationToken: generateVerificationToken(),
-                status: "valide",
-              },
-            })
-
             const factureData = {
               raisonSociale: devisData.raisonSociale || user.raisonSociale || user.email,
               adresse: user.adresse,
@@ -275,16 +280,16 @@ export async function POST(request: NextRequest) {
               numeroDevis: doc.numero,
             }
 
-            const numeroFacture = await getNextNumero("facture_do")
-            await prisma.document.create({
-              data: {
-                userId: user.id,
-                type: "facture_do",
-                numero: numeroFacture,
-                data: JSON.stringify(factureData),
-                status: "valide",
-              },
+            const created = await persistMolliePaidDocuments({
+              userId: user.id, paymentId, cardLinkId, amount, paidAt, metadata,
+              documents: [
+                { type: "attestation_do", data: attestationData },
+                { type: "facture_do", data: factureData },
+              ],
             })
+            const numeroFacture = created?.facture_do
+            if (!numeroFacture) return NextResponse.json({ received: true })
+            doFactureCreee = true
 
             // Pièce jointe : facture acquittée en PDF (envoyée plus bas avec l'email)
             try {
@@ -365,7 +370,6 @@ export async function POST(request: NextRequest) {
           }
         }
         if (user && !alreadyProcessed) {
-          const amount = payment.amount?.value ? parseFloat(payment.amount.value) : 0
           const primeAnnuelle = parseFloat(metadata.primeAnnuelle || "0") || 0
           const fraisGestion = parseFloat(metadata.fraisGestion || "60") || 0
           const lignesDec = factureDecennaleLignes({
@@ -374,7 +378,7 @@ export async function POST(request: NextRequest) {
             montantPaye: amount,
             periodicite: metadata.periodicite,
           })
-          const datePaiement = new Date().toLocaleDateString("fr-FR")
+          const datePaiement = paidAt.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })
           const factureDataDec = {
             raisonSociale: metadata.raisonSociale || user.raisonSociale || user.email,
             siret: (metadata.siret || user.siret || "").replace(/\s/g, ""),
@@ -393,30 +397,24 @@ export async function POST(request: NextRequest) {
             libelleSousTitre: lignesDec.libelleSousTitre,
             datePaiement,
           }
-          const numeroFactureDec = await getNextNumero("facture_decennale")
-          await prisma.document.create({
-            data: {
-              userId: user.id,
-              type: "facture_decennale",
-              numero: numeroFactureDec,
-              data: JSON.stringify(factureDataDec),
-              status: "valide",
-            },
+          const created = await persistMolliePaidDocuments({
+            userId: user.id, paymentId, cardLinkId, amount, paidAt, metadata,
+            documents: [{ type: "facture_decennale", data: factureDataDec }],
           })
-          decennaleFactureNumero = numeroFactureDec
-          try {
+          decennaleFactureNumero = created?.facture_decennale ?? ""
+          if (decennaleFactureNumero) try {
             const pdfElDec = React.createElement(
               Document,
               {},
               React.createElement(FactureDecennalePDFPage, {
-                numero: numeroFactureDec,
+                numero: decennaleFactureNumero,
                 data: factureDataDec,
               })
             )
             // eslint-disable-next-line @typescript-eslint/no-explicit-any -- renderToBuffer attend un Document react-pdf
             const pdfBufferDec = await renderToBuffer(pdfElDec as any)
             factureDecennalePdfAttachment = {
-              filename: `facture-decennale-${numeroFactureDec}.pdf`,
+              filename: `facture-decennale-${decennaleFactureNumero}.pdf`,
               content: Buffer.from(pdfBufferDec),
             }
           } catch (e) {
@@ -467,10 +465,8 @@ export async function POST(request: NextRequest) {
       }
 
       if (user) {
-        const amount = payment.amount?.value ? parseFloat(payment.amount.value) : 0
-        const paidAt = new Date(payment.paidAt || payment.createdAt)
-        const settled =
-          cardLinkId && cardLinkId !== paymentId
+        if (metadata.type !== "devis_do" && metadata.type !== "decennale_premier_trimestre") {
+          const settled = cardLinkId && cardLinkId !== paymentId
             ? await settleStoredCardLink({
                 cardLinkId,
                 paymentId,
@@ -478,8 +474,7 @@ export async function POST(request: NextRequest) {
                 metadata,
               })
             : "missing"
-        if (settled !== "moved") {
-          await prisma.payment.upsert({
+          if (settled !== "moved") await prisma.payment.upsert({
             where: { molliePaymentId: paymentId },
             create: {
               userId: user.id,
@@ -536,7 +531,7 @@ export async function POST(request: NextRequest) {
           })
         }
 
-        if (metadata.type === "devis_do") {
+        if (metadata.type === "devis_do" && doFactureCreee) {
           const template = EMAIL_TEMPLATES.confirmationPaiementDo(
             metadata.raisonSociale || user.raisonSociale || user.email,
             metadata.documentNumero || "",
@@ -577,6 +572,7 @@ export async function POST(request: NextRequest) {
             })
           }
         } else if (
+          metadata.type !== "devis_do" &&
           metadata.type !== "decennale_premier_trimestre" &&
           metadata.type !== "regularisation" &&
           metadata.type !== "echeance_carte" &&
@@ -602,11 +598,12 @@ export async function POST(request: NextRequest) {
         }
       }
       if (retryDecennaleFinalization) {
+        await recordMollieWebhookIncident("finalization", paymentId)
         return NextResponse.json({ error: "Finalisation décennale à réessayer" }, { status: 503 })
       }
     } else if (payment.status === "failed") {
       await prisma.payment.updateMany({
-        where: { molliePaymentId: paymentId },
+        where: { molliePaymentId: paymentId, status: { not: "paid" } },
         data: { status: "failed" },
       })
     } else if (
@@ -621,7 +618,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ received: true })
   } catch (error) {
-    console.error("Erreur webhook Mollie:", error)
+    console.error("[webhook] opération à rejouer", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    })
+    await recordMollieWebhookIncident("error", incidentReference)
     return NextResponse.json({ error: "Erreur webhook" }, { status: 500 })
   }
 }

@@ -7,6 +7,7 @@ import {
   DOCUMENT_DEVIS_EDITION_ACTION,
   isPerDocumentDevisEditionType,
 } from "@/lib/devis-edition"
+import { isReplacedDecennaleQuote, REPLACED_DECENNALE_QUOTE_ERROR } from "@/lib/decennale-quote-replacement-rules"
 
 /**
  * PATCH - Autorise ou retire la modification d'un devis précis.
@@ -36,10 +37,13 @@ export async function PATCH(
 
     const document = await prisma.document.findUnique({
       where: { id },
-      select: { id: true, userId: true, type: true, numero: true },
+      select: { id: true, userId: true, type: true, numero: true, status: true },
     })
     if (!document?.userId || !isPerDocumentDevisEditionType(document.type)) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
+    }
+    if (isReplacedDecennaleQuote(document)) {
+      return NextResponse.json({ error: REPLACED_DECENNALE_QUOTE_ERROR }, { status: 409 })
     }
 
     await prisma.adminActivityLog.create({

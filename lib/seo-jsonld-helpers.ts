@@ -46,11 +46,12 @@ export function seoWebPageNode(opts: {
   path: string
   name: string
   description?: string
+  type?: "WebPage" | "ContactPage"
   breadcrumb?: Record<string, unknown>
 }): Record<string, unknown> {
   const url = seoAbsoluteUrl(opts.path)
   return {
-    "@type": "WebPage",
+    "@type": opts.type ?? "WebPage",
     "@id": `${url}#webpage`,
     url,
     name: opts.name,
@@ -59,6 +60,26 @@ export function seoWebPageNode(opts: {
     isPartOf: { "@id": seoWebsiteId },
     publisher: { "@id": seoOrgId },
     ...(opts.breadcrumb ? { breadcrumb: opts.breadcrumb } : {}),
+  }
+}
+
+/** Service de courtage ; l'organisation liée n'est pas présentée comme l'assureur. */
+export function seoInsuranceBrokerageServiceNode(opts: {
+  path: string
+  name: string
+  serviceType: string
+  description: string
+}): Record<string, unknown> {
+  const url = seoAbsoluteUrl(opts.path)
+  return {
+    "@type": "Service",
+    "@id": `${url}#service`,
+    url,
+    name: opts.name,
+    serviceType: opts.serviceType,
+    description: opts.description,
+    provider: { "@id": seoOrgId },
+    mainEntityOfPage: { "@id": `${url}#webpage` },
   }
 }
 

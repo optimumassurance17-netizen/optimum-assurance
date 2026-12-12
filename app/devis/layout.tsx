@@ -1,31 +1,30 @@
 import type { Metadata } from "next"
-import { EQ_MENSUEL_MIN } from "@/lib/decennale-affichage-tarif"
 import { SITE_URL } from "@/lib/site-url"
-import { truncateForDescription } from "@/lib/seo-metadata-utils"
+import { absoluteBrandTitle } from "@/lib/seo-title"
 
-const baseUrl = SITE_URL
+const canonical = `${SITE_URL}/devis`
+const title = absoluteBrandTitle("Simulateur de devis décennale BTP")
+const description =
+  "Calculez votre devis décennale BTP avec votre SIRET, vos activités et votre chiffre d’affaires. Tarif indicatif immédiat pour les dossiers éligibles."
 
 export const metadata: Metadata = {
-  title: "Devis assurance décennale BTP gratuit — tarif immédiat en ligne",
-  description: truncateForDescription(
-    `Obtenez votre devis assurance décennale BTP selon votre chiffre d’affaires et vos activités (plombier, électricien, maçon…). Tarif immédiat, dès ${EQ_MENSUEL_MIN} €/mois équivalent, sans engagement.`,
-    158
-  ),
-  alternates: { canonical: `${baseUrl}/devis` },
+  title,
+  description,
+  alternates: { canonical },
   openGraph: {
-    url: `${baseUrl}/devis`,
-    title: "Devis assurance décennale BTP | Tarif immédiat | Optimum Assurance",
-    description: `Tarif immédiat selon votre activité BTP. Dès ${EQ_MENSUEL_MIN} €/mois équivalent, sans engagement.`,
+    url: canonical,
+    title: title.absolute,
+    description,
     locale: "fr_FR",
     siteName: "Optimum Assurance",
     type: "website",
-    images: [{ url: `${baseUrl}/opengraph-image`, width: 1200, height: 630, alt: "Optimum Assurance" }],
+    images: [{ url: `${SITE_URL}/opengraph-image`, width: 1200, height: 630, alt: "Optimum Assurance" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Devis assurance décennale BTP | Tarif immédiat",
-    description: `Simulez votre tarif décennale BTP en ligne en quelques minutes.`,
-    images: [`${baseUrl}/opengraph-image`],
+    title: title.absolute,
+    description,
+    images: [`${SITE_URL}/opengraph-image`],
   },
 }
 

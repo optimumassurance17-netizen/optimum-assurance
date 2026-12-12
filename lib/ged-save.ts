@@ -91,24 +91,25 @@ async function removeStoredGedFile(filepath: string) {
 export async function persistGedFileRecord(input: {
   userId: string
   type: string
+  doProjectScope?: string
   filename: string
   filepath: string
   mimeType: string
   size: number
 }): Promise<{ id: string; type: string; filename: string; createdAt: Date }> {
+  const doProjectScope = input.doProjectScope ?? ""
+  const where = { userId_type_doProjectScope: { userId: input.userId, type: input.type, doProjectScope } }
   const existing = await prisma.userDocument.findUnique({
-    where: { userId_type: { userId: input.userId, type: input.type } },
+    where,
     select: { filepath: true },
   })
-  if (existing && existing.filepath !== input.filepath) {
-    await removeStoredGedFile(existing.filepath)
-  }
   const depositedAt = new Date()
-  return prisma.userDocument.upsert({
-    where: { userId_type: { userId: input.userId, type: input.type } },
+  const doc = await prisma.userDocument.upsert({
+    where,
     create: {
       userId: input.userId,
       type: input.type,
+      doProjectScope,
       filename: input.filename,
       filepath: input.filepath,
       mimeType: input.mimeType,
@@ -124,6 +125,10 @@ export async function persistGedFileRecord(input: {
     },
     select: { id: true, type: true, filename: true, createdAt: true },
   })
+  if (existing && existing.filepath !== input.filepath) {
+    await removeStoredGedFile(existing.filepath)
+  }
+  return doc
 }
 
 export async function saveGedDocumentForUser(input: {

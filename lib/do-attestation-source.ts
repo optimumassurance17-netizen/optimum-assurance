@@ -46,7 +46,7 @@ async function loadDoClientSource(userId: string): Promise<DoClientSource | null
   const email = user.email?.trim()
   if (email) {
     const row = await prisma.devisDommageOuvrageLead.findFirst({
-      where: { email: { equals: email, mode: "insensitive" } },
+      where: { email: { equals: email, mode: "insensitive" }, submissionKey: null },
       orderBy: { createdAt: "desc" },
       select: { data: true, coutTotal: true },
     })
@@ -74,7 +74,8 @@ export async function coverageLinesForDoUser(userId: string): Promise<string[]> 
 
 /** Relit la demande de devis DO du client pour compléter l'attestation, sans écrire en base. */
 export async function loadDoAttestationFacts(
-  contract: Pick<InsuranceContract, "productType" | "userId" | "projectAddress" | "activitiesJson" | "address">
+  contract: Pick<InsuranceContract, "productType" | "userId" | "projectAddress" | "activitiesJson" | "address"> &
+    Partial<Pick<InsuranceContract, "doProjectId">>
 ): Promise<DoAttestationFactsLoaded> {
   const activities = parseActivitiesJson(contract.activitiesJson)
   if (contract.productType !== "do") {
@@ -87,7 +88,26 @@ export async function loadDoAttestationFacts(
     }
   }
 
-  const source = contract.userId ? await loadDoClientSource(contract.userId) : null
+  let source: DoClientSource | null = null
+  if (contract.doProjectId) {
+    const project = await prisma.devisDommageOuvrageLead.findUnique({
+      where: { id: contract.doProjectId },
+      select: { data: true, etudeJson: true, coutTotal: true },
+    })
+    if (project) {
+      const initial = parseLeadData(project.data)
+      const etude = parseLeadData(project.etudeJson)
+      source = {
+        companyAddress: typeof initial?.adresse === "string" ? initial.adresse : null,
+        companyPostalCode: typeof initial?.codePostal === "string" ? initial.codePostal : null,
+        companyCity: typeof initial?.ville === "string" ? initial.ville : null,
+        lead: { ...initial, ...etude },
+        leadCoutTotal: project.coutTotal,
+      }
+    }
+  } else if (contract.userId) {
+    source = await loadDoClientSource(contract.userId)
+  }
   return {
     ...resolveDoAttestationFacts({
       projectAddress: contract.projectAddress,

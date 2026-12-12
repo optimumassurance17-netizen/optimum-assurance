@@ -37,6 +37,7 @@
     "test:plafond-decennale": "tsx scripts/verify-plafond-decennale.ts",
     "test:descriptifs-activites": "tsx scripts/verify-descriptifs-activites.ts",
     "test:do-attestation": "tsx scripts/verify-do-attestation.ts",
+    "test:do-projects": "tsx scripts/verify-do-projects.ts",
     "test:tarif-do": "tsx scripts/verify-tarif-do.ts",
     "test:seo-indexation": "tsx scripts/verify-seo-indexation.ts",
     "test:activity-fallback": "tsx scripts/verify-activity-hierarchy-fallback.ts",
@@ -145,10 +146,10 @@
     "cross-env": "^10.1.0",
     "dotenv": "^17.4.0",
     "eslint": "^9",
-    "eslint-config-next": "^16.2.4",
+    "eslint-config-next": "16.2.4",
     "pdf-parse": "^1.1.1",
     "prisma": "5.22.0",
-    "sharp": "^0.34.5",
+    "sharp": "^0.35.6",
     "tailwindcss": "^4",
     "tsx": "^4.21.0",
     "typescript": "^5"
@@ -166,6 +167,9 @@
     },
     "@vercel/static-config": {
       "ajv": "8.18.0"
+    },
+    "eslint-config-next": {
+      "eslint-plugin-react-hooks": "7.0.1"
     }
   }
 }

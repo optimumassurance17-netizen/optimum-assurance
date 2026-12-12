@@ -52,26 +52,18 @@ const HomeQrSection = dynamic(
   },
 )
 import { SITE_URL } from "@/lib/site-url"
-import { truncateForDescription } from "@/lib/seo-metadata-utils"
 import { getPublicContactEmail } from "@/lib/public-contact-email"
 import {
-  EQ_MENSUEL_MIN,
   EQ_MENSUEL_EXEMPLE_NETTOYAGE_TOITURE,
-  EQ_MENSUEL_EXEMPLE_TRADITIONNEL,
-  EQ_MENSUEL_EXEMPLE_OPTIMUM,
-  EQ_MENSUEL_EXEMPLE_ECONOMIE,
-  EXEMPLE_COMPARAISON_ANNUEL_TRADITIONNEL,
-  EXEMPLE_COMPARAISON_ANNUEL_OPTIMUM,
-  EXEMPLE_COMPARAISON_ECONOMIE_ANNUELLE,
   PRIME_ANNUELLE_EXEMPLE_NETTOYAGE_TOITURE,
   LEGENDE_PAIEMENT_TRIMESTRIEL,
   LEGENDE_PAIEMENT_TRIMESTRIEL_COURT,
   formatEurosFR,
 } from "@/lib/decennale-affichage-tarif"
 
-const reviewsUrl = process.env.NEXT_PUBLIC_REVIEWS_URL || "/avis"
 const contactEmail = getPublicContactEmail()
 const HOME_SEO_TITLE = "Assurance décennale BTP en ligne | Optimum Assurance"
+const HOME_SEO_DESCRIPTION = "Assurance décennale et RC professionnelle pour artisans et entreprises du BTP. Devis en ligne, signature électronique et attestation après validation."
 const HOME_DECENNALE_HERO_HREF = buildTrackedHref("/devis", {
   utmSource: "site",
   utmMedium: "home-hero",
@@ -107,16 +99,13 @@ export const metadata: Metadata = {
   title: {
     absolute: HOME_SEO_TITLE,
   },
-  description: truncateForDescription(
-    `Assurance décennale BTP obligatoire : devis en ligne en 3 minutes, attestation rapide et paiement mensuel. Pour artisans, entreprises du bâtiment et bureaux d’études. Dès ${EQ_MENSUEL_MIN} €/mois.`,
-    158
-  ),
+  description: HOME_SEO_DESCRIPTION,
   alternates: { canonical: SITE_URL },
   openGraph: {
     type: "website",
     url: SITE_URL,
     title: HOME_SEO_TITLE,
-    description: `Devis décennale BTP en 3 minutes, attestation rapide, documents conformes et paiement mensuel. Dès ${EQ_MENSUEL_MIN} €/mois.`,
+    description: HOME_SEO_DESCRIPTION,
     locale: "fr_FR",
     siteName: "Optimum Assurance",
     images: [{ url: `${SITE_URL}/opengraph-image`, width: 1200, height: 630, alt: "Optimum Assurance — assurance décennale BTP" }],
@@ -124,7 +113,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: HOME_SEO_TITLE,
-    description: `Devis décennale BTP en 3 minutes, attestation rapide et paiement mensuel. Dès ${EQ_MENSUEL_MIN} €/mois.`,
+    description: HOME_SEO_DESCRIPTION,
     images: [`${SITE_URL}/opengraph-image`],
   },
 }
@@ -168,14 +157,14 @@ export default function Home() {
             <div>
               {/* H1 en premier dans le DOM : accélère la détection / peinture LCP sur mobile */}
               <h1 className="text-4xl md:text-5xl lg:text-[3.25rem] font-bold tracking-tight leading-[1.08] mb-5 text-slate-900">
-                Assurance décennale BTP en ligne, en quelques minutes
+                Assurance décennale BTP : votre devis en ligne
               </h1>
               <div className="mb-5">
                 <DelegationLegalLine className="max-w-xl" />
               </div>
               <div className="flex flex-wrap gap-2 mb-6">
                 <span className="inline-flex items-center rounded-full bg-emerald-800 px-3 py-1.5 text-xs font-bold text-white shadow-sm">
-                  Attestation rapide
+                  Attestation après validation
                 </span>
                 <span className="inline-flex items-center rounded-full bg-slate-900 px-3 py-1.5 text-xs font-bold text-white">
                   Sans engagement
@@ -186,7 +175,7 @@ export default function Home() {
                 conformes.
               </p>
               <p className="text-slate-800 mb-2 font-semibold">
-                dès {EQ_MENSUEL_MIN} €/mois — plomberie, électricité, peinture…
+                Un tarif calculé selon vos activités et votre dossier
               </p>
               <p className="mb-10 text-sm text-slate-700 max-w-lg">{LEGENDE_PAIEMENT_TRIMESTRIEL}</p>
               <div className="flex flex-col sm:flex-row gap-4">
@@ -213,11 +202,8 @@ export default function Home() {
                 <span className="mb-4 inline-block rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
                   Attestation après validation
                 </span>
-                <p className="mb-1 text-sm font-medium text-slate-700">À partir de</p>
-                <p className="mb-1 text-4xl font-bold text-slate-900 md:text-5xl tabular-nums min-h-[1.2em]">
-                  {EQ_MENSUEL_MIN} €<span className="text-xl font-semibold text-slate-700">/mois</span>
-                </p>
-                <p className="mb-2 text-xs text-slate-700">Min. 600 €/an, prélevé chaque mois</p>
+                <p className="mb-2 text-xl font-bold text-slate-900">Votre prime sur devis</p>
+                <p className="mb-2 text-xs text-slate-700">Prime, frais et échéances précisés au devis.</p>
                 <p className="mb-6 text-sm text-slate-700">
                   Plomberie, électricité — attestation après validation du dossier et du paiement.
                   <span className="mt-2 block text-xs text-slate-600">{LEGENDE_PAIEMENT_TRIMESTRIEL_COURT}</span>
@@ -226,7 +212,7 @@ export default function Home() {
                   href={HOME_DECENNALE_PRICE_HREF}
                   className="block w-full rounded-2xl bg-blue-600 py-4 text-center font-semibold text-white shadow-md shadow-blue-600/20 transition-all hover:bg-blue-700"
                 >
-                  Obtenir ce tarif
+                  Demander mon devis
                 </Link>
               </div>
             </div>
@@ -265,7 +251,6 @@ export default function Home() {
               <ul className="mt-4 space-y-2 text-sm text-slate-600">
                 <li>• Produits industriels, alimentaires, cosmétiques, électroniques, batteries</li>
                 <li>• Zone France, Europe ou monde</li>
-                <li>• Retour en général sous 24 à 48 h ouvrées</li>
               </ul>
               <Link
                 href="/devis-rc-fabriquant"
@@ -284,7 +269,6 @@ export default function Home() {
               <ul className="mt-4 space-y-2 text-sm text-slate-600">
                 <li>• Acquéreurs, investisseurs, marchands de biens, prêteurs, notaires</li>
                 <li>• Actifs résidentiels, tertiaires, terrains ou portefeuilles</li>
-                <li>• Analyse initiale en général sous 24 à 48 h ouvrées</li>
               </ul>
               <Link
                 href={HOME_TITLE_HERO_HREF}
@@ -312,7 +296,7 @@ export default function Home() {
                   Assurance Dommage Ouvrage
                 </h2>
                 <p className="text-lg text-white/95 mb-6 leading-relaxed max-w-lg">
-                  Obligatoire pour les constructeurs et promoteurs. Auto-construction acceptée. Garantie clos et couvert uniquement possible. Devis en ligne sous 24 h.
+                  Une assurance destinée aux maîtres d’ouvrage. Auto-construction et formule clos et couvert étudiées selon le dossier.
                 </p>
                 <ul className="space-y-2 text-white/95 mb-8">
                   <li className="flex items-center gap-2">
@@ -353,7 +337,7 @@ export default function Home() {
               <div className="bg-white/10 backdrop-blur-md rounded-3xl p-8 md:p-10 border border-white/20 shadow-2xl">
                 <div className="text-white text-center">
                   <p className="text-sm font-medium text-white/90 mb-1">Devis en ligne</p>
-                  <p className="text-4xl md:text-5xl font-bold mb-2">Sous 24 h</p>
+                  <p className="text-4xl md:text-5xl font-bold mb-2">Sur dossier</p>
                   <p className="text-white/90 text-sm mb-6">Prix indicatif immédiat selon le coût de construction</p>
                   <Link
                     href={HOME_DO_HERO_HREF}
@@ -389,7 +373,7 @@ export default function Home() {
               <span className="text-2xl mb-2 block">💰</span>
               <h3 className="font-semibold text-slate-900 mb-2">Prix transparents</h3>
               <p className="text-[#171717] text-sm leading-relaxed">
-                Tarifs compétitifs, dès {EQ_MENSUEL_MIN} €/mois (min. 600 €/an), prélèvement mensuel. Jusqu&apos;à 30 % d&apos;économies vs. assureurs traditionnels.
+                Le devis détaille la prime, les frais éventuels et les échéances, selon les activités déclarées.
               </p>
             </div>
             <div className="bg-white rounded-2xl p-6 border border-[#e5e5e5] shadow-sm hover:shadow-md hover:border-[#d4d4d4] transition-all">
@@ -524,7 +508,7 @@ export default function Home() {
               <h3 className="font-semibold text-slate-900 mb-2">BET & intellectuels</h3>
               <p className="text-[#171717] text-sm mb-4">Architectes, bureaux d&apos;études, géomètres…</p>
               <p className="text-blue-600 font-semibold mb-4">
-                dès {EQ_MENSUEL_MIN} €/mois <span className="text-[#171717] font-normal text-sm">(soit 600 €/an)</span>
+                Découvrez le tarif adapté à votre activité
               </p>
               <Link href="/devis" className="text-blue-600 font-medium hover:underline group-hover:underline">Mon devis →</Link>
             </div>
@@ -544,7 +528,7 @@ export default function Home() {
               <span className="inline-block bg-blue-50 text-blue-800 text-xs font-semibold px-3 py-1.5 rounded-full mb-3">Maître d&apos;ouvrage</span>
               <h3 className="font-semibold text-slate-900 mb-2">Dommage ouvrage</h3>
               <p className="text-[#171717] text-sm mb-3">Assurance obligatoire pour constructeurs et promoteurs. Auto-construction acceptée. Clos et couvert uniquement possible.</p>
-              <p className="text-blue-600 font-semibold mb-4">Étude sous 24 h</p>
+              <p className="text-blue-600 font-semibold mb-4">Étude sur dossier</p>
               <div className="flex flex-col gap-2">
                 <Link href="/devis-dommage-ouvrage" className="text-blue-600 font-semibold hover:underline group-hover:underline">Demander un devis DO →</Link>
                 <Link href="/dommage-ouvrage" className="text-slate-600 text-xs hover:text-blue-600 transition-colors">Découvrir les profils DO (particulier, auto-construction, clos & couvert…)</Link>
@@ -572,7 +556,7 @@ export default function Home() {
         <div className="max-w-4xl mx-auto text-center">
           <span className="inline-block bg-blue-600 text-white text-sm font-semibold px-4 py-1.5 rounded-full mb-4">Offre découverte</span>
           <h2 className="text-2xl md:text-3xl font-bold text-slate-900 mb-2">Devis gratuit et sans engagement</h2>
-          <p className="text-[#171717] mb-4 max-w-xl mx-auto">Obtenez votre tarification en 3 minutes. Aucun engagement, pas de rappel commercial non sollicité.</p>
+          <p className="text-[#171717] mb-4 max-w-xl mx-auto">Déclarez vos activités et demandez votre tarification en ligne.</p>
           <p className="text-sm text-blue-600 font-semibold mb-8">
             Entreprise de moins de 6 mois ? Tarifs adaptés pour votre lancement.
           </p>
@@ -582,33 +566,22 @@ export default function Home() {
         </div>
       </section>
 
-      {/* COMPARATEUR DE PRIX */}
+      {/* Critères pour comparer deux devis */}
       <section className="px-4 sm:px-6 md:px-8 py-20 bg-white">
         <div className="max-w-6xl mx-auto">
-          <h2 className="text-2xl md:text-3xl font-bold text-slate-900 mb-6 text-center">Comparez et économisez</h2>
+          <h2 className="text-2xl md:text-3xl font-bold text-slate-900 mb-6 text-center">Que comparer sur un devis décennale ?</h2>
           <div className="grid md:grid-cols-3 gap-6">
             <div className="bg-[var(--background)] rounded-2xl p-6 border border-[#e5e5e5] text-center">
-              <p className="text-[#171717] text-sm font-medium mb-1">Assureurs traditionnels</p>
-              <p className="text-2xl font-bold text-[#171717] line-through">
-                ~{formatEurosFR(EQ_MENSUEL_EXEMPLE_TRADITIONNEL)} €/mois
-              </p>
-              <p className="text-sm text-[#171717] mt-2">
-                Pour un CA de 80 000 €, plomberie (~{formatEurosFR(EXEMPLE_COMPARAISON_ANNUEL_TRADITIONNEL)} €/an équivalent)
-              </p>
+              <h3 className="font-semibold text-slate-900">Les activités couvertes</h3>
+              <p className="mt-2 text-sm text-slate-700">Vérifiez que les activités déclarées correspondent aux travaux que vous réalisez.</p>
             </div>
             <div className="bg-white rounded-2xl p-6 border-2 border-blue-600 text-center shadow-xl shadow-blue-600/15">
-              <p className="text-blue-600 text-sm font-semibold mb-1">Optimum Assurance</p>
-              <p className="text-3xl font-bold text-blue-600">~{formatEurosFR(EQ_MENSUEL_EXEMPLE_OPTIMUM)} €/mois</p>
-              <p className="text-sm text-[#171717] mt-2">
-                Même profil (~{formatEurosFR(EXEMPLE_COMPARAISON_ANNUEL_OPTIMUM)} €/an) — jusqu&apos;à 30 % d&apos;économies · prélèvement mensuel
-              </p>
+              <h3 className="font-semibold text-slate-900">Les conditions de garantie</h3>
+              <p className="mt-2 text-sm text-slate-700">Comparez les exclusions, les plafonds et la franchise à garanties équivalentes.</p>
             </div>
             <div className="bg-emerald-50 rounded-2xl p-6 border border-emerald-200 text-center">
-              <p className="text-emerald-900 text-sm font-semibold mb-1">Votre économie</p>
-              <p className="text-2xl font-bold text-emerald-800">~{formatEurosFR(EQ_MENSUEL_EXEMPLE_ECONOMIE)} €/mois</p>
-              <p className="text-sm text-emerald-800 mt-2">
-                À réinvestir (~{formatEurosFR(EXEMPLE_COMPARAISON_ECONOMIE_ANNUELLE)} €/an)
-              </p>
+              <h3 className="font-semibold text-emerald-900">Le coût total</h3>
+              <p className="mt-2 text-sm text-emerald-800">Comparez la prime annuelle, les frais et le calendrier des échéances.</p>
             </div>
           </div>
         </div>
@@ -661,39 +634,9 @@ export default function Home() {
         </div>
       </section>
 
-      {/* TÉMOIGNAGES + NOTE */}
-      <section className="px-4 sm:px-6 md:px-8 py-20 bg-[var(--background)] border-y border-[#e5e5e5]">
-        <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-10">
-            <p className="text-4xl font-bold text-slate-900 mb-1">4,9</p>
-            <p className="text-[#171717] text-sm mb-2">/5 — Avis clients</p>
-            <Link href={reviewsUrl} className="inline-block text-blue-600 font-semibold text-sm hover:underline">
-              Voir tous nos avis →
-            </Link>
-          </div>
-          <h2 className="text-2xl md:text-3xl font-bold text-slate-900 mb-4 text-center">Ils nous font confiance</h2>
-          <p className="text-[#171717] text-center mb-10 max-w-2xl mx-auto">
-            Une assurance simple, rapide et sans surprise. Attestation après validation — parcours digital sans friction.
-          </p>
-          <div className="grid md:grid-cols-3 gap-6">
-            <div className="bg-white rounded-2xl p-6 border border-[#e5e5e5] shadow-sm hover:shadow-md transition-all">
-              <p className="text-[#171717] text-sm italic mb-4 leading-relaxed">&quot;Attestation reçue en 5 minutes. Tarif imbattable par rapport à mon ancien assureur.&quot;</p>
-              <p className="font-semibold text-slate-900">P. M., Plombier</p>
-              <p className="text-sm text-[#171717]">Lyon</p>
-            </div>
-            <div className="bg-white rounded-2xl p-6 border border-[#e5e5e5] shadow-sm hover:shadow-md transition-all">
-              <p className="text-[#171717] text-sm italic mb-4 leading-relaxed">&quot;Société résiliée pour impayé, Optimum m&apos;a accepté. Souscription simple et rapide.&quot;</p>
-              <p className="font-semibold text-slate-900">J. L., Électricien</p>
-              <p className="text-sm text-[#171717]">Toulouse</p>
-            </div>
-            <div className="bg-white rounded-2xl p-6 border border-[#e5e5e5] shadow-sm hover:shadow-md transition-all">
-              <p className="text-[#171717] text-sm italic mb-4 leading-relaxed">&quot;BET structure : 600 €/an contre 900 € ailleurs. Le QR code sur l&apos;attestation rassure mes clients.&quot;</p>
-              <p className="font-semibold text-slate-900">M. D., Bureau d&apos;études</p>
-              <p className="text-sm text-[#171717]">Paris</p>
-            </div>
-          </div>
-        </div>
-      </section>
+      <div className="border-y border-slate-200 px-4 py-8 text-center">
+        <Link href="/avis" className="font-semibold text-blue-600 hover:underline">Consulter les avis clients</Link>
+      </div>
 
       {/* GUIDES PRATIQUES */}
       <section className="px-4 sm:px-6 md:px-8 py-16 bg-white border-y border-[#e5e5e5]">
@@ -767,7 +710,7 @@ export default function Home() {
             <Link href="/contact" className="flex flex-col items-center p-6 bg-[var(--background)] rounded-2xl border border-[#e5e5e5] hover:border-blue-600/40 hover:bg-blue-50 transition-all group">
               <span className="text-3xl mb-3">✉️</span>
               <p className="font-semibold text-slate-900">Formulaire</p>
-              <p className="text-sm text-[#171717] mt-1">Réponse sous 24 h</p>
+              <p className="text-sm text-[#171717] mt-1">Une question sur votre dossier ?</p>
               <p className="text-xs text-blue-600 mt-2 font-medium opacity-0 group-hover:opacity-100 transition-opacity">Nous contacter</p>
             </Link>
             <Link href="/faq#sinistre" className="flex flex-col items-center p-6 bg-[var(--background)] rounded-2xl border border-[#e5e5e5] hover:border-blue-600/40 hover:bg-blue-50 transition-all group">
@@ -790,7 +733,7 @@ export default function Home() {
             href={HOME_DECENNALE_FINAL_HREF}
             className="inline-block bg-blue-600 text-white px-10 py-4 rounded-2xl hover:bg-blue-700 transition-all font-semibold shadow-lg shadow-blue-600/25 hover:-translate-y-0.5"
           >
-            Mon devis en 3 minutes
+            Demander mon devis en ligne
           </Link>
         </div>
       </section>

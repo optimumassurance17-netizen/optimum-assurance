@@ -195,7 +195,7 @@ export async function POST(request: NextRequest) {
       if (singleResult.status === "already_sent") {
         return NextResponse.json({ ok: true, alreadySent: true })
       }
-      return NextResponse.json({ ok: true, sent: true })
+      return NextResponse.json({ ok: true, sent: true, emailSent: true })
     }
 
     if (itemsRaw.length === 0 || itemsRaw.length > 100) {

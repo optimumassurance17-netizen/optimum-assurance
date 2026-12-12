@@ -12,3 +12,10 @@ export type ContractStatus = (typeof CONTRACT_STATUS)[keyof typeof CONTRACT_STAT
 export function isContractStatus(s: string): s is ContractStatus {
   return Object.values(CONTRACT_STATUS).includes(s as ContractStatus)
 }
+
+/** Une rectification générique ne constitue ni une preuve de règlement ni une désactivation. */
+export function canRectifyContractStatus(current: string, next: string, hasPaymentDate: boolean): boolean {
+  if (current === next) return true
+  const protectedStatuses: string[] = [CONTRACT_STATUS.paid, CONTRACT_STATUS.active]
+  return !hasPaymentDate && !protectedStatuses.includes(current) && !protectedStatuses.includes(next)
+}

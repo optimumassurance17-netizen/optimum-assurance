@@ -123,7 +123,10 @@ npm run secrets:prod
 
 ## 5. Icônes PWA (install / barre d’adresse)
 
-Les fichiers `public/icon-192.png` et `public/icon-512.png` sont utilisés par `app/manifest.ts`. Pour les régénérer (charte bleue) :
+Le fichier `public/branding/optimum-mark.svg` est la source de l’icône Optimum.
+`app/layout.tsx` déclare le favicon stable `/favicon.ico`, les PNG 32, 48 et 96 et l’Apple Touch Icon.
+`app/manifest.ts` déclare les PNG PWA 192 et 512 dans leurs versions standard et maskable.
+Après toute modification du SVG, régénérer et versionner l’ensemble des sorties :
 
 ```bash
 npm run icons:pwa

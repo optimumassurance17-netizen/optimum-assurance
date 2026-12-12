@@ -10,6 +10,7 @@ const signature = decideDecennaleReprise({
   pendingSignatureHref: "/sign/abc?next=%2Fmandat-sepa",
   hasContract: true,
   contractDataUsable: true,
+  contractReadyForMandate: false,
   firstPaymentDone: false,
   draftResumeHref: "/devis/resume/tok",
   hasDoJourney: false,
@@ -20,16 +21,18 @@ const mandat = decideDecennaleReprise({
   pendingSignatureHref: null,
   hasContract: true,
   contractDataUsable: true,
+  contractReadyForMandate: true,
   firstPaymentDone: false,
   draftResumeHref: null,
   hasDoJourney: false,
 })
-assert(mandat.href === "/mandat-sepa", "un contrat non payé reprend au mandat")
+assert(mandat.href === "/mandat-sepa", "un contrat vérifié et non payé reprend au mandat")
 
 const paid = decideDecennaleReprise({
   pendingSignatureHref: null,
   hasContract: true,
   contractDataUsable: true,
+  contractReadyForMandate: false,
   firstPaymentDone: true,
   draftResumeHref: null,
   hasDoJourney: false,
@@ -40,6 +43,7 @@ const draft = decideDecennaleReprise({
   pendingSignatureHref: null,
   hasContract: false,
   contractDataUsable: false,
+  contractReadyForMandate: false,
   firstPaymentDone: false,
   draftResumeHref: "/devis/resume/tok",
   hasDoJourney: true,
@@ -50,6 +54,7 @@ const dommage = decideDecennaleReprise({
   pendingSignatureHref: null,
   hasContract: false,
   contractDataUsable: false,
+  contractReadyForMandate: false,
   firstPaymentDone: false,
   draftResumeHref: null,
   hasDoJourney: true,
@@ -76,7 +81,7 @@ const mandatPage = readFileSync(new URL("../app/mandat-sepa/page.tsx", import.me
 const paiementPage = readFileSync(new URL("../app/paiement/page.tsx", import.meta.url), "utf8")
 const autonomy = readFileSync(new URL("../app/api/client/autonomy-status/route.ts", import.meta.url), "utf8")
 assert(createPayment.includes("premierTrimestrePaymentMatches"), "le premier paiement réutilise le lien du contrat")
-assert(createPayment.includes('onPaid: isPremierTrimestre ? "mark-only"'), "le reçu du premier trimestre reste celui du webhook")
+assert(createPayment.includes('onPaid: "mark-only"'), "le reçu du premier trimestre reste celui du webhook")
 assert(signaturePage.includes("decennale-reprise"), "la page signature reprend le dossier du compte")
 assert(!signaturePage.includes('router.replace("/devis")'), "la page signature ne renvoie plus au devis brut")
 assert(mandatPage.includes('json.reason === "deja_paye"'), "un mandat déjà payé ouvre l'espace client")

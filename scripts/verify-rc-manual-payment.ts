@@ -68,7 +68,12 @@ assert(search.includes("ValidateRcPaymentButton"), "la recherche propose le vire
 assert(email.includes("confirmationPaiementRcManuel"), "l'email de virement RC existe")
 assert(service.includes("current.productType !== \"do\""), "le paiement manuel du dommage ouvrage reste séparé")
 assert(service.includes("upsertStoredContractPdf"), "la facture déjà présente est mise à jour")
-assert(!service.includes("contractStoredDocument.createMany"), "un second insert de facture n'est plus tenté")
+const pdfWrites = [...service.matchAll(/contractStoredDocument\.createMany\(\{\s*data: (\[[^\]]+\])\.map/g)]
+assert.equal(pdfWrites.length, (service.match(/contractStoredDocument\.createMany/g) ?? []).length, "aucun autre insert en lot non vérifié")
+for (const [, types] of pdfWrites) {
+  assert.deepEqual(JSON.parse(types), ["quote", "policy"], "seuls les documents initiaux sont insérés en lot, jamais la facture")
+}
+assert.match(service, /await upsertStoredContractPdf\(contractId, "invoice", /, "les factures passent par l'écriture idempotente")
 assert(service.includes("commitPaymentOrDuplicate"), "un virement déjà enregistré ne renvoie pas une erreur")
 assert.equal(clientDocumentTypeForStoredPdf("rc_fabriquant", "invoice"), "facture_rc")
 assert.equal(clientDocumentTypeForStoredPdf("rc_fabriquant", "certificate"), "attestation_rc")

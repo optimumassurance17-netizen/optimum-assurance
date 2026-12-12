@@ -145,11 +145,12 @@ export async function loadUncoveredContratExcerpts(excludeUserIds: string[], lim
 /** Signatures en attente, sans le PDF du devis. */
 export async function loadPendingSignatureExcerpts(
   userId: string,
-  options?: { since?: Date; limit?: number }
+  options?: { since?: Date; limit?: number },
+  db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
 ): Promise<PendingSignatureExcerpt[]> {
   const take = Math.min(200, Math.max(1, Math.floor(options?.limit ?? 20)))
   const since = options?.since ?? new Date(0)
-  const rows = await prisma.$queryRaw<
+  const rows = await db.$queryRaw<
     Array<{
       id: string
       userId: string

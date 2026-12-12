@@ -1,9 +1,16 @@
-import Link from "next/link"
+import NextLink from "next/link"
+import type { ComponentProps } from "react"
 import { DelegationLegalLine } from "@/components/premium/DelegationLegalLine"
 import { getPublicContactEmail } from "@/lib/public-contact-email"
 import { buildWhatsAppRedirectPath } from "@/lib/whatsapp"
+import { insuranceLinks, verificationLink } from "@/lib/seo-priority-links"
 
 const contactEmail = getPublicContactEmail()
+// Les dizaines de liens du pied de page restent navigables et explorables sans
+// précharger leurs routes lorsqu’un visiteur arrive en bas de page.
+function Link(props: ComponentProps<typeof NextLink>) {
+  return <NextLink {...props} prefetch={false} />
+}
 const whatsappUrl = buildWhatsAppRedirectPath({
   source: "footer",
   context: "navigation-footer",
@@ -42,6 +49,9 @@ export function Footer() {
             </Link>
             <Link href="/assurance-decennale/electricien" className="text-slate-700 hover:text-blue-600 transition-colors">
               Électricien
+            </Link>
+            <Link href="/assurance-decennale/photovoltaique" className="text-slate-700 hover:text-blue-600 transition-colors">
+              Photovoltaïque
             </Link>
             <Link href="/assurance-decennale/macon" className="text-slate-700 hover:text-blue-600 transition-colors">
               Maçon
@@ -93,6 +103,9 @@ export function Footer() {
             <Link href="/dommage-ouvrage/constructeur-promoteur" className="text-slate-700 hover:text-blue-600 transition-colors">
               Constructeur & Promoteur
             </Link>
+            <Link href="/dommage-ouvrage#tous-risques-chantier" className="text-slate-700 hover:text-blue-600 transition-colors">
+              Option Tous risques chantier
+            </Link>
             <Link href="/dommage-ouvrage" className="text-blue-600 font-medium hover:underline">
               Tous les profils DO →
             </Link>
@@ -100,7 +113,7 @@ export function Footer() {
         </div>
 
         <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-          <nav className="flex flex-wrap justify-center gap-4 sm:gap-6 text-sm">
+          <nav aria-label="Produits et services" className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
             <Link href="/devis" className="flex min-h-[44px] items-center py-2 text-slate-700 transition-colors hover:text-blue-600">
               Devis décennale
             </Link>
@@ -115,6 +128,15 @@ export function Footer() {
             </Link>
             <Link href="/assurance-titre" className="flex min-h-[44px] items-center py-2 text-slate-700 transition-colors hover:text-blue-600">
               Assurance titre
+            </Link>
+            {insuranceLinks.filter(({ path }) => path === "/devis/rcpro" || path === "/devis-rc-fabriquant").map(({ path, name }) => (
+              <Link key={path} href={path} className="flex min-h-[44px] items-center py-2 text-slate-700 transition-colors hover:text-blue-600">{name}</Link>
+            ))}
+            <Link href="/espace-client" className="flex min-h-[44px] items-center py-2 text-slate-700 transition-colors hover:text-blue-600">
+              Espace client
+            </Link>
+            <Link href={verificationLink.path} className="flex min-h-[44px] items-center py-2 text-slate-700 transition-colors hover:text-blue-600">
+              {verificationLink.name}
             </Link>
             <Link href="/contact" className="flex min-h-[44px] items-center py-2 text-slate-700 transition-colors hover:text-blue-600">
               Contact

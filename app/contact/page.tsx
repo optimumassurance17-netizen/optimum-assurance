@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
+import { Breadcrumb } from "@/components/Breadcrumb"
 import { Header } from "@/components/Header"
 import { WhatsAppAssistanceLink } from "@/components/WhatsAppAssistanceLink"
 import { readResponseJson } from "@/lib/read-response-json"
@@ -43,7 +44,8 @@ export default function ContactPage() {
     <main className="min-h-screen bg-[var(--background)]">
       <Header />
       <div className="max-w-xl mx-auto px-4 sm:px-6 py-10 sm:py-14">
-        <h1 className="text-3xl font-bold text-[#0a0a0a] mb-2">Nous contacter</h1>
+        <Breadcrumb items={[{ label: "Accueil", href: "/" }, { label: "Contact" }]} />
+        <h1 className="text-3xl font-bold text-[#0a0a0a] mb-2">Contact et assistance Optimum Assurance</h1>
         <section aria-labelledby="contact-assistance" className="mb-8 space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950">
           <h2 id="contact-assistance" className="text-lg font-semibold">Assistance client</h2>
           <p>Un problème avec votre dossier, votre signature ou votre paiement ? L’assistance répond uniquement par message WhatsApp. Merci de ne pas appeler.</p>
@@ -108,6 +110,8 @@ export default function ContactPage() {
               >
                 <option value="">Sélectionnez un sujet</option>
                 <option value="Devis décennale">Devis décennale</option>
+                <option value="Avenant décennale">Avenant décennale</option>
+                <option value="Renouvellement décennale">Renouvellement décennale</option>
                 <option value="Devis dommage ouvrage">Devis dommage ouvrage</option>
                 <option value="Sinistre">Déclaration de sinistre</option>
                 <option value="Question générale">Question générale</option>

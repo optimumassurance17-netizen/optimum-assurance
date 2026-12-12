@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth"
 import { isAdmin } from "@/lib/admin"
 import { prisma } from "@/lib/prisma"
 import { pdfBytesResponse } from "@/lib/esign/pdf-bytes-response"
+import { SignedPdfUnavailableError } from "@/lib/esign/read-signed-pdf"
 import { renderContractPdf, type DocPdfType } from "@/lib/insurance-contract-pdf"
 import { generateQuarterlyScheduleInsurancePdf } from "@/lib/insurance-contract-schedule-pdf"
 import { prepareDoContractForPdf } from "@/lib/do-attestation-source"
@@ -99,6 +100,9 @@ export async function GET(
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
     return pdfBytesResponse(u8, safeName, request.nextUrl.searchParams.get("download") === "1" ? "attachment" : "inline")
   } catch (e) {
+    if (e instanceof SignedPdfUnavailableError) {
+      return NextResponse.json({ error: e.message }, { status: 422, headers: { "Cache-Control": "private, no-store" } })
+    }
     const msg = e instanceof Error ? e.message : "Erreur"
     if (
       msg === "CERTIFICATE_NOT_ALLOWED" ||

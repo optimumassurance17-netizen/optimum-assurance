@@ -1,27 +1,42 @@
 #!/usr/bin/env node
 /**
- * Génère public/icon-192.png et public/icon-512.png (charte bleue #2563eb).
+ * Génère les icônes navigateur, Apple et PWA depuis la marque Optimum.
  * Usage: npm run icons:pwa
  */
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
+import { readFile, writeFile } from "node:fs/promises"
 import sharp from "sharp"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const publicDir = join(root, "public")
-const fill = "#2563eb"
-
-async function writeIcon(size) {
-  const font = Math.round(size * 0.38)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  <rect width="100%" height="100%" fill="${fill}" rx="${Math.round(size * 0.12)}"/>
-  <text x="50%" y="52%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="system-ui,Segoe UI,sans-serif" font-weight="700" font-size="${font}px">O</text>
-</svg>`
-  const out = join(publicDir, `icon-${size}.png`)
-  await sharp(Buffer.from(svg)).png().toFile(out)
-  console.log("→", out)
+const svg = await readFile(join(publicDir, "branding", "optimum-mark.svg"))
+const png = async (size, maskable = false) => {
+  const image = sharp(svg).resize(size, size)
+  return (maskable ? image.flatten({ background: "#2563eb" }) : image).png().toBuffer()
 }
 
-await writeIcon(192)
-await writeIcon(512)
-console.log("\n✅ Icônes PWA générées.\n")
+for (const size of [32, 48, 96, 192, 512]) {
+  await writeFile(join(publicDir, `icon-${size}.png`), await png(size))
+}
+for (const size of [192, 512]) {
+  await writeFile(join(publicDir, `icon-maskable-${size}.png`), await png(size, true))
+}
+await writeFile(join(publicDir, "apple-touch-icon.png"), await png(180, true))
+
+const sizes = [16, 32, 48, 96]
+const frames = await Promise.all(sizes.map((size) => png(size)))
+const directory = Buffer.alloc(6 + 16 * sizes.length)
+directory.writeUInt16LE(1, 2) // Ressource ICO (pas CUR).
+directory.writeUInt16LE(sizes.length, 4)
+let offset = directory.length
+frames.forEach((frame, i) => {
+  const entry = 6 + 16 * i
+  directory[entry] = directory[entry + 1] = sizes[i]
+  directory.writeUInt16LE(1, entry + 4)
+  directory.writeUInt16LE(32, entry + 6)
+  directory.writeUInt32LE(frame.length, entry + 8)
+  directory.writeUInt32LE(offset, entry + 12)
+  offset += frame.length
+})
+await writeFile(join(publicDir, "favicon.ico"), Buffer.concat([directory, ...frames]))

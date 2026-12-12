@@ -26,6 +26,14 @@ import {
   snapshotFromContractDocument,
 } from "@/lib/attestation-follows-contract-sync"
 import { Prisma } from "@/lib/prisma-client"
+import { assertDecennaleCompanyCoverage, companySiren, DecennaleCompanyConflict, signedDecennaleStart } from "@/lib/decennale-company-contracts"
+import { isDecennaleContractData } from "@/lib/decennale-contract-data"
+import { frenchOrIsoToIso } from "@/lib/decennale-reprise-passe"
+import {
+  isReplacedDecennaleQuote,
+  REPLACED_DECENNALE_QUOTE_ERROR,
+  REPLACED_DECENNALE_QUOTE_STATUS,
+} from "@/lib/decennale-quote-replacement-rules"
 
 function parseDocumentData(value: string | null): Record<string, unknown> {
   try {
@@ -64,7 +72,7 @@ export async function GET(
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { user, ...doc } = document
     const allowDevisEdition =
-      document.userId && isPerDocumentDevisEditionType(document.type)
+      document.userId && !isReplacedDecennaleQuote(document) && isPerDocumentDevisEditionType(document.type)
         ? await getDocumentDevisEdition({ documentId: document.id, userId: document.userId })
         : false
     return NextResponse.json({ ...doc, data, allowDevisEdition })
@@ -114,6 +122,9 @@ export async function PATCH(
     if (!document || !isGestionEditableDocumentType(document.type)) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
     }
+    if (isReplacedDecennaleQuote(document)) {
+      return NextResponse.json({ error: REPLACED_DECENNALE_QUOTE_ERROR }, { status: 409 })
+    }
 
     const currentData = parseDocumentData(document.data)
     const filteredModifications = filterGestionDocumentPatch(modifications)
@@ -126,10 +137,31 @@ export async function PATCH(
       ...filteredModifications,
     }, filteredModifications)
 
-    await prisma.document.update({
-      where: { id },
-      data: { data: JSON.stringify(mergedData) },
+    const updated = await prisma.$transaction(async (tx) => {
+      if (document.type === "contrat" && ["valide", "suspendu"].includes(document.status) && isDecennaleContractData(document.data)) {
+        const recorded = companySiren(currentData.siren) || companySiren(currentData.siret)
+        const candidate = companySiren(mergedData.siret)
+        if ("siret" in filteredModifications && (!candidate || (recorded && candidate !== recorded))) {
+          return null
+        }
+        if ("dateEffet" in filteredModifications && typeof mergedData.dateEffet === "string") {
+          mergedData.dateEffetIso = frenchOrIsoToIso(mergedData.dateEffet)
+        }
+        const start = signedDecennaleStart(mergedData)
+        if ((!recorded && candidate) || start !== signedDecennaleStart(currentData)) {
+          const owner = await tx.user.findUnique({ where: { id: document.userId }, select: { siret: true } })
+          await assertDecennaleCompanyCoverage(tx, {
+            siren: recorded || candidate || companySiren(owner?.siret), start, exceptId: id,
+          })
+        }
+      }
+      return tx.document.updateMany({
+        where: { id, data: document.data, status: document.status, NOT: { type: "devis", status: REPLACED_DECENNALE_QUOTE_STATUS } },
+        data: { data: JSON.stringify(mergedData) },
+      })
     })
+    if (!updated) return NextResponse.json({ error: `Le contrat ${document.numero} ne peut pas être transféré vers un autre SIREN.` }, { status: 409 })
+    if (!updated.count) return NextResponse.json({ error: "Le document n’est plus modifiable." }, { status: 409 })
 
     const identityTouched = documentSyncsAccountIdentity(document.type)
       ? IDENTITY_DOC_KEYS.filter((k) => k in filteredModifications)
@@ -248,6 +280,9 @@ export async function PATCH(
 
     return NextResponse.json({ ok: true, data: stripSignatureBinaries(mergedData) })
   } catch (error) {
+    if (error instanceof DecennaleCompanyConflict) {
+      return NextResponse.json({ error: error.message, contractReference: error.reference, actionUrl: "/gestion#creer-avenant" }, { status: 409 })
+    }
     console.error("Erreur modification document:", error)
     return NextResponse.json(
       { error: "Erreur lors de la modification" },

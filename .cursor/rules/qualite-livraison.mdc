@@ -1,0 +1,14 @@
+---
+description: Protocole anti-régression et critères de promotion Optimum Assurance
+alwaysApply: true
+---
+
+# Qualité et livraison
+
+1. Reproduire le défaut sur un environnement de test, identifier sa cause et les parcours, API, rôles, données historiques et effets externes impactés.
+2. Créer ou renforcer un test qui échoue pour la bonne raison avant la correction. Corriger la cause avec le minimum de modifications nécessaires. Ne jamais supprimer, désactiver ou affaiblir un test pour rendre la CI verte.
+3. Vérifier les cas d’échec et de reprise pertinents : requête répétée ou concurrente, réponse tardive, opération interrompue, état ancien, permissions. Pour un parcours financier, contrôler séparément signature, mandat, encaissement, activation et preuve d’audit. Pour un PDF, vérifier aussi le rendu des cas courts et atypiques ; conserver toute pièce signée à l’identique.
+4. Exécuter d’abord les contrôles ciblés, puis la suite obligatoire : ESLint, TypeScript, frontières client/serveur, build de production, audit de dépendances, recette des migrations, tests métier et Playwright. Additionner les preuves quand plusieurs branches touchent le même parcours : valider leur combinaison avant de promouvoir, pas chaque branche isolément seulement.
+5. Valider le même commit en préproduction isolée, avec des dossiers fictifs, des clés Mollie de test, une messagerie de capture et une base/bucket dédiés. Ne faire aucun paiement, envoi réel, ni manipulation de données client pendant les tests. Ne pas utiliser `db push` sur une base de production ; une migration nouvelle se vérifie sur le socle de recette puis sur une restauration isolée représentative.
+6. Ne pas promouvoir si un contrôle obligatoire échoue ou si une anomalie majeure ou critique reste connue. Confirmer que GitHub exige la barrière CI et que Vercel ne promeut pas avant validation. Avant une opération sur les données, vérifier une sauvegarde et sa procédure de restauration. Noter le déploiement stable de repli ; un rollback applicatif n’annule ni une migration ni un encaissement.
+7. Consigner dans `AUDIT_QUALITE.md` les preuves, le périmètre et les limites. Un résultat simulé, une Preview construite ou un test de bon fonctionnement n’attestent pas le comportement de la production. Ne jamais y inscrire de secret ni de donnée personnelle.

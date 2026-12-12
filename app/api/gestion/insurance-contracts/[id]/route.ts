@@ -6,7 +6,8 @@ import { logAdminActivity } from "@/lib/admin-activity"
 import { ERRONEOUS_CONTRACT_DELETE_ACTION } from "@/lib/erroneous-contract-delete"
 import { prisma } from "@/lib/prisma"
 import { Prisma } from "@/lib/prisma-client"
-import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
+import { canRectifyContractStatus, CONTRACT_STATUS, isContractStatus } from "@/lib/insurance-contract-status"
+import { companySiren } from "@/lib/decennale-company-rules"
 import { logContractAction, regenerateContractPdfs } from "@/lib/insurance-contract-service"
 import {
   alignUserAttestationsWithContract,
@@ -62,7 +63,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       premium?: number
       status?: string
       rejectedReason?: string | null
-      paidAt?: Date | null
       clientName?: string
       siret?: string | null
       address?: string
@@ -77,6 +77,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       const identity = readPlatformContractIdentityPatch(existing.productType, payload)
       if (!identity.ok) {
         return NextResponse.json({ error: identity.error }, { status: identity.status })
+      }
+      if (existing.productType === "decennale" && existing.status === CONTRACT_STATUS.active &&
+          companySiren(existing.siret) !== companySiren(identity.patch.siret)) {
+        return NextResponse.json({ error: "Le changement de SIREN d’un contrat décennale actif nécessite une vérification du contrat." }, { status: 409 })
       }
       updates.clientName = identity.patch.clientName
       updates.siret = identity.patch.siret
@@ -109,11 +113,16 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     if ("status" in payload) {
       const statusRaw = String(payload.status ?? "").trim()
-      if (!Object.values(CONTRACT_STATUS).includes(statusRaw as (typeof CONTRACT_STATUS)[keyof typeof CONTRACT_STATUS])) {
+      if (!isContractStatus(statusRaw)) {
         return NextResponse.json({ error: "status invalide" }, { status: 400 })
       }
-      updates.status = statusRaw
-      changed.status = { from: existing.status, to: statusRaw }
+      if (!canRectifyContractStatus(existing.status, statusRaw, Boolean(existing.paidAt))) {
+        return NextResponse.json({ error: "Un règlement ou une activation ne se modifie pas depuis la rectification générale." }, { status: 409 })
+      }
+      if (statusRaw !== existing.status) {
+        updates.status = statusRaw
+        changed.status = { from: existing.status, to: statusRaw }
+      }
     }
 
     if ("rejectedReason" in payload) {
@@ -123,21 +132,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
 
     if ("paidAt" in payload) {
-      if (payload.paidAt == null || payload.paidAt === "") {
-        updates.paidAt = null
-      } else {
-        const paidAt = new Date(String(payload.paidAt))
-        if (Number.isNaN(paidAt.getTime())) {
-          return NextResponse.json({ error: "paidAt invalide" }, { status: 400 })
-        }
-        updates.paidAt = paidAt
-      }
-      changed.paidAt = { from: existing.paidAt, to: updates.paidAt }
-    }
-
-    if (updates.status === CONTRACT_STATUS.paid && !("paidAt" in payload)) {
-      updates.paidAt = existing.paidAt ?? new Date()
-      changed.paidAt = { from: existing.paidAt, to: updates.paidAt }
+      return NextResponse.json({ error: "La date d’encaissement ne se modifie pas depuis la rectification générale." }, { status: 409 })
     }
 
     if (updates.status && updates.status !== CONTRACT_STATUS.rejected && !("rejectedReason" in payload)) {
@@ -150,7 +145,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
 
     const updated = await prisma.insuranceContract.update({
-      where: { id },
+      where: {
+        id,
+        ...(updates.status || (existing.productType === "decennale" && "siret" in updates)
+          ? { status: existing.status, paidAt: existing.paidAt, siret: existing.siret }
+          : {}),
+      },
       data: updates,
       select: {
         id: true,
@@ -212,6 +212,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     return NextResponse.json({ ok: true, contract: updated })
   } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") {
+      return NextResponse.json({ error: "Le contrat a changé entre-temps. Actualisez la fiche avant de rectifier." }, { status: 409 })
+    }
     console.error("[gestion/insurance-contracts PATCH]", e)
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 })
   }

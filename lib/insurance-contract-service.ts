@@ -14,7 +14,8 @@ import {
 import { readAssuranceTitreCoverageDurationYears } from "@/lib/assurance-titre-contract-config"
 import { readRcFabDossierConfig, rcFabAttestationWindow } from "@/lib/rc-fabriquant-dossier-config"
 import { resolveManualRcPaymentStep, type ManualRcPaymentKind } from "@/lib/rc-manual-payment"
-import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
+import { assertDecennaleCompanyCoverage, companySiren, DecennaleCompanyConflict } from "@/lib/decennale-company-contracts"
+import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
 import { finValiditeDecennale } from "@/lib/decennale-validite"
 import { doQuotePaymentAllowed } from "@/lib/do-quote-signature-rules"
 
@@ -29,6 +30,7 @@ export type CreateContractInput = {
   projectName?: string
   projectAddress?: string
   constructionNature?: string
+  doProjectId?: string
   premium: number
   userId?: string
   missingDocuments?: boolean
@@ -67,6 +69,7 @@ export async function findReusableDoContract(userId: string, projectAddress: str
       userId,
       productType: "do",
       projectAddress: address,
+      doProjectId: null,
       status: { in: [...REUSABLE_DO_STATUSES] },
     },
     orderBy: { createdAt: "desc" },
@@ -88,8 +91,7 @@ export async function createInsuranceContract(input: CreateContractInput) {
     ? CONTRACT_STATUS.pending_validation
     : CONTRACT_STATUS.approved
 
-  const c = await prisma.insuranceContract.create({
-    data: {
+  const data = {
       contractNumber,
       userId: input.userId,
       productType: input.productType,
@@ -105,22 +107,32 @@ export async function createInsuranceContract(input: CreateContractInput) {
       status,
       riskScore: risk.score,
       insurerValidatedAt: status === CONTRACT_STATUS.approved ? new Date() : null,
-    },
-  })
-
-  await logContractAction(c.id, "created", {
+  }
+  const createdDetails = {
     status,
     riskScore: risk.score,
     manualValidationRequired: risk.reject || requiresManualReview(risk.score),
     riskReasons: risk.reasons,
-  })
-
-  if (input.productType === "decennale" && input.userId) {
-    await collapseDecennaleContractDuplicates({
-      userId: input.userId,
-      keepInsuranceContractId: c.id,
-    })
   }
+
+  if (input.productType === "do" && input.doProjectId) {
+    const contract = await prisma.$transaction(async (tx) => {
+      const created = await tx.insuranceContract.create({ data: { ...data, doProjectId: input.doProjectId } })
+      await tx.contractActionLog.create({
+        data: { contractId: created.id, action: "created", details: JSON.stringify(createdDetails) },
+      })
+      await tx.contractStoredDocument.createMany({
+        data: ["quote", "policy"].map((type) => ({
+          contractId: created.id, type, url: `${SITE_URL}/api/contracts/${created.id}/pdf/${type}`,
+        })),
+      })
+      return created
+    })
+    return { contract, risk }
+  }
+
+  const c = await prisma.insuranceContract.create({ data })
+  await logContractAction(c.id, "created", createdDetails)
 
   const baseUrl = `${SITE_URL}/api/contracts/${c.id}/pdf`
   const initialTypes = ["quote", "policy"] as const
@@ -335,6 +347,7 @@ export type ProcessInsurancePaymentResult =
         | "INVALID_STATE_FOR_PAYMENT"
         | "AMOUNT_MISMATCH"
         | "PDF_GENERATION_FAILED"
+        | "DECENNALE_COMPANY_CONFLICT"
     }
 
 export async function processInsuranceContractPaymentSuccess(
@@ -345,9 +358,13 @@ export async function processInsuranceContractPaymentSuccess(
   const existing = await prisma.contractLifecyclePayment.findUnique({
     where: { molliePaymentId },
   })
+  if (existing && existing.contractId !== contractId) return { ok: false, error: "INVALID_STATE_FOR_PAYMENT" }
   if (existing?.status === "paid") {
     const c = await prisma.insuranceContract.findUnique({ where: { id: existing.contractId } })
     if (c) {
+      if (c.productType === "decennale" && c.status !== CONTRACT_STATUS.active) {
+        return { ok: false, error: "DECENNALE_COMPANY_CONFLICT" }
+      }
       await ensurePostPaymentPdfsIfMissing(c.id)
       return { ok: true, contract: c, idempotent: true }
     }
@@ -428,12 +445,12 @@ export async function processInsuranceContractPaymentSuccess(
     return { ok: true, contract: fresh, idempotent: false }
   }
 
-  if (c.status === CONTRACT_STATUS.active && c.paidAt) {
+  if (c.productType !== "decennale" && c.status === CONTRACT_STATUS.active && c.paidAt) {
     await ensurePostPaymentPdfsIfMissing(c.id)
     return { ok: true, contract: c, idempotent: true }
   }
 
-  if (c.status !== CONTRACT_STATUS.approved) {
+  if (c.status !== CONTRACT_STATUS.approved && !(c.productType === "decennale" && c.status === CONTRACT_STATUS.active)) {
     return { ok: false, error: "INVALID_STATE_FOR_PAYMENT" }
   }
 
@@ -468,10 +485,36 @@ export async function processInsuranceContractPaymentSuccess(
             ? finValiditeDecennale(paidAt)
             : addYears(paidAt, 1)
 
+  let blockedActivation = false
+  let replayed = false
   const paymentWrite = await commitPaymentOrDuplicate(() =>
     prisma.$transaction(async (tx) => {
+      if (c.productType === "decennale") {
+        const [current] = await tx.$queryRaw<{ siret: string | null; status: string }[]>`
+          SELECT siret, status FROM "InsuranceContract" WHERE id = ${contractId} FOR NO KEY UPDATE
+        `
+        const recorded = await tx.contractLifecyclePayment.findUnique({ where: { molliePaymentId } })
+        if (recorded?.status === "paid" && recorded.contractId === contractId) {
+          replayed = true
+          blockedActivation = current?.status !== CONTRACT_STATUS.active
+          return
+        }
+        try {
+          await assertDecennaleCompanyCoverage(tx, {
+            siren: current?.status === CONTRACT_STATUS.approved ? companySiren(current.siret) : null, exceptId: c.id,
+            start: calendarDateInParis(validFrom), end: calendarDateInParis(validUntil),
+          })
+        } catch (error) {
+          if (!(error instanceof DecennaleCompanyConflict)) throw error
+          blockedActivation = true
+          await tx.contractActionLog.create({ data: {
+            contractId, action: "decennale_activation_needs_review",
+            details: JSON.stringify({ molliePaymentId, existingReference: error.reference, amount, currentStatus: current?.status }),
+          } })
+        }
+      }
       await tx.contractLifecyclePayment.upsert({
-        where: { molliePaymentId },
+        where: { molliePaymentId, contractId },
         create: {
           contractId,
           molliePaymentId,
@@ -485,6 +528,7 @@ export async function processInsuranceContractPaymentSuccess(
         },
       })
 
+      if (blockedActivation) return
       await tx.insuranceContract.update({
         where: { id: contractId },
         data: {
@@ -504,7 +548,8 @@ export async function processInsuranceContractPaymentSuccess(
       })
     })
   )
-  if (paymentWrite === "duplicate") {
+  if (blockedActivation) return { ok: false, error: "DECENNALE_COMPANY_CONFLICT" }
+  if (replayed || paymentWrite === "duplicate") {
     const current = await prisma.insuranceContract.findUnique({ where: { id: contractId } })
     if (!current) return { ok: false, error: "NOT_FOUND" }
     await ensurePostPaymentPdfsIfMissing(current.id)
