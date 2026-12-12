@@ -1,6 +1,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs"
 import { decennaleGarantieRows } from "@/lib/decennale-garanties-affichage"
 import { PDF_PAGE } from "../shared/pdfLayout"
+import { DECENNALE_STAMP } from "./stamp"
 
 export type CertificateLayout = "general" | "nominative" | "platform"
 type Check = { layout: CertificateLayout; destination?: string }
@@ -55,10 +56,19 @@ function checkKeyBlocks(boxes: TextBox[], layout: CertificateLayout) {
   if (layout === "nominative") {
     requireLayout(find("Bénéficiaire nominatif"), "bloc bénéficiaire absent")
   } else {
-    const stamp = find("TAMPON ASSUREUR")
+    const stamp = find(DECENNALE_STAMP.title)
     const issuance = find(layout === "platform" ? "Signature autorisée" : "Émission autorisée")
     requireLayout(stamp && issuance && sameLine(stamp, issuance) && stamp.right < issuance.x,
       "tampon et émission mal alignés", stamp?.page)
+    const center = (stamp.x + stamp.right) / 2
+    let previousY = stamp.y
+    for (const label of [DECENNALE_STAMP.broker, DECENNALE_STAMP.orias, DECENNALE_STAMP.delegation, DECENNALE_STAMP.insurer]) {
+      const line = boxes.find(({ text, page, right, y }) =>
+        text === label && page === stamp.page && right < issuance.x && y < previousY && y > stamp.y - 65)
+      requireLayout(line && previousY - line.y >= 7 && Math.abs((line.x + line.right) / 2 - center) <= 2.5,
+        "mentions du cachet mal alignées ou absentes", stamp.page)
+      previousY = line.y
+    }
     if (layout === "general") {
       const notice = find("Optimum Courtage agit par délégation de Accelerant Insurance.")
       requireLayout(notice && notice.page === stamp.page && notice.y < stamp.y - 30,

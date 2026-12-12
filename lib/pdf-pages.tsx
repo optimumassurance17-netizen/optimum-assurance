@@ -19,6 +19,7 @@ import { DECENNALE_SOUS_TRAITANCE_ATTESTATION, decennaleCadreCompletLines, doCad
 import { readDoDocumentAttestation } from "@/lib/do-attestation-facts"
 import { libelleLotsCouverts, normaliserLotsCouverts } from "@/lib/do-options-lots"
 import { factureDoLignes, presenterFactureDecennale } from "@/lib/facture-montants"
+import { DECENNALE_STAMP } from "@/lib/pdf/decennale/stamp"
 
 const GARANTIE_COL = { nom: "42%", plafond: "36%", franchise: "22%" } as const
 const keepWord = (word: string) => [word]
@@ -151,18 +152,25 @@ function DecennaleAttestationHeading({ numero, nominative, qr, url, startId }: {
 }
 
 function DecennaleAttestationEmission({ date }: { date?: string }) {
-  const padding = 8
-  const border = 1.3
+  const { ink, width, outerStroke, innerStroke, borderGap, title, broker, orias, delegation, insurer } = DECENNALE_STAMP
+  const innerPadding = 3
   const heading = { fontSize: 8, fontFamily: "Helvetica-Bold", marginBottom: 2 }
   const detail = { fontSize: 8, color: "#0f172a", lineHeight: "11pt" }
+  const stampText = { color: ink, textAlign: "center" as const }
   return (
     <View wrap={false}>
       <View style={{ flexDirection: "row", marginTop: 11, alignItems: "flex-start", gap: 20 }}>
-        <View style={{ flex: 1, borderWidth: border, borderColor: "#1e40af", borderRadius: 8, padding }}>
-          <Text style={{ ...heading, color: "#1e40af" }}>TAMPON ASSUREUR</Text>
-          <Text style={detail}>OPTIMUM COURTAGE{"\n"}Par délégation{"\n"}ACCELERANT INSURANCE</Text>
+        <View style={{ width, flexShrink: 0, borderWidth: outerStroke, borderColor: ink, padding: borderGap }}>
+          <View style={{ borderWidth: innerStroke, borderColor: ink, paddingVertical: innerPadding, paddingHorizontal: 6 }}>
+            <Text style={[heading, stampText, { letterSpacing: 0.6 }]}>{title}</Text>
+            <Text style={[stampText, { fontSize: 12, fontFamily: "Helvetica-Bold", lineHeight: "13pt" }]}>{broker}</Text>
+            <Text style={[stampText, { fontSize: 8, lineHeight: "10pt" }]}>{orias}</Text>
+            <View style={{ borderTopWidth: 0.6, borderTopColor: ink, marginVertical: 2 }} />
+            <Text style={[stampText, { fontSize: 8, lineHeight: "9pt" }]}>{delegation}</Text>
+            <Text style={[stampText, { fontSize: 9, lineHeight: "11pt", fontFamily: "Helvetica-Bold" }]}>{insurer}</Text>
+          </View>
         </View>
-        <View style={{ flex: 1, paddingTop: padding + border }}>
+        <View style={{ flex: 1, paddingTop: outerStroke + borderGap + innerStroke + innerPadding }}>
           <Text style={{ ...heading, color: "#0f172a" }}>Émission autorisée</Text>
           <View style={{ borderTopWidth: 1, borderTopColor: "#64748b", paddingTop: 5 }}>
             <Text style={detail}>Service émission attestations</Text>

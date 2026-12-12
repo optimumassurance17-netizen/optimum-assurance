@@ -16,6 +16,7 @@ import { annualSnapshot } from "@/lib/decennale-2027"
 import { qrCodePngDataUri } from "@/lib/qr-pdf"
 import { assertDecennaleCertificateLayout, CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
 import { renderCheckedDocumentPdf } from "@/lib/pdf/decennale/renderCheckedCertificate"
+import { DECENNALE_STAMP } from "@/lib/pdf/decennale/stamp"
 
 const require = createRequire(import.meta.url)
 const pdfjs = require("pdf-parse/lib/pdf.js/v2.0.550/build/pdf.js") as {
@@ -34,6 +35,10 @@ const pdfjs = require("pdf-parse/lib/pdf.js/v2.0.550/build/pdf.js") as {
 type TextItem = { page: number; str: string; x: number; y: number; width: number; spaceWidth: number }
 
 const FOOTER_Y = 70
+const stampLabels: readonly string[] = [
+  DECENNALE_STAMP.title, DECENNALE_STAMP.broker, DECENNALE_STAMP.orias,
+  DECENNALE_STAMP.delegation, DECENNALE_STAMP.insurer,
+]
 
 function sample(activities: string[]): InsuranceCertificateData {
   return {
@@ -89,7 +94,7 @@ async function assertClientPrint(bytes: Uint8Array, items: TextItem[], label: st
 }
 
 function assertClientStamp(items: TextItem[]) {
-  const stamp = items.find(({ str }) => str.trim() === "TAMPON ASSUREUR")
+  const stamp = items.find(({ str }) => str.trim() === DECENNALE_STAMP.title)
   const issuance = items.find(({ str }) => str.trim() === "Émission autorisée")
   const legal = items.find(({ str }) => str.trim() === "Optimum Courtage agit par délégation de Accelerant Insurance.")
   assert.ok(stamp && issuance && legal)
@@ -97,6 +102,14 @@ function assertClientStamp(items: TextItem[]) {
   assert.ok(Math.abs(issuance.y - stamp.y) < 0.5, "le tampon et l’émission doivent être alignés")
   assert.equal(legal.page, stamp.page, "la mention de délégation doit rester avec le tampon")
   assert.ok(legal.y < stamp.y - 30)
+  let prevY = stamp.y
+  for (const label of stampLabels.slice(1)) {
+    const line = items.find((item) => item.page === stamp.page && item.str.trim() === label && item.y < prevY)
+    assert.ok(line, `Mention absente ou inversée dans le cachet : ${label}`)
+    assert.ok(rightEdge(line) < issuance.x, `Mention du cachet dans la colonne d’émission : ${label}`)
+    assert.ok(Math.abs((line.x + rightEdge(line)) - (stamp.x + rightEdge(stamp))) <= 4)
+    prevY = line.y
+  }
 }
 
 function rightEdge(item: TextItem): number {
@@ -142,7 +155,7 @@ function assertLayout(items: TextItem[], activities: string[]) {
     assert.match(joined, new RegExp(activity.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
   }
   assert.match(joined, /Conditions d'effet/)
-  assert.match(joined, /TAMPON ASSUREUR/)
+  for (const label of stampLabels) assert.ok(joined.includes(label), `Mention absente : ${label}`)
   assert.match(joined, /RC Décennale obligatoire/)
   assert.match(joined, /Protection juridique/)
 
@@ -156,15 +169,14 @@ function assertLayout(items: TextItem[], activities: string[]) {
 
   const signature = items.find((item) => item.str.includes("Signature autorisée"))
   assert.ok(signature, "signature absente")
-  const stamp = items.find((item) => item.page === signature.page && item.str === "TAMPON ASSUREUR")
+  const stamp = items.find((item) => item.page === signature.page && item.str === DECENNALE_STAMP.title)
   assert.ok(stamp, "tampon absent")
   assert.ok(Math.abs(stamp.y - signature.y) < 3, "le tampon et la signature ne sont pas sur la même ligne")
   assert.ok(stamp.x + 40 < signature.x, "le tampon doit rester à gauche de la signature")
   const stampBand = items.filter(
     (item) => item.page === signature.page && item.y <= signature.y + 2 && item.y >= PDF_PAGE.marginBottom
   )
-  const stampLabel = /TAMPON ASSUREUR|OPTIMUM COURTAGE|Par délégation|ACCELERANT/
-  const overlapping = stampBand.filter((item) => item.x < signature.x - 8 && !stampLabel.test(item.str))
+  const overlapping = stampBand.filter((item) => item.x < signature.x - 8 && !stampLabels.includes(item.str.trim()))
   assert.deepEqual(
     overlapping.map((item) => item.str),
     [],
@@ -210,7 +222,7 @@ async function main() {
   assert.match(clientText, /ATTESTATION/)
   assert.match(clientText, /Entreprise Impression Test/)
   assert.match(clientText, /Maçonnerie générale/)
-  assert.match(clientText, /TAMPON ASSUREUR/)
+  assert.ok(clientText.includes(DECENNALE_STAMP.title))
   assert.doesNotMatch(clientText, /Métiers décennale|Imprimer \/ PDF|Espace client/)
   assertGarantieColumns(await readItems(shortPdf), "attestation officielle")
   assertGarantieColumns(clientItems, "attestation client")
