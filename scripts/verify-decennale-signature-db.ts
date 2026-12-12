@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { after, test } from "node:test"
+import { PDFDocument } from "pdf-lib"
 import { getNextNumero } from "../lib/documents"
 import { applyPendingFinalize } from "../lib/pending-signature-finalize"
 import { prisma } from "../lib/prisma"
@@ -69,5 +70,41 @@ test("un numéro historique déjà occupé ne renumérote jamais le contrat apr�
   })
   await assert.rejects(applyPendingFinalize(pending), /déjà attribuée/)
   assert.equal(await prisma.document.count({ where: { userId: pending.userId, type: "contrat" } }), 0)
+  assert.equal(await prisma.pendingSignature.count({ where: { signatureRequestId: pending.signatureRequestId } }), 1)
+})
+
+test("une ancienne demande interrompue reprend uniquement les octets et l’empreinte archivés", async () => {
+  const pending = await signature(4)
+  const pdf = await PDFDocument.create()
+  pdf.addPage().drawText("Archive de recette")
+  const bytes = Buffer.from(await pdf.save())
+  const digest = createHash("sha256").update(bytes).digest("hex")
+  const data = JSON.stringify({
+    ...JSON.parse(pending.contractData),
+    decennaleSignatureRequestId: pending.signatureRequestId,
+    localSignatureAudit: { documentHash: digest },
+    localSignedPdfBase64: bytes.toString("base64"),
+  })
+  const existing = await prisma.document.create({
+    data: { type: "contrat", userId: pending.userId, numero: pending.contractNumero, data, status: "valide" },
+  })
+  assert.deepEqual(await applyPendingFinalize(pending), { documentId: existing.id, archivedDocumentHash: digest })
+  assert.equal((await prisma.document.findUniqueOrThrow({ where: { id: existing.id } })).data, data)
+  assert.equal(await prisma.pendingSignature.count({ where: { signatureRequestId: pending.signatureRequestId } }), 0)
+})
+
+test("une ancienne demande sans PDF dont l’empreinte concorde exige une intervention", async () => {
+  const pending = await signature(5)
+  const pdf = await PDFDocument.create()
+  pdf.addPage().drawText("Archive de recette avec une empreinte incorrecte")
+  const data = JSON.stringify({
+    ...JSON.parse(pending.contractData),
+    decennaleSignatureRequestId: pending.signatureRequestId,
+    localSignedPdfBase64: Buffer.from(await pdf.save()).toString("base64"),
+  })
+  await prisma.document.create({
+    data: { type: "contrat", userId: pending.userId, numero: pending.contractNumero, data, status: "valide" },
+  })
+  await assert.rejects(applyPendingFinalize(pending), /intégrité du PDF signé/)
   assert.equal(await prisma.pendingSignature.count({ where: { signatureRequestId: pending.signatureRequestId } }), 1)
 })

@@ -30,7 +30,11 @@ import {
   LOCAL_DOCUMENT_KEY_PREFIX,
   LOCAL_SIGNED_DOCUMENT_TYPE,
   LOCAL_SIGNED_PDF_KEY,
+  MAX_LOCAL_SIGNED_PDF_BYTES,
+  decodeStoredPdfBase64,
+  readContractObject,
 } from "@/lib/esign/local-signature-fallback"
+import { sha256Hex } from "@/lib/esign/hash-pdf"
 import type { LocalSignatureArchive } from "@/lib/esign/local-signature-archive"
 import { LocalSignatureError } from "@/lib/esign/local-signature-error"
 
@@ -45,6 +49,16 @@ function dateMoins3Mois(dateIso: string): string | null {
 
 export type PendingFinalizeResult = {
   documentId: string | null
+  archivedDocumentHash?: string
+}
+
+function isContractFromThisSignature(
+  document: { userId: string; type: string },
+  data: Record<string, unknown> | null,
+  userId: string,
+  signatureRequestId: string,
+): boolean {
+  return document.userId === userId && document.type === "contrat" && data?.decennaleSignatureRequestId === signatureRequestId
 }
 
 async function createDecennaleContractDocument(
@@ -52,7 +66,7 @@ async function createDecennaleContractDocument(
   preferredNumero: string,
   contractData: Record<string, unknown>,
   signatureRequestId: string
-): Promise<{ id: string }> {
+): Promise<{ id: string; archivedDocumentHash?: string }> {
   const siren = companySiren(contractData.siret) || companySiren(contractData.siren)
   const { [LOCAL_SIGNED_PDF_KEY]: signedPdf, ...metadata } = contractData
   const data = { ...metadata, siren, decennaleSignatureRequestId: signatureRequestId, [LOCAL_SIGNED_PDF_KEY]: signedPdf }
@@ -60,13 +74,31 @@ async function createDecennaleContractDocument(
     await lockDecennaleQuoteDossier(tx, userId)
     // A replaced quote must not be signed by a request that already loaded its PDF.
     await assertActiveDecennaleSignature(tx, userId, signatureRequestId, contractData.sourceDevisId)
-    const occupied = await tx.document.findUnique({ where: { numero: preferredNumero }, select: { id: true } })
+    const occupied = await tx.document.findUnique({
+      where: { numero: preferredNumero },
+      select: { id: true, userId: true, type: true, data: true },
+    })
+    let archivedDocumentHash: string | undefined
     if (occupied) {
-      throw new LocalSignatureError("Cette référence est déjà attribuée. Contactez votre courtier pour un nouveau lien de signature.", 409)
+      const saved = readContractObject(occupied.data)
+      if (!isContractFromThisSignature(occupied, saved, userId, signatureRequestId)) {
+        throw new LocalSignatureError("Cette référence est déjà attribuée. Contactez votre courtier pour un nouveau lien de signature.", 409)
+      }
+      // Earlier releases committed the contract before consuming the invitation.
+      const proof = saved?.localSignatureAudit as { documentHash?: unknown; email?: unknown } | undefined
+      const attempted = contractData.localSignatureAudit as { email?: unknown } | undefined
+      const bytes = decodeStoredPdfBase64(saved?.[LOCAL_SIGNED_PDF_KEY], MAX_LOCAL_SIGNED_PDF_BYTES)
+      if (!bytes || typeof proof?.documentHash !== "string" || sha256Hex(bytes) !== proof.documentHash ||
+          (typeof attempted?.email === "string" && proof.email !== attempted.email)) {
+        throw new LocalSignatureError("L’intégrité du PDF signé ne peut pas être confirmée. Contactez votre courtier.", 409)
+      }
+      archivedDocumentHash = proof.documentHash
+    } else {
+      await assertDecennaleCompanyCoverage(tx, { siren, start: signedDecennaleStart(contractData) })
     }
-    await assertDecennaleCompanyCoverage(tx, { siren, start: signedDecennaleStart(contractData) })
     const consumed = await tx.pendingSignature.deleteMany({ where: { userId, signatureRequestId, contractNumero: preferredNumero } })
     if (!consumed.count) throw new LocalSignatureError("Cette demande de signature n’est plus disponible.", 409)
+    if (occupied) return { id: occupied.id, archivedDocumentHash }
     return tx.document.create({
       data: { userId, type: "contrat", numero: preferredNumero, data: JSON.stringify(data), status: "valide" },
       select: { id: true },
@@ -309,6 +341,9 @@ export async function applyPendingFinalize(
     contractData,
     pending.signatureRequestId
   )
+  if (created.archivedDocumentHash) {
+    return { documentId: created.id, archivedDocumentHash: created.archivedDocumentHash }
+  }
 
   const identitySubset: Record<string, unknown> = {}
   for (const key of IDENTITY_DOC_KEYS) {

@@ -144,7 +144,7 @@ async function completeDecennaleSignatureFromPdf(
   })
 
   return {
-    documentHash: proof.documentHash,
+    documentHash: finalized.archivedDocumentHash ?? proof.documentHash,
     signedDocumentUrl: finalized.documentId
       ? `/api/documents/${finalized.documentId}/pdf`
       : "/espace-client",
