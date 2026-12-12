@@ -4581,11 +4581,26 @@ export default function GestionPage() {
                                   headers: { "Content-Type": "application/json" },
                                   body: JSON.stringify({ actionId: a.id }),
                                 })
-                                const j = await readResponseJson<{ error?: string }>(res)
+                                const j = await readResponseJson<{
+                                  ok?: boolean
+                                  error?: string
+                                  dismissed?: boolean
+                                  alreadyDismissed?: boolean
+                                }>(res)
                                 if (!res.ok) throw new Error(j.error || "Impossible de marquer l'action comme traitée.")
+                                if (j.ok !== true || (j.dismissed !== true && j.alreadyDismissed !== true)) {
+                                  setToast({ message: "L’enregistrement de cette action n’a pas été confirmé.", type: "warning" })
+                                  return
+                                }
 
-                                const dashRes = await fetch("/api/gestion/dashboard", { credentials: "include" })
-                                if (dashRes.ok) setData(await readResponseJson<DashboardData>(dashRes))
+                                try {
+                                  const dashRes = await fetch("/api/gestion/dashboard", { credentials: "include" })
+                                  if (!dashRes.ok) throw new Error("Tableau indisponible")
+                                  setData(await readResponseJson<DashboardData>(dashRes))
+                                } catch {
+                                  setToast({ message: "Action enregistrée, mais le tableau n’a pas pu être actualisé.", type: "warning" })
+                                  return
+                                }
                                 setToast({ message: "Action marquée comme traitée.", type: "success" })
                               } catch (err) {
                                 setToast({

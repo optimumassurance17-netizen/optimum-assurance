@@ -191,6 +191,40 @@ async function expectInsideViewport(locator: Locator) {
 }
 
 test.describe("Gestion — boutons d'action", () => {
+  test("Marquer traité n’annonce le succès qu’après confirmation de la prise en compte", async ({ page }) => {
+    await mockAdmin(page)
+    const dashboard = buildDashboard()
+    const action = dashboard.dashboardActions[0]
+    let attempts = 0
+    await page.route("**/api/gestion/dashboard", (route) => attempts === 3
+      ? route.fulfill({ status: 503, json: { error: "Tableau indisponible" } })
+      : route.fulfill({ json: dashboard }))
+    await page.route("**/api/gestion/actions-du-jour/dismiss", (route) => {
+      expect(route.request().postDataJSON()).toEqual({ actionId: action.id })
+      if (++attempts === 1) return route.fulfill({ json: { ok: true } })
+      if (attempts === 2) return route.fulfill({ status: 500, json: { error: "Enregistrement impossible." } })
+      if (attempts === 3) return route.fulfill({ json: { ok: true, dismissed: true } })
+      dashboard.dashboardActions = dashboard.dashboardActions.filter(({ id }) => id !== action.id)
+      return route.fulfill({ json: { ok: true, alreadyDismissed: true } })
+    })
+    await page.goto("/gestion")
+    const link = page.locator("#actions-du-jour").getByRole("link", { name: /Activation en attente/ })
+    await expect(link).toBeVisible()
+    const button = link.locator("..").getByRole("button", { name: "Marquer traité" })
+    await button.click()
+    await expect(page.getByText("L’enregistrement de cette action n’a pas été confirmé.", { exact: true })).toBeVisible()
+    await expect(link).toBeVisible()
+    await button.click()
+    await expect(page.getByText("Enregistrement impossible.", { exact: true })).toBeVisible()
+    await expect(link).toBeVisible()
+    await button.click()
+    await expect(page.getByText("Action enregistrée, mais le tableau n’a pas pu être actualisé.", { exact: true })).toBeVisible()
+    await expect(link).toBeVisible()
+    await button.click()
+    await expect(page.getByText("Action marquée comme traitée.", { exact: true })).toBeVisible()
+    await expect(link).toHaveCount(0)
+  })
+
   test("Affiche l’état réel de la relance DDA et refuse de confirmer une réponse incomplète", async ({ page }) => {
     await mockAdmin(page)
     const dashboard = buildDashboard()
