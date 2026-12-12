@@ -6,6 +6,10 @@ La [PR de stabilisation](https://github.com/optimumassurance17-netizen/optimum-a
 
 Périmètre statique relevé : 79 fichiers de pages et 183 fichiers de routes App Router, dont 61 routes API Gestion ; 14 crons Vercel et 24 fichiers de scénarios Playwright. Ces chiffres décrivent la surface, pas un taux de vérification. La matrice ci-dessous distingue les scénarios prouvés des surfaces encore à recetter.
 
+## Registre CRM par produit
+
+Le [rapport CRM Gestion](docs/CRM-GESTION.md) distingue le registre par produit, sa recette sur données fictives et les fonctions restant à livrer. Le registre sépare le suivi d’équipe des statuts métier ; une ligne ou un compteur CRM ne constitue pas un rapprochement financier. Ce lot n’a pas été déployé en production.
+
 ## Anomalies reproduites et corrections
 
 | Anomalie | Cause | Correction, fichiers principaux | Preuve |
