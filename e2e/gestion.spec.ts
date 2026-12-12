@@ -917,6 +917,57 @@ test.describe("Gestion CRM — fiche client actions sensibles", () => {
 
     await expect(page).toHaveURL(/\/gestion$/)
   })
+
+  test("Fiche client : 13 onglets, navigation clavier et liens profonds conservés sur mobile", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await mockGestionAuth(page)
+    await page.route("**/api/gestion/clients/client_1", (route) => route.fulfill({ json: {
+      ...buildGestionClientData(),
+      documents: [
+        { id: "devis_fictif", numero: "DEV-ONGLETS", type: "devis", status: "valide", createdAt: "2026-10-12T10:00:00Z" },
+        { id: "contrat_fictif", numero: "CTR-ONGLETS", type: "contrat", status: "valide", createdAt: "2026-10-12T10:00:00Z" },
+      ],
+    } }))
+    await page.goto("/gestion/clients/client_1#signature-contrat")
+
+    const tabs = page.getByRole("tablist", { name: "Rubriques de la fiche client" })
+    await expect(tabs.getByRole("tab")).toHaveCount(13)
+    const signatures = tabs.getByRole("tab", { name: "Signatures", exact: true })
+    await expect(signatures).toHaveAttribute("aria-selected", "true")
+    await expect(page.getByRole("heading", { name: "Signature du contrat" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Paiements du client" })).not.toBeVisible()
+
+    await signatures.focus()
+    await signatures.press("ArrowRight")
+    await expect(tabs.getByRole("tab", { name: "Communications" })).toBeFocused()
+    await expect(page.getByRole("heading", { name: "Demander un document" })).toBeVisible()
+    await page.goBack()
+    await expect(signatures).toHaveAttribute("aria-selected", "true")
+
+    await tabs.getByRole("tab", { name: "Devis", exact: true }).click()
+    await expect(page.getByRole("heading", { name: "Devis enregistrés" })).toBeVisible()
+    await expect(page.getByText("DEV-ONGLETS", { exact: true })).toBeVisible()
+    await expect(page.getByText("CTR-ONGLETS", { exact: true })).not.toBeVisible()
+    await page.reload()
+    await expect(tabs.getByRole("tab", { name: "Devis", exact: true })).toHaveAttribute("aria-selected", "true")
+    await tabs.getByRole("tab", { name: "Contrats", exact: true }).click()
+    await expect(page.getByText("CTR-ONGLETS", { exact: true })).toBeVisible()
+    await expect(page.getByText("DEV-ONGLETS", { exact: true })).not.toBeVisible()
+    await page.getByRole("link", { name: "Relances CB et pointages" }).click()
+    await expect(tabs.getByRole("tab", { name: "Comptabilité" })).toHaveAttribute("aria-selected", "true")
+    await expect(page.getByRole("heading", { name: "Pointage de l’échéancier de paiement" })).toBeVisible()
+
+    await page.route("**/api/gestion/clients/client_1/ecritures", (route) =>
+      route.fulfill({ status: 409, json: { error: "Export non disponible sans troncature." } }))
+    const exportButton = page.getByRole("button", { name: "Exporter les écritures (CSV)" })
+    await exportButton.click()
+    await expect(page.getByText("Export non disponible sans troncature.")).toBeVisible()
+    await page.route("**/api/gestion/clients/client_1/ecritures", (route) =>
+      route.fulfill({ contentType: "text/csv", body: '"Origine";"Statut local"\r\n' }))
+    const download = page.waitForEvent("download")
+    await exportButton.click()
+    expect((await download).suggestedFilename()).toBe("ecritures-client.csv")
+  })
 })
 
 test.describe("Gestion CRM — Sirene", () => {

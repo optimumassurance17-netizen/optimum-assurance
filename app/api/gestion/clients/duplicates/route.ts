@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { isAdmin, isAdminEmail } from "@/lib/admin"
-import { logAdminActivity } from "@/lib/admin-activity"
-import { clientDeleteErrorMessage, mergeClientAccounts } from "@/lib/client-account"
+import { ClientAccountProtectedError, clientDeleteErrorMessage, mergeClientAccounts } from "@/lib/client-account"
 import { buildDuplicateGroups, selectionBelongsToOneGroup } from "@/lib/duplicate-accounts"
 import { prisma } from "@/lib/prisma"
 
@@ -80,25 +79,14 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const mergedIds = await mergeClientAccounts(keepId, mergeIds)
-    await logAdminActivity({
-      adminEmail: session.user.email || "admin",
-      action: "clients_fusionnes",
-      targetType: "user",
-      targetId: keepId,
-      details: {
-        keepId,
-        mergedIds,
-        mergedEmails: dropping.map((user) => user.email),
-      },
-    })
+    const mergedIds = await mergeClientAccounts(keepId, mergeIds, session.user.email || "admin")
     return NextResponse.json({ ok: true, keepId, mergedIds })
   } catch (error) {
+    if (error instanceof ClientAccountProtectedError) {
+      return NextResponse.json({ error: error.message }, { status: 409 })
+    }
     console.error("[gestion/clients/duplicates] POST", error)
-    const message =
-      error instanceof Error && error.message.startsWith("Fusion incomplète")
-        ? error.message
-        : clientDeleteErrorMessage(error)
+    const message = clientDeleteErrorMessage(error)
     const status = message === "Client introuvable" ? 404 : 500
     return NextResponse.json({ error: message }, { status })
   }

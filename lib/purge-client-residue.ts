@@ -1,6 +1,5 @@
 import { existsSync } from "fs"
 import { unlink } from "fs/promises"
-import { createMollieClient } from "@mollie/api-client"
 import { createSupabaseServiceClient } from "@/lib/supabase"
 import {
   GED_SUPABASE_BUCKET,
@@ -9,23 +8,10 @@ import {
   isGedSupabasePath,
 } from "@/lib/user-documents"
 
-/** Nettoyage Mollie + fichiers GED après suppression du compte en base. */
+/** Nettoyage des fichiers GED après suppression d’une fiche sans dossier financier. */
 export async function purgeClientExternalResidue(params: {
   gedFilepaths: string[]
-  mollieCustomerId: string | null
 }): Promise<void> {
-  if (params.mollieCustomerId) {
-    const apiKey = process.env.MOLLIE_API_KEY
-    if (apiKey) {
-      try {
-        const mollie = createMollieClient({ apiKey })
-        await mollie.customers.delete(params.mollieCustomerId)
-      } catch (error) {
-        console.warn("[gestion] Mollie customers.delete après suppression client (non bloquant):", error)
-      }
-    }
-  }
-
   const supabaseGedPaths = params.gedFilepaths.filter((filepath): filepath is string => isGedSupabasePath(filepath))
   if (supabaseGedPaths.length > 0) {
     const supabase = createSupabaseServiceClient()

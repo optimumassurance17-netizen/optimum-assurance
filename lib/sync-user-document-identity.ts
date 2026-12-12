@@ -1,6 +1,4 @@
 import { prisma } from "@/lib/prisma"
-import { isDecennaleContractData } from "@/lib/decennale-contract-data"
-import { companySiren } from "@/lib/decennale-company-rules"
 
 /** Champs identité alignés entre `User` et le JSON contrat / avenant */
 export const IDENTITY_DOC_KEYS = [
@@ -80,57 +78,4 @@ export async function syncUserFromDocumentMergedData(
   })
 
   return { ok: true }
-}
-
-/**
- * Après mise à jour de la fiche `User` : recopie l'identité dans tous les JSON contrat / avenant du client.
- */
-export async function syncContratAvenantDocumentsFromUser(userId: string): Promise<number> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      email: true,
-      raisonSociale: true,
-      siret: true,
-      adresse: true,
-      codePostal: true,
-      ville: true,
-      telephone: true,
-    },
-  })
-  if (!user) return 0
-
-  const docs = await prisma.document.findMany({
-    where: { userId, type: { in: ["contrat", "avenant"] } },
-    select: { id: true, type: true, data: true },
-  })
-
-  let n = 0
-  for (const doc of docs) {
-    let parsed: Record<string, unknown> = {}
-    try {
-      parsed = JSON.parse(doc.data || "{}") as Record<string, unknown>
-    } catch {
-      continue
-    }
-    parsed.raisonSociale = user.raisonSociale ?? null
-    parsed.email = user.email
-    const company = doc.type === "contrat" && isDecennaleContractData(doc.data)
-      ? companySiren(parsed.siren) || companySiren(parsed.siret)
-      : null
-    // Changer de fiche ou de SIRET d’établissement ne transfère pas un contrat à une autre société.
-    if (!company || companySiren(user.siret) === company) parsed.siret = user.siret ?? null
-    parsed.adresse = user.adresse ?? null
-    parsed.codePostal = user.codePostal ?? null
-    parsed.ville = user.ville ?? null
-    parsed.telephone = user.telephone ?? null
-
-    await prisma.document.update({
-      where: { id: doc.id },
-      data: { data: JSON.stringify(parsed) },
-    })
-    n++
-  }
-
-  return n
 }

@@ -60,7 +60,10 @@ const route = readFileSync(new URL("../app/api/gestion/clients/duplicates/route.
 const merge = readFileSync(new URL("../lib/client-account.ts", import.meta.url), "utf8")
 assert(route.includes("selectionBelongsToOneGroup"), "l'API refuse une fusion hors doublon")
 assert(route.includes("isAdminEmail"), "un compte administrateur n'est pas supprimé par la fusion")
-assert(merge.includes("deleteClientAccount"), "la fiche en double est supprimée après le transfert")
-assert(merge.includes("sepaSubscription"), "l'abonnement SEPA est transféré seulement si la fiche conservée n'en a pas")
+assert(merge.includes("deleteClientAccountRecords(tx, row.id, steps)"), "la fiche en double est supprimée dans la transaction de transfert")
+assert(
+  merge.includes("assertClientAccountCanBeRemoved(tx, id)") && !merge.includes("sepaSubscription.updateMany"),
+  "une fiche avec abonnement SEPA ne peut pas être supprimée ou transférée sous un autre identifiant"
+)
 
 console.log("Doublons de comptes : OK")

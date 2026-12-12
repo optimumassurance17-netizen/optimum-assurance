@@ -1362,7 +1362,7 @@ export async function GET() {
         id: log.id,
         adminEmail: log.adminEmail,
         action: log.action,
-        actionLabel: adminActivityLabel(log.action),
+        actionLabel: adminActivityLabel(log.action, log.details),
         targetType: log.targetType,
         targetId: log.targetId,
         createdAt: log.createdAt,

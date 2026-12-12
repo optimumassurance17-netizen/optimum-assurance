@@ -14,6 +14,7 @@ import {
 } from "@/lib/esign/local-signature-fallback"
 import { LocalSignatureError } from "@/lib/esign/local-signature-error"
 import { requireMatchingSignerEmail } from "@/lib/esign/signature-recipient"
+import { lockDoQuoteForSignature } from "@/lib/do-quote-signature-lock"
 import {
   doQuotePaymentAllowed,
   doQuoteAfterSignPath,
@@ -68,11 +69,10 @@ export async function completeDoQuoteSignature(
   const numero = await getNextNumero(LOCAL_SIGNED_DOCUMENT_TYPE)
   await prisma.$transaction(async (tx) => {
     const dossier = { id: contractId, userId: input.pending.userId, productType: "do", status: { not: "rejected" } }
-    const contract = await tx.insuranceContract.findFirst({
-      where: dossier,
-      select: { signedQuoteStorageKey: true },
-    })
-    if (!contract) throw new LocalSignatureError("Le devis à signer est introuvable.", 404)
+    const contract = await lockDoQuoteForSignature(tx, contractId)
+    if (!contract || contract.userId !== input.pending.userId || contract.status === "rejected") {
+      throw new LocalSignatureError("Le devis à signer est introuvable.", 404)
+    }
     if (doQuotePaymentAllowed("do", contract.signedQuoteStorageKey)) {
       throw new LocalSignatureError("Le devis a déjà été signé.", 409)
     }
