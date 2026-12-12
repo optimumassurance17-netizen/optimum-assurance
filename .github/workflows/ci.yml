@@ -180,6 +180,7 @@ jobs:
         run: |
           npm run test:local-signature
           npm run test:signature-robuste
+          npx tsx scripts/verify-signature-fiche.ts
           node --require ./scripts/allow-server-only-in-tests.cjs --import tsx scripts/verify-internal-signature.ts
           npx tsx scripts/verify-decennale-reprise.ts
           npx tsx scripts/verify-decennale-reprise-route.ts

@@ -42,7 +42,11 @@ async function main() {
   let transactions = 0
   const db = {
     $executeRaw: async () => 1,
-    $queryRaw: async () => [],
+    $queryRaw: async (sql: TemplateStringsArray, contractId: string) => {
+      if (!sql.join("?").includes(`AND "productType" = 'do'`)) return []
+      assert.match(sql.join("?"), /FOR UPDATE/)
+      return contractId === "contrat-do" ? [{ userId: owner.id, status: "approved", signedQuoteStorageKey: doKey }] : []
+    },
     pendingSignature: {
       findUnique: async ({ where }: { where: { signatureRequestId: string } }) => pending.get(where.signatureRequestId) ?? null,
       findFirst: async ({ where }: { where: { signatureRequestId: string; userId: string } }) => {
@@ -65,8 +69,6 @@ async function main() {
       },
     },
     insuranceContract: {
-      findFirst: async ({ where }: { where: { id: string; userId: string } }) =>
-        where.id === "contrat-do" && where.userId === owner.id ? { signedQuoteStorageKey: doKey } : null,
       updateMany: async ({ where, data }: { where: { signedQuoteStorageKey: string | null }; data: { signedQuoteStorageKey: string } }) => {
         if (where.signedQuoteStorageKey !== doKey) return { count: 0 }
         doKey = data.signedQuoteStorageKey
