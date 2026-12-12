@@ -30,8 +30,9 @@ test("Marquer traité exige une session admin et journalise un seul clic concurr
     const failed = await request.post(route, { data: { actionId: rejectedAction } })
 
     const calls = await prisma.$transaction(async (tx) => {
-      // Laisser les lectures simultanées finir mais retenir les écritures jusqu’aux six requêtes.
-      // Après correction, cinq attendent le verrou d’action et une seule l’écriture du journal.
+      // Prouver le chevauchement de deux requêtes suffit : elles attendent toutes deux
+      // l’écriture avant la correction ; après, l’une attend l’écriture et l’autre le verrou.
+      // Les six requêtes partent ensemble, mais le pool peut traiter les autres en file.
       await tx.$executeRaw`LOCK TABLE "AdminActivityLog" IN SHARE MODE`
       const responses = Promise.all(Array.from({ length: 6 }, () => request.post(route, { data: { actionId } })))
       await expect.poll(async () => {
@@ -41,7 +42,7 @@ test("Marquer traité exige une session admin et journalise un seul clic concurr
           AND ((relation = '"AdminActivityLog"'::regclass AND mode = 'RowExclusiveLock') OR locktype = 'advisory')
         `
         return row.waiting
-      }, { timeout: 8000 }).toBeGreaterThanOrEqual(6)
+      }, { timeout: 8000 }).toBeGreaterThanOrEqual(2)
       return { responses }
     }, { timeout: 12_000 })
     const replies = await calls.responses
