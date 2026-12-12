@@ -4,6 +4,7 @@ export type AccountForeignKey = {
   parentTable: string
   parentColumn: string
   childNullable: boolean
+  onDeleteSetNull?: boolean
 }
 
 export type AccountPredicate =
@@ -59,6 +60,8 @@ export function buildUserCleanupPlan(foreignKeys: AccountForeignKey[]): AccountC
   for (const table of deleteTables) blockers.set(table, new Set())
   for (const fk of foreignKeys) {
     if (!deleteTables.has(fk.childTable) || !deleteTables.has(fk.parentTable)) continue
+    // PostgreSQL détache lui-même le lien facultatif vers une ligne de la même table.
+    if (fk.childTable === fk.parentTable && fk.childNullable && fk.onDeleteSetNull) continue
     blockers.get(fk.parentTable)?.add(fk.childTable)
   }
 

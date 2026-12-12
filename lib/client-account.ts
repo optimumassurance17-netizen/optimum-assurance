@@ -50,6 +50,7 @@ async function loadUserForeignKeys(): Promise<AccountForeignKey[]> {
       parent_table: string
       parent_column: string
       child_nullable: boolean
+      on_delete_set_null: boolean
     }>
   >`
     SELECT
@@ -57,7 +58,8 @@ async function loadUserForeignKeys(): Promise<AccountForeignKey[]> {
       child_att.attname AS child_column,
       parent.relname AS parent_table,
       parent_att.attname AS parent_column,
-      NOT child_att.attnotnull AS child_nullable
+      NOT child_att.attnotnull AS child_nullable,
+      c.confdeltype = 'n' AS on_delete_set_null
     FROM pg_constraint c
     JOIN pg_class child ON child.oid = c.conrelid
     JOIN pg_namespace ns ON ns.oid = child.relnamespace
@@ -77,6 +79,7 @@ async function loadUserForeignKeys(): Promise<AccountForeignKey[]> {
     parentTable: row.parent_table,
     parentColumn: row.parent_column,
     childNullable: row.child_nullable,
+    onDeleteSetNull: row.on_delete_set_null,
   }))
 }
 

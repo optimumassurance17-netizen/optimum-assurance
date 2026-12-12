@@ -19,6 +19,9 @@ const fks: AccountForeignKey[] = [
   { childTable: "Sinistre", childColumn: "userDocumentId", parentTable: "UserDocument", parentColumn: "id", childNullable: true },
   { childTable: "InsuranceContract", childColumn: "userId", parentTable: "User", parentColumn: "id", childNullable: true },
   { childTable: "Payment", childColumn: "userId", parentTable: "User", parentColumn: "id", childNullable: false },
+  { childTable: "ManualPaymentRequest", childColumn: "userId", parentTable: "User", parentColumn: "id", childNullable: false },
+  { childTable: "ManualPaymentRequest", childColumn: "replacesId", parentTable: "ManualPaymentRequest", parentColumn: "id", childNullable: true, onDeleteSetNull: true },
+  { childTable: "ManualPaymentEmail", childColumn: "requestId", parentTable: "ManualPaymentRequest", parentColumn: "id", childNullable: false },
 ]
 
 const plan = buildUserCleanupPlan(fks)
@@ -31,6 +34,8 @@ const index = (table: string) => deleteNames.indexOf(table)
 assert(index("ResiliationLog") < index("Document"), "le journal de résiliation part avant le document")
 assert(index("ResiliationRequest") < index("Document"), "la demande de résiliation part avant le document")
 assert(index("Sinistre") < index("UserDocument"), "le sinistre part avant le fichier GED")
+assert(index("ManualPaymentEmail") >= 0 && index("ManualPaymentEmail") < index("ManualPaymentRequest"),
+  "l'auto-référence SET NULL n'empêche pas de planifier les e-mails avant leur demande")
 assert(normalizeAccountEmail("  Jean@Example.FR ") === "jean@example.fr", "l'email de compte est normalisé")
 assert(normalizeAccountSiret("732 829 320 00074") === "73282932000074", "le SIRET est comparable sans espaces")
 assert(normalizeAccountSiret("123") === null, "un SIRET incomplet ne sert pas de clé")
