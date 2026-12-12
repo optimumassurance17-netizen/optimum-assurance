@@ -187,6 +187,10 @@ export function hyphenatePdfField(word: string): string[] {
   return word.match(/.{1,24}/gu) ?? [word]
 }
 
+export function wrapLongPdfField(word: string): string[] {
+  return word.length > 45 ? hyphenatePdfField(word) : [word]
+}
+
 export function PdfInvoiceRecipient({ name, siret, email, address }: {
   name?: string | null
   siret?: string | null

@@ -1,7 +1,7 @@
 import React from "react"
 import { Page, Text } from "@react-pdf/renderer"
 import { buildActivityDocumentDetails } from "@/lib/activity-document-details"
-import { pdfTheme, PdfBrandHeader } from "@/lib/pdf/react-pdf-brand"
+import { pdfTheme, PdfBrandHeader, wrapLongPdfField } from "@/lib/pdf/react-pdf-brand"
 
 function chunkLines(lines: readonly string[], maxChars: number): string[][] {
   const chunks: string[][] = []
@@ -57,10 +57,11 @@ export function ActivitesDescriptifPages({
             {title}
             {pages.length > 1 ? ` — page ${index + 1}` : ""}
           </Text>
-          <Text style={pdfTheme.p}>Document n° {numero}</Text>
+          <Text style={pdfTheme.p} hyphenationCallback={wrapLongPdfField}>Document n° {numero}</Text>
           {chunk.map((line, lineIndex) => (
             <Text
               key={`${index}-${lineIndex}`}
+              hyphenationCallback={wrapLongPdfField}
               style={
                 isBodyLine(line)
                   ? pdfTheme.p

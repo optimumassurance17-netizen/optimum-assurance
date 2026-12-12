@@ -6,7 +6,8 @@ import React from "react"
 import { Page, Text, View, Image, Link } from "@react-pdf/renderer"
 import { pdfLegalLinksLine } from "@/lib/pdf-legal-links"
 import {
-  formatPdfAmount, hyphenatePdfField, pdfHelveticaText, pdfTheme, PdfBrandHeader, PdfInvoiceRecipient, PdfInvoiceTable,
+  formatPdfAmount, pdfHelveticaText, pdfTheme, PdfBrandHeader, PdfInvoiceRecipient, PdfInvoiceTable,
+  wrapLongPdfField as wrapLongField,
 } from "@/lib/pdf/react-pdf-brand"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
@@ -22,8 +23,6 @@ import { factureDoLignes, presenterFactureDecennale } from "@/lib/facture-montan
 const GARANTIE_COL = { nom: "42%", plafond: "36%", franchise: "22%" } as const
 const keepWord = (word: string) => [word]
 const attestationParagraph = { lineHeight: "13pt", marginBottom: 3 }
-const wrapLongField = (word: string) => word.length > 45 ? hyphenatePdfField(word) : [word]
-
 function DecennaleGarantiesPdf({ data, forAttestation = false }: { data: Record<string, unknown>; forAttestation?: boolean }) {
   const rows = decennaleGarantieRows(data)
   // Les garanties usuelles tiennent en un bloc. Une liste d'ouvrages
@@ -265,10 +264,10 @@ export function ContratPDFPage({
       <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#1e40af" }]}>N° {numero}</Text>
       <View style={pdfTheme.section}>
         <Text style={pdfTheme.h3}>Article 1 - Parties</Text>
-        <Text style={pdfTheme.p}>L&apos;Assuré : {d.raisonSociale ?? "—"}</Text>
+        <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>L&apos;Assuré : {d.raisonSociale ?? "—"}</Text>
         <Text style={pdfTheme.p}>SIRET : {d.siret ?? "—"}</Text>
         {(d.adresse || d.codePostal || d.ville) && (
-          <Text style={pdfTheme.p}>{[d.adresse, d.codePostal, d.ville].filter(Boolean).join(" ")}</Text>
+          <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>{[d.adresse, d.codePostal, d.ville].filter(Boolean).join(" ")}</Text>
         )}
       </View>
       <View style={pdfTheme.section}>
@@ -279,7 +278,7 @@ export function ContratPDFPage({
       </View>
       <View style={pdfTheme.section}>
         <Text style={pdfTheme.h3}>Article 2 - Activités garanties</Text>
-        <Text style={pdfTheme.p}>{activities.length ? activities.join("\n") : "—"}</Text>
+        <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>{activities.length ? activities.join("\n") : "—"}</Text>
       </View>
       <View style={pdfTheme.section}>
         <Text style={pdfTheme.h3}>Article 4 - Conditions</Text>
@@ -487,8 +486,8 @@ export function AttestationDoPDFPage({
       <AttestationQrBlock dataUri={d.verificationQrDataUri} url={d.verificationUrl} />
       <View style={pdfTheme.attestCard}>
         <Text style={pdfTheme.p}>La société Optimum Assurance atteste que :</Text>
-        <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#0f172a" }]}>{d.raisonSociale ?? "—"}</Text>
-        <Text style={pdfTheme.p}>Adresse de construction : {facts.constructionAddress || "Non renseignée"}</Text>
+        <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#0f172a" }]} hyphenationCallback={wrapLongField}>{d.raisonSociale ?? "—"}</Text>
+        <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>Adresse de construction : {facts.constructionAddress || "Non renseignée"}</Text>
         <Text style={{ fontSize: 14, fontFamily: "Helvetica-Bold", color: "#0f172a", marginBottom: 8 }}>
           Montant des garanties : {guaranteeLabel}
         </Text>
@@ -685,7 +684,7 @@ export function AttestationNonSinistralitePDFPage({
       </Text>
       <Text style={pdfTheme.subtitleCenter}>N° {numero}</Text>
       <View style={pdfTheme.attestCard}>
-        <Text style={pdfTheme.p}>
+        <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>
           {d.motif === "reprise_passe"
             ? `Je soussigné, représentant de ${d.raisonSociale ?? "—"} (SIRET : ${d.siret ?? "—"}), déclare sur l'honneur n'avoir déclaré aucun sinistre du ${formatDate(d.dateDebut ?? "")} au ${formatDate(d.dateFin ?? "")}. Date de reprise du passé : ${formatDate(d.dateDebut ?? "")}.`
             : `La société Optimum Assurance atteste que ${d.raisonSociale ?? "—"} (SIRET : ${d.siret ?? "—"}) n'a déclaré aucun sinistre sur la période du ${formatDate(d.dateDebut ?? "")} au ${formatDate(d.dateFin ?? "")}.`}
@@ -733,7 +732,7 @@ export function DocumentResumePDFPage({
       <PdfBrandHeader tagline={label} />
       <Text style={pdfTheme.h2}>{label}</Text>
       <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#1e40af" }]}>N° {numero}</Text>
-      {d.raisonSociale && <Text style={pdfTheme.p}>Client : {d.raisonSociale}</Text>}
+      {d.raisonSociale && <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>Client : {d.raisonSociale}</Text>}
       {d.primeAnnuelle != null && (
         <Text style={pdfTheme.p}>Prime : {formatPdfAmount(d.primeAnnuelle)} TTC</Text>
       )}
@@ -742,7 +741,7 @@ export function DocumentResumePDFPage({
         <View style={pdfTheme.section}>
           <Text style={pdfTheme.h3}>Activités déclarées</Text>
           {activities.map((activity, index) => (
-            <Text key={`resume-activite-${index}`} style={pdfTheme.p}>
+            <Text key={`resume-activite-${index}`} style={pdfTheme.p} hyphenationCallback={wrapLongField}>
               • {activity}
             </Text>
           ))}

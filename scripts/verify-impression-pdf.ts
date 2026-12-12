@@ -8,11 +8,23 @@ import { DocumentsCombinedPDF } from "@/components/pdf/DocumentsCombinedPDF"
 import { renderFactureEcheancePdf } from "@/lib/facture-echeance-pdf"
 import { renderContractPdf } from "@/lib/insurance-contract-pdf"
 import { generateQuarterlyScheduleInsurancePdf } from "@/lib/insurance-contract-schedule-pdf"
+import { renderPendingDecennalePdf } from "@/lib/esign/render-pending-decennale-pdf"
+import { generateDecennaleQuote } from "@/lib/pdf/decennale/generateQuote"
+import { generateDecennalePolicy } from "@/lib/pdf/decennale/generatePolicy"
 import { generateDecennaleQuotePolicyBundle } from "@/lib/pdf/decennale/generateQuotePolicyBundle"
 import { generateDOCertificate } from "@/lib/pdf/do/generateCertificate"
 import { generatePvReceptionVierge } from "@/lib/pdf/do/generatePvReceptionVierge"
+import { generateDOQuote } from "@/lib/pdf/do/generateQuote"
 import { generateDOQuotePolicyBundle } from "@/lib/pdf/do/generateQuotePolicyBundle"
-import { PDF_PAGE } from "@/lib/pdf/shared/pdfLayout"
+import { generateAssuranceTitreCertificatePdf, generateAssuranceTitrePolicyPdf } from "@/lib/pdf/assurance-titre/generateDossier"
+import {
+  generateRcFabBatteriesCertificatePdf, generateRcFabBatteriesFicPdf,
+  generateRcFabBatteriesPolicyPdf, generateRcFabBatteriesQuotePdf,
+} from "@/lib/pdf/rc-fabriquant/generateDossier"
+import { buildAssuranceTitreContractConfig } from "@/lib/assurance-titre-contract-config"
+import { buildRcFabDossierConfig } from "@/lib/rc-fabriquant-dossier-config"
+import { LEGAL_FOOTER_LINES, PDF_PAGE } from "@/lib/pdf/shared/pdfLayout"
+import { sanitizeForPdfLib } from "@/lib/pdf/shared/sanitizePdfText"
 import type { InsuranceCertificateData } from "@/lib/pdf/types"
 import type { InsuranceContract } from "@/lib/prisma-client"
 
@@ -29,13 +41,16 @@ const pdfjs = require("pdf-parse/lib/pdf.js/v2.0.550/build/pdf.js") as {
 
 type Item = { text: string; page: number; x: number; y: number; right: number }
 
-async function printable(label: string, bytes: Uint8Array): Promise<Item[]> {
+const footerLines = LEGAL_FOOTER_LINES.map(sanitizeForPdfLib)
+
+async function printable(label: string, bytes: Uint8Array, fixedFooter = false): Promise<Item[]> {
   const file = await PDFDocument.load(bytes)
   const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), disableWorker: true }).promise
   const items: Item[] = []
   for (const [i, page] of file.getPages().entries()) {
     const { width, height } = page.getSize()
-    assert.ok(Math.abs(width - PDF_PAGE.width) < 0.1 && Math.abs(height - PDF_PAGE.height) < 0.1, `${label} : format A4`)
+    assert.ok(Math.abs(width - PDF_PAGE.width) < 0.1 && Math.abs(height - PDF_PAGE.height) < 0.1 &&
+      page.getRotation().angle === 0, `${label} : format A4 portrait`)
     const content = await (await doc.getPage(i + 1)).getTextContent()
     const pageItems = content.items.filter((item) => item.str.trim()).map((item) => ({
       text: item.str.replace(/\s+/g, " ").trim(),
@@ -44,10 +59,15 @@ async function printable(label: string, bytes: Uint8Array): Promise<Item[]> {
       y: item.transform[5],
       right: item.transform[4] + item.width,
     }))
-    assert.ok(pageItems.length > 0, `${label} : page vide ${i + 1}`)
+    const isFooter = (row: Item) => row.y <= 57 &&
+      (footerLines.includes(row.text) || /^Page \d+ \/ \d+$/.test(row.text))
+    assert.ok(pageItems.some((row) => !isFooter(row)), `${label} : page vide ${i + 1}`)
     for (const row of pageItems) {
       assert.ok(row.x >= 40 && row.right <= width - 40, `${label} : texte hors des marges horizontales p.${row.page} : ${row.text}`)
       assert.ok(row.y >= 28 && row.y <= height - 28, `${label} : texte hors des marges verticales p.${row.page} : ${row.text}`)
+      if (fixedFooter && !isFooter(row)) {
+        assert.ok(row.y >= PDF_PAGE.marginBottom, `${label} : corps dans la zone du pied de page p.${row.page}, y=${row.y.toFixed(1)} : ${row.text}`)
+      }
     }
     items.push(...pageItems)
   }
@@ -77,6 +97,101 @@ function assertAmountColumn(items: Item[], expected: RegExp, expectedCount: numb
   }
 }
 
+async function verifyAdditionalDocuments(
+  doData: InsuranceCertificateData, company: string, address: string, contract: InsuranceContract
+) {
+  const manyActivities = Array.from({ length: 22 }, (_, i) =>
+    `Activité ${i + 1} : opération sur les ouvrages de gros œuvre et les locaux collectifs`)
+  const decData = { ...doData, productType: "decennale" as const, activities: manyActivities }
+  const rc = {
+    nomSociete: company, adresse: address, activite: "Fabrication d’équipements électriques",
+    dateEffet: doData.startDate, dateEcheance: doData.endDate, referenceContrat: "QA-RC-PDF",
+    config: buildRcFabDossierConfig({ referenceContrat: "QA-RC-PDF", primeAnnuelleTtc: 3600, periodicite: "trimestriel" }),
+    demandeLines: [
+      ...Array.from({ length: 15 }, (_, i) => `Réponse ${i + 1} : matériel électrique pour les professionnels.`),
+      `Observations : ${address.slice(0, 410)} FinObservations`,
+    ],
+  }
+  const title = {
+    clientName: company, address, validFrom: doData.startDate, validUntil: doData.endDate,
+    referenceContrat: "QA-TIT-PDF",
+    config: buildAssuranceTitreContractConfig({
+      referenceContrat: "QA-TIT-PDF", primeAnnuelleTtc: 1800,
+      dossier: {
+        propertyAddress: `${address.slice(0, 195)} FinBien`, details: `${address} FinDetails`,
+        riskLabels: Array.from({ length: 14 }, (_, i) =>
+          `Observation ${i + 1} : droits de passage et éléments du dossier immobilier à confirmer avant l’opération`),
+      },
+    }),
+  }
+  const pending = {
+    raisonSociale: `${company} ${"Z".repeat(145)} FinRaisonSociale`, siret: "12345678901234", adresse: address,
+    representantLegal: `${"W".repeat(145)} FinRepresentant`,
+    activites: [...manyActivities, `Activité aux références ${"K".repeat(145)} FinActivites`],
+    primeAnnuelle: 1200, modePaiement: "prelevement",
+    periodicitePrelevement: "mensuel", fraisGestionPrelevement: 60,
+    dateEffet: doData.startDate, dateEcheance: doData.endDate,
+  }
+  const reactDocument = (type: string, data: Record<string, unknown>) => renderToBuffer(
+    React.createElement(DocumentsCombinedPDF, {
+      documents: [{ id: type, type, numero: "QA-DOSSIER", data }],
+    }) as Parameters<typeof renderToBuffer>[0]
+  )
+
+  // Le dernier repère évite qu'un débordement soit « corrigé » par troncature.
+  const cases: Array<{
+    label: string; render: () => Promise<Uint8Array>; required: RegExp[]; footer?: boolean
+  }> = [
+    { label: "devis décennale autonome", render: () => generateDecennaleQuote(decData), footer: true,
+      required: [/FinAdresse/, /Activité 22/, /Prime TTC/, /Devoir de conseil/] },
+    { label: "conditions particulières décennale autonomes", render: () => generateDecennalePolicy(decData), footer: true,
+      required: [/FinAdresse/, /Activité 22/, /Devoir de conseil/] },
+    { label: "devis DO autonome", render: () => generateDOQuote({ ...doData, constructionNature: `${address} FinTravaux` }), footer: true,
+      required: [/FinAdresse/, /FinTravaux/, /Validité du devis/, /Devoir de conseil/i] },
+    { label: "devis RC fabricant", render: () => generateRcFabBatteriesQuotePdf(rc), footer: true,
+      required: [/FinObservations/, /BON POUR ACCORD/] },
+    { label: "FIC RC fabricant", render: () => generateRcFabBatteriesFicPdf(rc), footer: true,
+      required: [/FinObservations/, /Devoir de conseil/] },
+    { label: "contrat RC fabricant", render: () => generateRcFabBatteriesPolicyPdf(rc), footer: true,
+      required: [/FinObservations/, /Devoir de conseil/] },
+    { label: "attestation RC fabricant", render: () => generateRcFabBatteriesCertificatePdf(rc), footer: true,
+      required: [/FinObservations/, /Vérification publique/] },
+    { label: "conditions particulières assurance titre", render: () => generateAssuranceTitrePolicyPdf(title), footer: true,
+      required: [/FinAdresse/, /FinDetails/, /Devoir de conseil/] },
+    { label: "attestation assurance titre", render: () => generateAssuranceTitreCertificatePdf(title), footer: true,
+      required: [/FinBien/, /Observation 14/, /Devoir de conseil/] },
+    { label: "contrat décennale archivé côté client", render: () => reactDocument("contrat", pending),
+      required: [/FinAdresse/, /FinRaisonSociale/, /FinActivites/] },
+    { label: "contrat décennale à signer avec prélèvement", render: () => renderPendingDecennalePdf(pending, "QA-SEPA-PDF"),
+      required: [/FinAdresse/, /FinActivites/, /FinRepresentant/, /Prélèvement mensuel/, /Signature du représentant légal/] },
+    { label: "attestation DO côté client", render: () => reactDocument("attestation_do", {
+      ...pending, adresseOperation: address, coutConstruction: 2_400_000, dateSignature: doData.startDate,
+    }), required: [/FinAdresse/, /Montant des garanties/] },
+    { label: "attestation de non-sinistralité", render: () => reactDocument("attestation_non_sinistralite", {
+      ...pending, dateDebut: "2026-01-15", dateFin: "2027-01-14",
+    }), required: [/FinRaisonSociale/, /non.?sinistralité/i, /Fait à Cholet/] },
+    { label: "export devis décennale", render: () => reactDocument("devis", pending),
+      required: [/FinRaisonSociale/, /FinActivites/] },
+    { label: "export devis DO", render: () => reactDocument("devis_do", pending),
+      required: [/FinRaisonSociale/, /Devis dommage ouvrage/i] },
+    { label: "export avenant", render: () => reactDocument("avenant", pending),
+      required: [/FinRaisonSociale/, /FinActivites/] },
+    { label: "échéancier trimestriel", render: () => generateQuarterlyScheduleInsurancePdf(contract, { periodicite: "trimestriel" }), footer: true,
+      required: [/FinAdresse/, /Période de référence/] },
+  ]
+  const failures: string[] = []
+  for (const { label, render, required, footer } of cases) {
+    try {
+      const items = await printable(label, await render(), footer)
+      for (const text of required) find(items, text)
+    } catch (error) {
+      failures.push(`${label} — ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  assert.deepEqual(failures, [], "tous les modèles PDF doivent conserver un rendu imprimable")
+  console.log(`${cases.length} modèles et variantes PDF supplémentaires vérifiés.`)
+}
+
 async function main() {
   const address = Array.from({ length: 18 }, (_, i) =>
     `Bâtiment ${i + 1}, entrée des entreprises et passage de la cour des Arts et Métiers`).join(" ") +
@@ -94,7 +209,7 @@ async function main() {
     createdAt: new Date("2026-01-10T12:00:00Z"),
   } as InsuranceContract
 
-  const schedule = await printable("échéancier mensuel", await generateQuarterlyScheduleInsurancePdf(contract, { periodicite: "mensuel" }))
+  const schedule = await printable("échéancier mensuel", await generateQuarterlyScheduleInsurancePdf(contract, { periodicite: "mensuel" }), true)
   assertFollows(find(schedule, /FinAdresse/), find(schedule, /Période de référence/), "échéancier")
   assert.equal(schedule.filter(({ text }) => /^M\d{1,2}$/.test(text)).length, 12, "aucune échéance perdue")
   assertAmountColumn(schedule, /^\d[\d ]+,50 EUR$/, 12)
@@ -106,10 +221,10 @@ async function main() {
     assert.ok(schedule.some((item) => item.page === i && item.text === `Page ${i} / ${pages}`), "le pied rappelle la pagination")
   }
 
-  const invoice = await printable("facture plateforme", await renderContractPdf(contract, "invoice"))
+  const invoice = await printable("facture plateforme", await renderContractPdf(contract, "invoice"), true)
   assertFollows(find(invoice, /FinAdresse/), find(invoice, /Désignation/), "facture plateforme")
   assertAmountColumn(invoice, /^\d[\d ]+,\d{2} EUR$/, 3)
-  const unpaid = await printable("facture plateforme non réglée", await renderContractPdf({ ...contract, paidAt: null }, "invoice"))
+  const unpaid = await printable("facture plateforme non réglée", await renderContractPdf({ ...contract, paidAt: null }, "invoice"), true)
   assert.ok(unpaid.some(({ text }) => text === "FACTURE"))
   assert.ok(unpaid.every(({ text }) => text !== "FACTURE ACQUITTÉE"))
 
@@ -159,7 +274,7 @@ async function main() {
     activityExclusions: Array.from({ length: 28 }, (_, index) =>
       `Exclusion ${index + 1} : opération distincte et travaux sur les bâtiments voisins, non déclarés au contrat.`),
   }
-  const certificate = await printable("attestation dommages-ouvrage", await generateDOCertificate(doData))
+  const certificate = await printable("attestation dommages-ouvrage", await generateDOCertificate(doData), true)
   const lastExclusion = find(certificate, /Exclusion 28/)
   const effect = find(certificate, /Conditions d'effet/)
   assertFollows(find(certificate, /Vérification en ligne/), find(certificate, /Projet de construction/), "attestation dommages-ouvrage")
@@ -167,20 +282,21 @@ async function main() {
   assert.ok(effect.y >= PDF_PAGE.marginBottom, "les conditions d'effet ne recouvrent pas le pied de page")
   assert.ok(find(certificate, /Document informatif ne remplaçant pas le contrat/).y >= PDF_PAGE.marginBottom)
 
-  const doQuote = await printable("devis dommages-ouvrage", await generateDOQuotePolicyBundle(doData, "proposition"))
+  const doQuote = await printable("devis dommages-ouvrage", await generateDOQuotePolicyBundle(doData, "proposition"), true)
   assertFollows(find(doQuote, /Opération de construction/), find(doQuote, /Validité du devis/), "devis dommages-ouvrage")
   assert.ok(find(doQuote, /Devoir de conseil/).y >= PDF_PAGE.marginBottom)
   const decennalePolicy = await printable("contrat décennale plateforme", await generateDecennaleQuotePolicyBundle({
     ...doData, productType: "decennale",
     activities: Array.from({ length: 28 }, (_, index) =>
       `Activité ${index + 1} : opération sur les ouvrages de gros œuvre, travaux et aménagement des locaux collectifs`),
-  }, "contrat"))
+  }, "contrat"), true)
   assertFollows(find(decennalePolicy, /Activité 28/), find(decennalePolicy, /Prime TTC \(indicative\)/), "contrat décennale plateforme")
   find(decennalePolicy, /gros œuvre/)
   find(decennalePolicy, /ANNEXE CONTRAT/)
   find(decennalePolicy, /MENTIONS LÉGALES ET CONTRACTUELLES/)
 
-  await printable("procès-verbal de réception vierge", await generatePvReceptionVierge())
+  await printable("procès-verbal de réception vierge", await generatePvReceptionVierge(), true)
+  await verifyAdditionalDocuments(doData, company, address, contract)
   console.log("PDF d'impression : formats, marges, colonnes et pagination OK")
 }
 
