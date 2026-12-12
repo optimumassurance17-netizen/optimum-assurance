@@ -6,7 +6,7 @@ const eslintConfig = [
   ...coreWebVitals,
   ...typescript,
   {
-    ignores: ["node_modules/**", "lib/generated/**"],
+    ignores: ["node_modules/**", "lib/generated/**", "test-results/**", "playwright-report/**"],
   },
 ];
 

@@ -191,6 +191,32 @@ async function expectInsideViewport(locator: Locator) {
 }
 
 test.describe("Gestion — boutons d'action", () => {
+  test("La fusion peut conserver une fiche plus récente porteuse du dossier", async ({ page }) => {
+    await mockAdmin(page)
+    await page.route("**/api/gestion/dashboard", (route) => route.fulfill({ json: buildDashboard() }))
+    const members = [
+      { id: "ancien", raisonSociale: "Fiche initiale", email: "doublon@example.test", createdAt: "2026-01-01" },
+      { id: "mandat", raisonSociale: "Fiche porteuse du mandat", email: "DOUBLON@example.test", createdAt: "2026-06-01" },
+    ]
+    let merged = false
+    await page.route("**/api/gestion/clients/duplicates", async (route) => {
+      if (route.request().method() === "POST") {
+        expect(route.request().postDataJSON()).toEqual({ keepId: "mandat", mergeIds: ["ancien"] })
+        merged = true
+        await route.fulfill({ json: { ok: true, keepId: "mandat", mergedIds: ["ancien"] } })
+      } else {
+        await route.fulfill({ json: { groups: merged ? [] : [
+          { id: "email:doublon@example.test", kind: "email", key: "doublon@example.test", keepId: "ancien", members },
+        ] } })
+      }
+    })
+    await page.goto("/gestion")
+    await page.getByLabel("Fiche à conserver").selectOption("mandat")
+    page.once("dialog", (dialog) => dialog.accept())
+    await page.getByRole("button", { name: "Fusionner vers la fiche choisie" }).click()
+    await expect(page.getByText("Comptes réunis dans DOUBLON@example.test.")).toBeVisible()
+  })
+
   test("Marquer traité n’annonce le succès qu’après confirmation de la prise en compte", async ({ page }) => {
     await mockAdmin(page)
     const dashboard = buildDashboard()
@@ -565,10 +591,11 @@ test.describe("Gestion — boutons d'action", () => {
     await page.route("**/api/gestion/clients/client_1", async (route) => {
       if (route.request().method() === "PATCH") {
         calls.push(`patch:${route.request().postData()}`)
+        const { adresse } = route.request().postDataJSON() as { adresse?: string }
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ ok: true }),
+          body: JSON.stringify({ user: { ...buildClient().user, adresse } }),
         })
         return
       }
@@ -658,6 +685,7 @@ test.describe("Gestion — boutons d'action", () => {
     await expect(page.getByText("Email envoyé à client@example.com")).toBeVisible()
 
     await page.getByRole("button", { name: "Modifier les coordonnées" }).click()
+    await page.locator("label", { hasText: /^Adresse$/ }).locator("xpath=following-sibling::input").fill("12 rue de Recette")
     await page.getByRole("button", { name: "Enregistrer la fiche" }).click()
     await expect(page.getByText("Fiche enregistrée")).toBeVisible()
 
@@ -669,7 +697,7 @@ test.describe("Gestion — boutons d'action", () => {
     expect(calls).toContain("access")
     expect(calls).toContain("attestation")
     expect(calls.some((call) => call.includes("Relance dossier"))).toBe(true)
-    expect(calls.some((call) => call.startsWith("patch:"))).toBe(true)
+    expect(calls.some((call) => call.startsWith("patch:") && call.includes("12 rue de Recette"))).toBe(true)
   })
 
   test("La recherche retrouve la SCI et propose de valider le paiement", async ({ page }) => {

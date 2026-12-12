@@ -33,6 +33,8 @@ import { ValidateRcPaymentButton } from "@/components/gestion/ValidateRcPaymentB
 import { ClientPaymentPanel, type ClientPaymentHistoryRow } from "@/components/gestion/ClientPaymentPanel"
 import { ClientEcheancePanel, type EcheanceAction, type GestionEcheance } from "@/components/gestion/ClientEcheancePanel"
 import { GestionClientSepaPanel } from "@/components/gestion/GestionClientSepaPanel"
+import { ClientWorkspaceTabs, clientTabId, clientWorkspaceTabForAnchor, type ClientWorkspaceTab } from "@/components/gestion/ClientWorkspaceTabs"
+import { ClientLedgerExport } from "@/components/gestion/ClientLedgerExport"
 import type { GestionPaymentLink } from "@/lib/gestion-payment-history"
 import type { PaymentReconciliation } from "@/lib/gestion-payment-reconciliation"
 import { rcManualPaymentAction } from "@/lib/rc-manual-payment"
@@ -67,6 +69,32 @@ type ProfileForm = {
   telephone: string
 }
 
+function profilePatch(form: ProfileForm, user: ClientData["user"]) {
+  const expectedProfile: Partial<ProfileForm> = {}
+  const fields: Partial<ProfileForm> = {}
+  for (const key of Object.keys(form) as (keyof ProfileForm)[]) {
+    const before = user[key] ?? ""
+    const after = form[key].trim()
+    if (after !== before) {
+      expectedProfile[key] = before
+      fields[key] = after
+    }
+  }
+  return { ...fields, expectedProfile }
+}
+
+function profileFromUser(user: ClientData["user"]): ProfileForm {
+  return {
+    email: user.email,
+    raisonSociale: user.raisonSociale ?? "",
+    siret: user.siret ?? "",
+    adresse: user.adresse ?? "",
+    codePostal: user.codePostal ?? "",
+    ville: user.ville ?? "",
+    telephone: user.telephone ?? "",
+  }
+}
+
 type DevisAutonomyForm = {
   allowDevisEdition: boolean
   allowForcedActivities: boolean
@@ -78,6 +106,12 @@ type DevisAutonomyForm = {
 type QuestionnaireProfilePrefill = ProfileForm & {
   sources: string[]
 }
+
+const COMMUNICATION_ACTIONS = new Set([
+  "email_sent", "user_client_access_sent", "document_request_sent",
+  "signature_relance_manuelle", "signature_send_from_devis",
+  "impaye_relance_email", "cron_echeance_reminder_10d_sent", "echeance_refus_sepa_prevenu",
+])
 
 function parseQuestionnaireJson(raw: string | null | undefined): Record<string, unknown> | null {
   if (!raw?.trim()) return null
@@ -394,6 +428,7 @@ export default function ClientDetailPage() {
   const [profileSireneError, setProfileSireneError] = useState<string | null>(null)
   const [coordonneesOuvertes, setCoordonneesOuvertes] = useState(false)
   const [dossierComplet, setDossierComplet] = useState(false)
+  const [workspaceTab, setWorkspaceTab] = useState<ClientWorkspaceTab>("vue-generale")
   const [devisAutonomySaving, setDevisAutonomySaving] = useState(false)
   const [doQuoteChantier, setDoQuoteChantier] = useState("")
   const [doQuoteCost, setDoQuoteCost] = useState("")
@@ -450,16 +485,7 @@ export default function ClientDetailPage() {
         if (!res.ok) throw new Error("Erreur chargement")
         const json = await readResponseJson<ClientData>(res)
         setData(json)
-        const u = json.user
-        setProfileForm({
-          email: u.email,
-          raisonSociale: u.raisonSociale ?? "",
-          siret: u.siret ?? "",
-          adresse: u.adresse ?? "",
-          codePostal: u.codePostal ?? "",
-          ville: u.ville ?? "",
-          telephone: u.telephone ?? "",
-        })
+        setProfileForm(profileFromUser(json.user))
         setNotes(json.notes ?? [])
         setSinistres(json.sinistres ?? [])
         setUserDocuments(json.userDocuments ?? [])
@@ -482,18 +508,36 @@ export default function ClientDetailPage() {
     fetchData()
   }, [clientId, status, router])
 
+  const ficheReady = status === "authenticated" && !loading && !!data
   useEffect(() => {
-    if (status !== "authenticated" || loading || !data) return
-    const id = window.location.hash.replace(/^#/, "")
-    if (!id) return
-    const timer = window.setTimeout(() => {
-      const target = document.getElementById(id) ??
-        (id.startsWith("echeance-") ? document.getElementById("echeances-client") ?? document.getElementById("paiements-client")
-          : id.startsWith("assurance-client-") ? document.getElementById("assurances-client") : null)
-      target?.scrollIntoView({ behavior: "auto", block: "start" })
-    }, 80)
-    return () => window.clearTimeout(timer)
-  }, [status, loading, data])
+    if (!ficheReady) return
+    let timer: number | undefined
+    function openAnchor() {
+      window.clearTimeout(timer)
+      const id = window.location.hash.slice(1)
+      const tab = clientWorkspaceTabForAnchor(id)
+      setWorkspaceTab(tab)
+      if (!id || id === clientTabId(tab)) return
+      timer = window.setTimeout(() => {
+        const target = document.getElementById(id) ??
+          (id.startsWith("echeance-") ? document.getElementById("echeances-client")
+            : id.startsWith("assurance-client-") ? document.getElementById("assurances-client") : null)
+        target?.scrollIntoView({ behavior: "auto", block: "start" })
+      }, 80)
+    }
+    openAnchor()
+    window.addEventListener("hashchange", openAnchor)
+    return () => {
+      window.removeEventListener("hashchange", openAnchor)
+      window.clearTimeout(timer)
+    }
+  }, [clientId, ficheReady])
+
+  function selectWorkspaceTab(tab: ClientWorkspaceTab) {
+    setWorkspaceTab(tab)
+    const hash = `#${clientTabId(tab)}`
+    if (window.location.hash !== hash) window.history.pushState(null, "", hash)
+  }
 
   if (status === "loading" || loading) {
     return (
@@ -515,6 +559,10 @@ export default function ClientDetailPage() {
   }
 
   const { user, documents, payments, avenantFees } = data
+  const visibleIn = (...tabs: ClientWorkspaceTab[]) => workspaceTab === "vue-generale" || tabs.includes(workspaceTab)
+  const shownDocuments = workspaceTab === "devis"
+    ? documents.filter(({ type }) => type === "devis" || type.startsWith("devis_"))
+    : workspaceTab === "contrats" ? documents.filter(({ type }) => type === "contrat" || type === "avenant") : documents
   const echeances = data.echeances ?? []
   const echeanceLinks = echeances.flatMap(({ id, label, amount, paid, sepaInProgress, cardLinkStatus, checkoutUrl }) =>
     !paid && !sepaInProgress && cardLinkStatus === "open" && checkoutUrl ? [{ id, label, amount, checkoutUrl }] : []
@@ -860,6 +908,8 @@ export default function ClientDetailPage() {
   const ddaEvents = data.dda?.events ?? []
   const canGenerateDecennaleAttestation = data.canGenerateDecennaleAttestation === true
   const questionnaireProfilePrefill = buildQuestionnaireProfilePrefill(user)
+  const profileOpen = coordonneesOuvertes || workspaceTab === "informations"
+  const recentCommunications = data.activity?.filter(({ action }) => COMMUNICATION_ACTIONS.has(action)) ?? []
 
   const handleProfileSireneFill = async () => {
     setProfileSireneError(null)
@@ -1105,7 +1155,11 @@ export default function ClientDetailPage() {
               <button
                 type="button"
                 onClick={() => {
-                  document.getElementById("demande-document")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                  if (window.location.hash === "#demande-document") {
+                    document.getElementById("demande-document")?.scrollIntoView({ block: "start" })
+                  } else {
+                    window.location.hash = "demande-document"
+                  }
                 }}
                 className="rounded-lg border border-amber-700/70 bg-amber-950/40 px-3 py-2 text-sm font-medium text-amber-200 hover:bg-amber-900/50"
               >
@@ -1171,6 +1225,16 @@ export default function ClientDetailPage() {
               Supprimer
             </a>
           </nav>
+        </section>
+        <div className="sticky top-0 z-20 space-y-3 rounded-xl border border-gray-700 bg-[#1a1a1a] p-3">
+          <div className="flex flex-wrap gap-2 text-sm" role="group" aria-label="Raccourcis opérationnels">
+            <a className="rounded border border-gray-600 px-2 py-1" href="#echeances-client">Relances CB et pointages</a>
+            <a className="rounded border border-gray-600 px-2 py-1" href="#suivi-sepa-client">Consulter les mandats SEPA</a>
+            <button type="button" className="rounded border border-gray-600 px-2 py-1" onClick={() => selectWorkspaceTab("informations")}>Modifier la fiche</button>
+            <button type="button" className="rounded border border-gray-600 px-2 py-1" onClick={() => { setEmailPresetLabel(null); setEmailModal(true) }}>Écrire au client</button>
+          </div>
+        </div>
+        <section aria-label="Identité du client" className="bg-[#252525] rounded-xl p-6 border border-gray-700">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-700 bg-[#1a1a1a] px-3 py-3">
             <div className="min-w-0">
               <p className="text-sm font-medium text-white">{user.raisonSociale || "Sans raison sociale"}</p>
@@ -1181,13 +1245,32 @@ export default function ClientDetailPage() {
             </div>
             <button
               type="button"
-              aria-pressed={coordonneesOuvertes}
-              onClick={() => setCoordonneesOuvertes((open) => !open)}
+              aria-pressed={profileOpen}
+              onClick={() => {
+                if (workspaceTab === "informations") {
+                  setCoordonneesOuvertes(false)
+                  selectWorkspaceTab("vue-generale")
+                } else if (workspaceTab !== "vue-generale") {
+                  selectWorkspaceTab("informations")
+                } else {
+                  setCoordonneesOuvertes((open) => !open)
+                }
+              }}
               className="text-xs sm:text-sm px-3 py-2 rounded-lg border border-[#2563eb]/70 text-[#93c5fd] hover:bg-[#2563eb]/20"
             >
-              {coordonneesOuvertes ? "Masquer les coordonnées" : "Modifier les coordonnées"}
+              {profileOpen ? "Masquer les coordonnées" : "Modifier les coordonnées"}
             </button>
           </div>
+        </section>
+        <ClientWorkspaceTabs current={workspaceTab} onSelect={selectWorkspaceTab} />
+        <div
+          id="fiche-client-contenu"
+          role="tabpanel"
+          aria-labelledby={clientTabId(workspaceTab)}
+          tabIndex={0}
+          className="space-y-8"
+        >
+        <div hidden={!visibleIn("paiements")}>
           <ClientPaymentPanel
             key={clientId}
             payments={payments}
@@ -1204,7 +1287,11 @@ export default function ClientDetailPage() {
               if (prochaineEcheanceImpayee) void handleEcheance(prochaineEcheanceImpayee.id, "carte")
             }}
           />
+        </div>
+        <div hidden={!visibleIn("rib-sepa")}>
           <GestionClientSepaPanel key={`sepa-${clientId}`} clientId={clientId} />
+        </div>
+        <div hidden={!visibleIn("comptabilite")}>
           <ClientEcheancePanel
             clientId={clientId}
             rows={echeances}
@@ -1228,6 +1315,9 @@ export default function ClientDetailPage() {
               })
             }}
           />
+        </div>
+        {workspaceTab === "comptabilite" && <ClientLedgerExport key={clientId} clientId={clientId} />}
+        <section hidden={!visibleIn("informations")} className="rounded-xl border border-gray-700 bg-[#252525] p-6">
           <div className="mb-4 rounded-xl border border-gray-700 bg-[#202020] p-4">
             <ClientQuickSearch
               label="Recherche rapide d'une autre fiche client"
@@ -1235,8 +1325,9 @@ export default function ClientDetailPage() {
               helperText="Ouvre une autre fiche client sans revenir au dashboard."
             />
           </div>
-          {coordonneesOuvertes ? (
+          {profileOpen ? (
           <>
+          <p className="mb-3 text-sm text-gray-300">Les changements s’appliquent à la fiche client. Ils ne modifient pas les contrats déjà émis.</p>
           {questionnaireProfilePrefill && questionnaireProfilePrefill.sources.length > 0 ? (
             <div className="mb-4 rounded-lg border border-sky-800/60 bg-sky-950/20 p-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1265,26 +1356,25 @@ export default function ClientDetailPage() {
                     setProfileSaving(true)
                     setProfileForm(nextProfile)
                     try {
+                      const patch = profilePatch(nextProfile, user)
+                      if (Object.keys(patch.expectedProfile).length === 0) {
+                        setToast({ message: "La fiche contient déjà ces coordonnées.", type: "warning" })
+                        return
+                      }
                       const res = await fetch(`/api/gestion/clients/${clientId}`, {
                         method: "PATCH",
                         headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify(nextProfile),
+                        body: JSON.stringify(patch),
                       })
                       const json = await readResponseJson<{
                         error?: string
                         user?: ClientData["user"]
-                        syncedDocuments?: number
                       }>(res)
-                      if (!res.ok) throw new Error(json.error || "Reprise automatique impossible")
-                      if (json.user) {
-                        setData((d) => (d ? { ...d, user: json.user! } : d))
-                      }
-                      const n = json.syncedDocuments ?? 0
+                      if (!res.ok || !json.user) throw new Error(json.error || "Reprise automatique impossible")
+                      setData((d) => (d ? { ...d, user: json.user! } : d))
+                      setProfileForm(profileFromUser(json.user))
                       setToast({
-                        message:
-                          n > 0
-                            ? `Coordonnées reprises et enregistrées — ${n} contrat(s) / avenant(s) synchronisé(s)`
-                            : "Coordonnées reprises et enregistrées.",
+                        message: "Coordonnées reprises et enregistrées.",
                         type: "success",
                       })
                     } catch (err) {
@@ -1345,34 +1435,25 @@ export default function ClientDetailPage() {
               e.preventDefault()
               setProfileSaving(true)
               try {
+                const patch = profilePatch(profileForm, user)
+                if (Object.keys(patch.expectedProfile).length === 0) {
+                  setToast({ message: "Aucune coordonnée n’a changé.", type: "warning" })
+                  return
+                }
                 const res = await fetch(`/api/gestion/clients/${clientId}`, {
                   method: "PATCH",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    email: profileForm.email.trim(),
-                    raisonSociale: profileForm.raisonSociale,
-                    siret: profileForm.siret,
-                    adresse: profileForm.adresse,
-                    codePostal: profileForm.codePostal,
-                    ville: profileForm.ville,
-                    telephone: profileForm.telephone,
-                  }),
+                  body: JSON.stringify(patch),
                 })
                 const json = await readResponseJson<{
                   error?: string
                   user?: ClientData["user"]
-                  syncedDocuments?: number
                 }>(res)
-                if (!res.ok) throw new Error(json.error || "Erreur")
-                if (json.user) {
-                  setData((d) => (d ? { ...d, user: json.user! } : d))
-                }
-                const n = json.syncedDocuments ?? 0
+                if (!res.ok || !json.user) throw new Error(json.error || "La fiche n’a pas pu être enregistrée.")
+                setData((d) => (d ? { ...d, user: json.user! } : d))
+                setProfileForm(profileFromUser(json.user))
                 setToast({
-                  message:
-                    n > 0
-                      ? `Fiche enregistrée — identité recopiée sur ${n} contrat(s) / avenant(s)`
-                      : "Fiche enregistrée",
+                  message: "Fiche enregistrée",
                   type: "success",
                 })
               } catch (err) {
@@ -1476,7 +1557,7 @@ export default function ClientDetailPage() {
           ) : null}
         </section>
 
-        <div>
+        <div hidden={workspaceTab === "devis" || !visibleIn("informations", "actions")}>
           <button
             type="button"
             aria-pressed={dossierComplet}
@@ -1486,7 +1567,8 @@ export default function ClientDetailPage() {
             {dossierComplet ? "Masquer questionnaires et conformité" : "Questionnaires et conformité"}
           </button>
         </div>
-        {dossierComplet ? (
+        <div hidden={!visibleIn("devis", "informations", "actions")} className="space-y-8">
+        {dossierComplet || workspaceTab === "devis" ? (
         <section id="questionnaires-conformite" className="scroll-mt-24 bg-[#252525] rounded-xl p-6 border border-gray-700">
           <h2 className="text-lg font-semibold text-white mb-2">
             Autorisation de modification du devis
@@ -1932,7 +2014,9 @@ export default function ClientDetailPage() {
           </section>
         )}
 
-        <section id="signature-contrat" className="scroll-mt-24 bg-[#252525] rounded-xl p-6 border border-gray-700 space-y-4">
+        </div>
+
+        <section hidden={!visibleIn("signatures")} id="signature-contrat" className="scroll-mt-24 bg-[#252525] rounded-xl p-6 border border-gray-700 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold text-white">Signature du contrat</h2>
             <span
@@ -2020,7 +2104,7 @@ export default function ClientDetailPage() {
           )}
         </section>
 
-        <section className="bg-[#252525] rounded-xl p-6 border border-gray-700 space-y-3">
+        <section hidden={!visibleIn("historique")} className="bg-[#252525] rounded-xl p-6 border border-gray-700 space-y-3">
           <h2 className="text-lg font-semibold text-white">Dernières actions</h2>
           {(data.activity?.length ?? 0) === 0 ? (
             <p className="text-sm text-gray-400">Aucune action enregistrée sur cette fiche.</p>
@@ -2044,7 +2128,7 @@ export default function ClientDetailPage() {
           )}
         </section>
 
-        <section className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <section className={visibleIn("comptabilite") ? "grid grid-cols-2 sm:grid-cols-4 gap-4" : "hidden"}>
           <div className="bg-[#252525] rounded-xl p-4 border border-gray-700">
             <p className="text-gray-200 text-sm">Documents</p>
             <p className="text-2xl font-bold text-white">{documents.length}</p>
@@ -2064,7 +2148,22 @@ export default function ClientDetailPage() {
           </div>
         </section>
 
-        <section id="demande-document" className="scroll-mt-24 bg-[#252525] rounded-xl p-6 border border-gray-700 space-y-4">
+        <section hidden={!visibleIn("communications")} id="demande-document" className="scroll-mt-24 bg-[#252525] rounded-xl p-6 border border-gray-700 space-y-4">
+          {workspaceTab === "communications" && (
+            <div className="space-y-2 border-b border-gray-700 pb-4">
+              <h2 className="text-lg font-semibold text-white">Communications récentes</h2>
+              <p className="text-sm text-gray-300">Envois consignés dans les dernières actions de la fiche. Ce journal ne confirme pas la réception.</p>
+              {recentCommunications.length ? (
+                <ul className="space-y-2">
+                  {recentCommunications.map(({ id, actionLabel, adminEmail, createdAt }) => (
+                    <li key={id} className="text-sm">
+                      {actionLabel} · {new Date(createdAt).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}{adminEmail && ` · ${adminEmail}`}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-sm text-gray-400">Aucune communication dans les dernières actions chargées.</p>}
+            </div>
+          )}
           <div>
             <h2 className="text-lg font-semibold text-white">Demander un document</h2>
             <p className="mt-1 text-sm text-gray-300">
@@ -2107,7 +2206,7 @@ export default function ClientDetailPage() {
         </section>
 
         {insuranceContracts.length > 0 ? (
-          <section id="assurances-client" className="scroll-mt-24">
+          <section hidden={!visibleIn("contrats")} id="assurances-client" className="scroll-mt-24">
             <h2 className="text-lg font-semibold text-white mb-4">Assurances</h2>
             <div className="bg-[#252525] rounded-xl overflow-hidden border border-gray-700">
               <table className="w-full text-sm">
@@ -2276,11 +2375,13 @@ export default function ClientDetailPage() {
               </table>
             </div>
           </section>
-        ) : null}
+        ) : workspaceTab === "contrats" ? <p>Aucun contrat plateforme sur cette fiche. Consultez les documents pour les contrats archivés.</p> : null}
 
-        <section id="documents-client" className="scroll-mt-24">
+        <section hidden={!visibleIn("documents", "devis", "contrats")} id="documents-client" className="scroll-mt-24">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <h2 className="text-lg font-semibold text-white">Documents</h2>
+            <h2 className="text-lg font-semibold text-white">
+              {workspaceTab === "devis" ? "Devis enregistrés" : workspaceTab === "contrats" ? "Contrats et avenants archivés" : "Documents"}
+            </h2>
             {data.devisAutonomy?.allowDevisEdition ? (
               <div className="flex flex-wrap items-center gap-3">
                 <p className="text-sm text-gray-300">
@@ -2339,8 +2440,8 @@ export default function ClientDetailPage() {
             )}
           </div>
           <div className="bg-[#252525] rounded-xl overflow-hidden border border-gray-700">
-            {documents.length === 0 ? (
-              <p className="p-4 text-gray-200">Aucun document</p>
+            {shownDocuments.length === 0 ? (
+              <p className="p-4 text-gray-200">{workspaceTab === "devis" ? "Aucun devis enregistré" : "Aucun document"}</p>
             ) : (
               <table className="w-full text-sm">
                 <thead>
@@ -2353,7 +2454,7 @@ export default function ClientDetailPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {documents.map((d) => {
+                  {shownDocuments.map((d) => {
                     const quoteReplaced = isReplacedDecennaleQuote(d)
                     const quoteExpired = !quoteReplaced &&
                       (d.type === "devis" || d.type === "devis_do") && isDisplayedQuoteExpired(d.createdAt)
@@ -2494,7 +2595,7 @@ export default function ClientDetailPage() {
           </div>
         </section>
 
-        <section>
+        <section hidden={!visibleIn("documents")}>
           <h2 className="text-lg font-semibold text-white mb-4">Documents GED déposés par le client</h2>
           <div className="bg-[#252525] rounded-xl overflow-x-auto border border-gray-700">
             {userDocuments.length === 0 ? (
@@ -2668,7 +2769,7 @@ export default function ClientDetailPage() {
           </div>
         </section>
 
-        <section>
+        <section hidden={!visibleIn("sinistres")}>
           <h2 className="text-lg font-semibold text-white mb-4">Sinistres</h2>
           <div className="bg-[#252525] rounded-xl overflow-hidden border border-gray-700">
             {sinistres.length === 0 ? (
@@ -2698,7 +2799,7 @@ export default function ClientDetailPage() {
           </div>
         </section>
 
-        <section>
+        <section hidden={!visibleIn("historique", "actions")}>
           <h2 className="text-lg font-semibold text-white mb-4">Notes internes</h2>
           <div className="bg-[#252525] rounded-xl p-4 border border-gray-700 space-y-4">
             <form
@@ -2774,7 +2875,7 @@ export default function ClientDetailPage() {
           </div>
         </section>
 
-        <section id="suivi-sepa-client" aria-label="Suivi du prélèvement SEPA" className="scroll-mt-24">
+        <section hidden={!visibleIn("rib-sepa")} aria-label="Suivi du prélèvement SEPA">
           {data.sepa ? (
             <div className="mb-4 rounded-xl border border-gray-700 bg-[#252525] p-4 text-sm text-gray-200">
               <p className="font-medium text-white">Prélèvement SEPA</p>
@@ -2800,12 +2901,11 @@ export default function ClientDetailPage() {
           ) : null}
         </section>
 
-        <section id="supprimer-fiche" className="scroll-mt-24 border border-red-900/60 rounded-xl p-6 bg-red-950/20">
+        <section hidden={!visibleIn("actions")} id="supprimer-fiche" className="scroll-mt-24 border border-red-900/60 rounded-xl p-6 bg-red-950/20">
           <h2 className="text-lg font-semibold text-red-200 mb-2">Zone sensible</h2>
           <p className="text-sm text-gray-200 mb-4">
-            Supprime définitivement le compte, l’accès à l’espace client, les documents décennale / DO, les paiements
-            enregistrés, le mandat SEPA en base et les fichiers déposés dans la GED. Les contrats assurance plateforme
-            (dossier SaaS) restent conservés sans lien vers ce compte.
+            La suppression concerne uniquement les fiches sans dossier d’assurance, document contractuel ni historique
+            financier. Elle retire définitivement l’accès client et les fichiers déposés dans la GED.
           </p>
           {isOwnAdminAccount ? (
             <p className="text-sm text-amber-200">Impossible de supprimer votre propre compte depuis cette fiche.</p>
@@ -2823,6 +2923,7 @@ export default function ClientDetailPage() {
             </button>
           )}
         </section>
+        </div>
       </div>
 
       {repriseModal && data && (
