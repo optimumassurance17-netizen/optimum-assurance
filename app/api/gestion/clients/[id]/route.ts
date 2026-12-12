@@ -451,7 +451,11 @@ export async function GET(
     )
     const pendingIds = pendingSignatures.map((row) => row.signatureRequestId)
     const activityDocumentIds = documentIds.slice(0, 40)
-    const activityWhere: Prisma.AdminActivityLogWhereInput[] = [{ targetType: "user", targetId: id }]
+    const activityWhere: Prisma.AdminActivityLogWhereInput[] = [
+      { targetType: "user", targetId: id },
+      // Une invitation supprimée n'est plus dans pendingIds. Conserver les annulations historiques.
+      { targetType: "pending_signature", action: "pending_signature_cancelled", details: { contains: `"userId":${JSON.stringify(id)}` } },
+    ]
     if (pendingIds.length > 0) {
       activityWhere.push({ targetType: "pending_signature", targetId: { in: pendingIds } })
     }

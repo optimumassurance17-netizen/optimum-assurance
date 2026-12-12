@@ -86,7 +86,11 @@ const DOCUMENT_TYPE_LABELS: Record<string, string> = {
 
 const SAFE_USER_ID = /^[A-Za-z0-9_-]{8,80}$/
 
-export function adminActivityLabel(action: string): string {
+export function adminActivityLabel(action: string, details?: string | null): string {
+  if (action === "signature_relance_manuelle") {
+    const sent = readActivityDetails(details)?.emailSent
+    if (sent === false || sent === "false") return "Relance de signature : e-mail non envoyé"
+  }
   return ACTION_LABELS[action] ?? action
 }
 
@@ -220,7 +224,7 @@ export function describeClientActivity(
                   log.action === "decennale_quote_replaced" ||
                   log.action === "client_quote_draft_deleted"
                 ? documentChangeActivityLabel(log.action, log.details)
-                : adminActivityLabel(log.action),
+                : adminActivityLabel(log.action, log.details),
       adminEmail: log.adminEmail,
       createdAt: date.toISOString(),
     })

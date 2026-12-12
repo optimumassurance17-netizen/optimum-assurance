@@ -8,6 +8,7 @@ import { renderContractPdf } from "@/lib/insurance-contract-pdf"
 import { logContractAction } from "@/lib/insurance-contract-service"
 import { createSignRequestWithFallback } from "@/lib/esign/create-sign-request-with-fallback"
 import { validateSignatureQualityGate } from "@/lib/signature-quality-gates"
+import { lockDoQuoteForSignature } from "@/lib/do-quote-signature-lock"
 import {
   doQuoteAfterSignPath,
   doQuotePaymentAllowed,
@@ -128,12 +129,7 @@ export async function openDoQuoteSignature(contractId: string): Promise<OpenDoQu
   const result = await prisma.$transaction(async (tx): Promise<OpenDoQuoteSignatureResult> => {
     // Deux ouvertures simultanées du même devis doivent conserver le même lien.
     // Générer le PDF hors transaction limite la durée du verrou à la lecture et à l'écriture.
-    const [current] = await tx.$queryRaw<Array<Pick<InsuranceContract, "userId" | "status" | "signedQuoteStorageKey">>>`
-      SELECT "userId", status, "signedQuoteStorageKey"
-      FROM "InsuranceContract"
-      WHERE id = ${contract.id} AND "productType" = 'do'
-      FOR UPDATE
-    `
+    const current = await lockDoQuoteForSignature(tx, contract.id)
     if (!current || current.userId !== userId) return contractNotFound
     if (current.status === "rejected") return contractRejected
     if (doQuotePaymentAllowed("do", current.signedQuoteStorageKey)) return alreadySigned

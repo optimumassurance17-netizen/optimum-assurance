@@ -177,6 +177,17 @@ const activity = describeClientActivity([
 ])
 assert(activity[0]?.actionLabel === "Rappel de signature envoyé", "la fiche traduit le rappel cron")
 
+for (const emailSent of [false, "false", true]) {
+  const details = JSON.stringify({ emailSent })
+  const action = "signature_relance_manuelle"
+  const expected = emailSent === true ? "Signature électronique relancée" : "Relance de signature : e-mail non envoyé"
+  assert(
+    adminActivityLabel(action, details) === expected &&
+      describeClientActivity([{ id: "log-manual", action, details, adminEmail: "recette@example.invalid", createdAt: new Date() }])[0]?.actionLabel === expected,
+    `la fiche et le tableau de bord distinguent le résultat ${emailSent} d'une relance`
+  )
+}
+
 assert(
   adminActivityLabel("signature_relance_manuelle") === "Signature électronique relancée",
   "le journal nomme la relance manuelle"
