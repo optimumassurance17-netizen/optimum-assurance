@@ -9,6 +9,7 @@ import { sendEmail, EMAIL_TEMPLATES } from "@/lib/email"
 import { deleteDoQuoteSignatureRequest, openDoQuoteSignature } from "@/lib/do-quote-signature"
 import { formatDoConstructionCostActivity } from "@/lib/do-attestation-facts"
 import { buildDoDocumentLinesFromStoredJson } from "@/lib/do-operation-lines"
+import { isUniqueDoProjectConflict } from "@/lib/do-project"
 import {
   estClosEtCouvert,
   libelleLotsCouverts,
@@ -72,6 +73,7 @@ export async function POST(request: NextRequest) {
 
     const raw = body as Record<string, unknown>
     const userId = asTrimmedString(raw.userId)
+    const leadId = asTrimmedString(raw.leadId)
     const premium = asPositiveNumber(raw.primeAnnuelle)
     const coutConstruction = asOptionalNonNegativeNumber(raw.coutConstruction)
     const projectAddress = asTrimmedString(raw.adresseOperation)
@@ -119,6 +121,14 @@ export async function POST(request: NextRequest) {
     })
     if (!user) return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 })
 
+    const lead = leadId ? await prisma.devisDommageOuvrageLead.findUnique({
+      where: { id: leadId },
+      include: { contract: true },
+    }) : null
+    if (leadId && (!lead || (lead.submissionKey ? lead.userId !== userId : lead.email.toLowerCase() !== user.email.toLowerCase()))) {
+      return NextResponse.json({ error: "Demande introuvable pour ce client" }, { status: 404 })
+    }
+    const project = lead?.submissionKey ? lead : null
     const clientName = user.raisonSociale?.trim() || user.email
     const clientAddress =
       [user.adresse, user.codePostal, user.ville].filter(Boolean).join(" ").trim() || projectAddress
@@ -135,12 +145,12 @@ export async function POST(request: NextRequest) {
         ? `Frais de courtage : ${fraisCourtage.toLocaleString("fr-FR")} EUR`
         : undefined,
       ...operationLines,
-      ...buildDoDocumentLinesFromStoredJson(user.doEtudeQuestionnaireJson),
-      ...buildDoDocumentLinesFromStoredJson(user.doInitialQuestionnaireJson),
+      ...buildDoDocumentLinesFromStoredJson(project ? project.etudeJson : user.doEtudeQuestionnaireJson),
+      ...buildDoDocumentLinesFromStoredJson(project ? project.data : user.doInitialQuestionnaireJson),
     ])
 
-    const existing = await findReusableDoContract(userId, projectAddress)
-    if (existing) {
+    const existing = project ? project.contract : await findReusableDoContract(userId, projectAddress)
+    function reused(existing: NonNullable<NonNullable<typeof lead>["contract"]>) {
       return NextResponse.json({
         reused: true,
         contract: {
@@ -153,6 +163,7 @@ export async function POST(request: NextRequest) {
         emailSent: null,
       })
     }
+    if (existing) return reused(existing)
 
     const { contract, risk } = await createInsuranceContract({
       productType: "do",
@@ -163,11 +174,18 @@ export async function POST(request: NextRequest) {
       projectName,
       projectAddress,
       constructionNature,
+      doProjectId: project?.id,
       premium,
       userId,
       missingDocuments: false,
       companyAgeMonths: null,
+    }).catch(async (error: unknown) => {
+      if (!project || !isUniqueDoProjectConflict(error)) throw error
+      const contract = await prisma.insuranceContract.findUnique({ where: { doProjectId: project.id } })
+      if (!contract) throw error
+      return { contract, risk: null }
     })
+    if (!risk) return reused(contract)
 
     await logAdminActivity({
       adminEmail: session.user.email || "admin",

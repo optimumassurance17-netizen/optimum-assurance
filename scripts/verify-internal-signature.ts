@@ -40,8 +40,14 @@ async function main() {
   let rebuilt = 0
   let transactions = 0
   const db = {
+    $executeRaw: async () => 1,
+    $queryRaw: async () => [],
     pendingSignature: {
       findUnique: async ({ where }: { where: { signatureRequestId: string } }) => pending.get(where.signatureRequestId) ?? null,
+      findFirst: async ({ where }: { where: { signatureRequestId: string; userId: string } }) => {
+        const row = pending.get(where.signatureRequestId)
+        return row?.userId === where.userId ? row : null
+      },
       deleteMany: async ({ where }: { where: { signatureRequestId: string; userId?: string } }) => {
         const row = pending.get(where.signatureRequestId)
         const deleted = row && (!where.userId || row.userId === where.userId) && pending.delete(row.signatureRequestId)
@@ -97,7 +103,6 @@ async function main() {
   stub("server-only", {})
   stub("../lib/documents", { getNextNumero: async () => "SIG-TEST" })
   stub("../lib/pdf/shared/contractNumber", { allocateNextContractNumber: async () => "RC-TEST" })
-  stub("../lib/decennale-contract-replacement", { collapseDecennaleContractDuplicates: async () => {} })
   stub("../lib/sync-user-document-identity", { IDENTITY_DOC_KEYS: [], syncUserFromDocumentMergedData: async () => ({ ok: true }) })
   stub("../lib/admin-activity", { logAdminActivity: async () => {} })
   stub("../lib/insurance-contract-service", {
@@ -129,10 +134,10 @@ async function main() {
   const custom = invitation({ ...customData, signatureRecipientEmail: recipient, email: other })
   const legacyCustom = invitation(customData)
   const legacyDo = invitation(doData)
-  const genericDecennale = invitation(binary)
-  const invitedDecennale = invitation({ ...binary, email: recipient })
+  const genericDecennale = invitation({ ...binary, siret: "12345678900019" })
+  const invitedDecennale = invitation({ ...binary, email: recipient, siret: "12345679000019" })
   const rebuiltDecennale = invitation({
-    raisonSociale: "Entreprise test", activites: ["Maçonnerie"], dateEffet: "01/01/2026", dateEcheance: "31/12/2026", primeAnnuelle: 1200,
+    raisonSociale: "Entreprise test", siret: "12345679100019", activites: ["Maçonnerie"], dateEffet: "01/01/2026", dateEcheance: "31/12/2026", primeAnnuelle: 1200,
   })
   for (const id of [custom, legacyCustom, legacyDo, genericDecennale, invitedDecennale, rebuiltDecennale]) {
     assert.deepEqual(await resolveSignPreview(id), { kind: "local", documentId: id }, "ouverture sans contrôle de l’e-mail")
@@ -190,11 +195,19 @@ async function main() {
 
   assert.equal((await post(legacyDo, recipient)).status, 200, "l’ancienne invitation DO conserve son adresse")
   assert.ok(doKey)
+  const doProof = JSON.parse(archives.find((item) => `local-document:${item.id}` === doKey)!.data)
+  assert.equal(doProof.sourceDocumentHash, digest(original))
+  assert.equal(doProof.documentHash, digest(Buffer.from(doProof.localSignedPdfBase64, "base64")))
   const firstDoKey = doKey
   assert.equal((await post(invitation(doData), recipient)).status, 409, "un devis déjà signé reste intact")
   assert.equal(doKey, firstDoKey)
   assert.equal((await post(invitation(doData, "autre-dossier"), recipient)).status, 404)
-  assert.equal((await post(genericDecennale, owner.email)).status, 200)
+  const decennale = await post(genericDecennale, owner.email)
+  assert.equal(decennale.status, 200)
+  const storedDecennale = JSON.parse(archives.find((item) => item.type === "contrat")!.data)
+  assert.equal(storedDecennale.localSignatureAudit.sourceDocumentHash, digest(original))
+  assert.equal(storedDecennale.localSignatureAudit.documentHash, digest(Buffer.from(storedDecennale.localSignedPdfBase64, "base64")))
+  assert.equal((await decennale.json()).documentHash, storedDecennale.localSignatureAudit.documentHash)
   assert.equal((await post(invitedDecennale, recipient)).status, 200)
   assert.equal((await post(rebuiltDecennale, owner.email)).status, 200)
   assert.equal(rebuilt, 1)

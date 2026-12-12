@@ -4,6 +4,7 @@ import { GED_MAX_FILE_BYTES, isOwnedGedObjectPath } from "@/lib/ged-policy"
 export type GedUploadReceipt = {
   userId: string
   type: string
+  doProjectScope?: string
   bucket: string
   storagePath: string
   size: number
@@ -29,6 +30,7 @@ function isReceipt(value: unknown): value is GedUploadReceipt {
   return (
     typeof row.userId === "string" &&
     typeof row.type === "string" &&
+    (row.doProjectScope === undefined || (typeof row.doProjectScope === "string" && /^[a-z0-9_-]+$/i.test(row.doProjectScope))) &&
     typeof row.bucket === "string" &&
     typeof row.storagePath === "string" &&
     typeof row.size === "number" &&

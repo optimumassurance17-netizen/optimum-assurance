@@ -1,9 +1,9 @@
 import Link from "next/link"
+import { Suspense } from "react"
 import { JsonLd } from "@/components/JsonLd"
 import { Header } from "@/components/Header"
 import { Breadcrumb } from "@/components/Breadcrumb"
 import { DevisDommageOuvrageClientGate } from "@/components/DevisDommageOuvrageClientGate"
-import { FormulaireDevisDommageOuvrage } from "@/components/FormulaireDevisDommageOuvrage"
 import { seoBreadcrumbListNode, seoJsonLdGraph, seoWebPageNode } from "@/lib/seo-jsonld-helpers"
 import { absoluteBrandTitle } from "@/lib/seo-title"
 import { SITE_URL } from "@/lib/site-url"
@@ -97,7 +97,7 @@ export default function DevisDommageOuvragePage() {
         <div className="grid gap-3 sm:grid-cols-3 mb-8">
           {[
             ["5 étapes guidées", "Le formulaire est découpé pour avancer sans tout remplir d'un coup."],
-            ["Brouillon auto-sauvegardé", "Votre progression reste enregistrée sur cet appareil pendant la saisie."],
+            ["Un dossier par chantier", "Depuis votre espace client, chaque nouvelle demande est rattachée à son propre chantier."],
             ["Virement unique", "Après l'envoi, poursuivez la souscription. Le montant indiqué se règle en un seul virement."],
           ].map(([title, body]) => (
             <div key={title} className="rounded-2xl border border-[#e5e5e5] bg-white p-4 shadow-sm">
@@ -107,9 +107,9 @@ export default function DevisDommageOuvragePage() {
           ))}
         </div>
 
-        <DevisDommageOuvrageClientGate>
-          <FormulaireDevisDommageOuvrage />
-        </DevisDommageOuvrageClientGate>
+        <Suspense fallback={<p>Chargement…</p>}>
+          <DevisDommageOuvrageClientGate />
+        </Suspense>
       </div>
     </main>
   )

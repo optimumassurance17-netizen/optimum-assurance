@@ -3,7 +3,8 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { fetchUserDocumentReviews } from "@/lib/user-document-review"
-import { UPLOAD_DOC_TYPES } from "@/lib/user-document-types"
+import { DOC_TYPES_DO, UPLOAD_DOC_TYPES } from "@/lib/user-document-types"
+import { findOwnedDoProject } from "@/lib/do-project-server"
 
 function isSchemaDriftError(error: unknown): boolean {
   return (
@@ -14,15 +15,23 @@ function isSchemaDriftError(error: unknown): boolean {
   )
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
     }
 
+    const projectId = new URL(request.url).searchParams.get("projet")
+    if (projectId !== null && !await findOwnedDoProject(session.user.id, projectId)) {
+      return NextResponse.json({ error: "Dossier introuvable" }, { status: 404 })
+    }
     const docs = await prisma.userDocument.findMany({
-      where: { userId: session.user.id, type: { in: [...UPLOAD_DOC_TYPES] } },
+      where: {
+        userId: session.user.id,
+        doProjectScope: projectId ?? "",
+        type: { in: projectId === null ? [...UPLOAD_DOC_TYPES] : [...DOC_TYPES_DO] },
+      },
       select: { id: true, type: true, filename: true, size: true, createdAt: true },
       orderBy: { type: "asc" },
     })

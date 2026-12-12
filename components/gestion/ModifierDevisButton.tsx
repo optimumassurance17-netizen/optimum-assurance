@@ -7,6 +7,7 @@ type DevisForm = {
   raisonSociale: string
   siret: string
   email: string
+  representantLegal: string
   telephone: string
   adresse: string
   codePostal: string
@@ -24,6 +25,7 @@ const EMPTY_FORM: DevisForm = {
   raisonSociale: "",
   siret: "",
   email: "",
+  representantLegal: "",
   telephone: "",
   adresse: "",
   codePostal: "",
@@ -54,6 +56,7 @@ function formFromData(data: Record<string, unknown>): DevisForm {
     raisonSociale: textValue(data.raisonSociale),
     siret: textValue(data.siret),
     email: textValue(data.email),
+    representantLegal: textValue(data.representantLegal),
     telephone: textValue(data.telephone),
     adresse: textValue(data.adresse),
     codePostal: textValue(data.codePostal),
@@ -74,12 +77,14 @@ export function ModifierDevisButton({
   numero,
   onDone,
   onSaved,
+  onReplaced,
 }: {
   documentId: string
   documentType: string
   numero: string
   onDone?: (message: string, type: "success" | "error") => void
   onSaved?: (data: Record<string, unknown>) => void
+  onReplaced?: (documentId: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -125,19 +130,26 @@ export function ModifierDevisButton({
         chiffreAffaires: form.chiffreAffaires,
         primeAnnuelle: form.primeAnnuelle,
       }
+      if (onReplaced) data.representantLegal = form.representantLegal
       if (isDo) {
         data.adresseOperation = form.adresseOperation
         data.coutConstruction = form.coutConstruction
         data.typeConstruction = form.typeConstruction
         data.destination = form.destination
       }
-      const res = await fetch(`/api/gestion/documents/${documentId}`, {
-        method: "PATCH",
+      const res = await fetch(`/api/gestion/documents/${documentId}${onReplaced ? "/replace-decennale" : ""}`, {
+        method: onReplaced ? "POST" : "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ data }),
       })
-      const json = await readResponseJson<{ error?: string; data?: Record<string, unknown> }>(res)
+      const json = await readResponseJson<{ error?: string; data?: Record<string, unknown>; id?: string; numero?: string }>(res)
       if (!res.ok) throw new Error(json.error || "Enregistrement impossible")
+      if (onReplaced && json.id) {
+        setOpen(false)
+        onDone?.(`Devis ${numero} remplacé par ${json.numero}.`, "success")
+        onReplaced(json.id)
+        return
+      }
       if (json.data) onSaved?.(json.data)
       onDone?.(`Devis ${numero} mis à jour.`, "success")
       setOpen(false)
@@ -157,7 +169,7 @@ export function ModifierDevisButton({
         onClick={() => void openForm()}
         className="rounded-lg border border-[#2563eb] px-3 py-1.5 text-xs font-semibold text-[#93c5fd] hover:border-[#60a5fa]"
       >
-        Modifier le devis
+        {onReplaced ? "Remplacer le devis" : "Modifier le devis"}
       </button>
       {open ? (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4">
@@ -167,10 +179,11 @@ export function ModifierDevisButton({
           >
             <div className="space-y-3 overflow-auto p-6">
             <div>
-              <h3 className="text-lg font-semibold text-white">Modifier le devis {numero}</h3>
+              <h3 className="text-lg font-semibold text-white">{onReplaced ? "Remplacer" : "Modifier"} le devis {numero}</h3>
               <p className="mt-1 text-xs text-gray-300">
-                La modification met à jour le devis déjà présent sur cette fiche.
-                L&apos;email et l&apos;adresse restent sur ce devis et ne changent pas le compte de connexion.
+                {onReplaced
+                  ? "Un nouveau devis sera créé. L’ancien restera visible dans l’historique Gestion et ses liens ne seront plus utilisables. Le nouveau devis ne sera pas envoyé automatiquement."
+                  : "La modification met à jour le devis déjà présent sur cette fiche. L’email et l’adresse restent sur ce devis et ne changent pas le compte de connexion."}
               </p>
             </div>
             {loading ? <p className="text-sm text-gray-300">Chargement du devis…</p> : null}
@@ -194,6 +207,16 @@ export function ModifierDevisButton({
                 placeholder="Email"
                 className="rounded-lg border border-gray-600 bg-[#1a1a1a] px-3 py-2 text-sm text-white"
               />
+              {onReplaced && (
+                <input
+                  value={form.representantLegal}
+                  onChange={(event) => setForm((current) => ({ ...current, representantLegal: event.target.value }))}
+                  placeholder="Représentant légal"
+                  aria-label="Représentant légal"
+                  required
+                  className="rounded-lg border border-gray-600 bg-[#1a1a1a] px-3 py-2 text-sm text-white"
+                />
+              )}
               <input
                 value={form.telephone}
                 onChange={(event) => setForm((current) => ({ ...current, telephone: event.target.value }))}
@@ -276,6 +299,7 @@ export function ModifierDevisButton({
             <div className="flex justify-end gap-3 border-t border-gray-700 px-6 py-4">
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => setOpen(false)}
                 className="rounded-lg px-4 py-2 text-sm text-gray-300 hover:text-white"
               >
@@ -286,7 +310,7 @@ export function ModifierDevisButton({
                 disabled={loading || saving}
                 className="rounded-lg bg-[#2563eb] px-4 py-2 text-sm font-medium text-white hover:bg-[#1d4ed8] disabled:opacity-50"
               >
-                {saving ? "Enregistrement…" : "Enregistrer le devis"}
+                {saving ? "Enregistrement…" : onReplaced ? "Créer le devis de remplacement" : "Enregistrer le devis"}
               </button>
             </div>
           </form>

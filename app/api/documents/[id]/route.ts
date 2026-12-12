@@ -28,6 +28,11 @@ import {
   jsonFieldEqualsNeedles,
   paymentMetadataBlocksQuote,
 } from "@/lib/client-quote-delete"
+import {
+  isReplacedDecennaleQuote,
+  REPLACED_DECENNALE_QUOTE_ERROR,
+  REPLACED_DECENNALE_QUOTE_STATUS,
+} from "@/lib/decennale-quote-replacement-rules"
 
 function parseDocumentData(value: string | null): Record<string, unknown> {
   try {
@@ -53,6 +58,9 @@ export async function GET(
 
     if (!document) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
+    }
+    if (isReplacedDecennaleQuote(document)) {
+      return NextResponse.json({ error: REPLACED_DECENNALE_QUOTE_ERROR }, { status: 410 })
     }
 
     const data = stripSignatureBinaries(parseDocumentData(document.data))
@@ -143,6 +151,9 @@ export async function PATCH(
     })
     if (!document) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
+    }
+    if (isReplacedDecennaleQuote(document)) {
+      return NextResponse.json({ error: REPLACED_DECENNALE_QUOTE_ERROR }, { status: 410 })
     }
 
     const [devisAutonomy, allowDevisEdition] = await Promise.all([
@@ -279,10 +290,11 @@ export async function PATCH(
       mergedData.exclusions = exclusions.lines
       mergedData.activitesForcees = forcedActivities
     }
-    await prisma.document.update({
-      where: { id: document.id },
+    const updated = await prisma.document.updateMany({
+      where: { id: document.id, NOT: { type: "devis", status: REPLACED_DECENNALE_QUOTE_STATUS } },
       data: { data: JSON.stringify(mergedData) },
     })
+    if (!updated.count) return NextResponse.json({ error: REPLACED_DECENNALE_QUOTE_ERROR }, { status: 410 })
 
     const identitySubset: Record<string, unknown> = {}
     for (const key of ["raisonSociale", "siret", "adresse", "codePostal", "ville", "telephone"]) {
@@ -345,10 +357,13 @@ export async function DELETE(
     const { id } = await params
     const document = await prisma.document.findFirst({
       where: { id, userId: session.user.id },
-      select: { id: true, type: true, numero: true },
+      select: { id: true, type: true, numero: true, status: true },
     })
     if (!document) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
+    }
+    if (isReplacedDecennaleQuote(document)) {
+      return NextResponse.json({ error: REPLACED_DECENNALE_QUOTE_ERROR }, { status: 410 })
     }
     if (!isClientDeletableStoredType(document.type)) {
       return NextResponse.json({ error: CLIENT_QUOTE_DELETE_ERRORS.notQuote }, { status: 409 })
@@ -410,6 +425,10 @@ export async function DELETE(
       })
       if (message) return message
 
+      const deleted = await tx.document.deleteMany({
+        where: { id: document.id, NOT: { type: "devis", status: REPLACED_DECENNALE_QUOTE_STATUS } },
+      })
+      if (!deleted.count) return REPLACED_DECENNALE_QUOTE_ERROR
       await tx.pendingSignature.deleteMany({ where: signatureWhere })
       await tx.avenantFee.deleteMany({
         where: {
@@ -421,7 +440,6 @@ export async function DELETE(
       if (ownedInsurance) {
         await tx.insuranceContract.delete({ where: { id: ownedInsurance.id } })
       }
-      await tx.document.delete({ where: { id: document.id } })
       return null
     })
     if (refusal) {

@@ -8,6 +8,7 @@ import {
 } from "@/lib/client-echeances"
 import { annualCoverage, annualDate, annualDispatchOpen, annualInstallmentsUpToDate, annualSnapshot, ANNUAL_YEAR } from "@/lib/decennale-2027"
 import { inferDocumentProduct, isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
+import { assertDecennaleCompanyCoverage, companySiren, DecennaleCompanyConflict } from "@/lib/decennale-company-contracts"
 import { sendEmail } from "@/lib/email"
 import { prisma } from "@/lib/prisma"
 import type { Prisma } from "@/lib/prisma-client"
@@ -24,7 +25,7 @@ const isGeneralDecennale = (data: Record<string, unknown>) =>
 
 const selectDocument = {
   id: true, numero: true, data: true, userId: true, status: true,
-  user: { select: { email: true, raisonSociale: true } },
+  user: { select: { email: true, raisonSociale: true, siret: true } },
 } satisfies Prisma.DocumentSelect
 
 type Attestation = Prisma.DocumentGetPayload<{ select: typeof selectDocument }>
@@ -44,7 +45,7 @@ async function evaluate(document: Attestation, now: Date, db: Prisma.Transaction
     loadContratExcerpts(document.userId, 200, db),
     db.insuranceContract.findMany({
       where: { userId: document.userId, productType: "decennale" },
-      select: { id: true, contractNumber: true, status: true, paidAt: true, insurerValidatedAt: true, validFrom: true, validUntil: true },
+      select: { id: true, contractNumber: true, status: true, paidAt: true, insurerValidatedAt: true, validFrom: true, validUntil: true, siret: true },
     }),
     db.sepaSubscription.findUnique({ where: { userId: document.userId }, select: { id: true, status: true, nextSepaDue: true } }),
   ])
@@ -119,7 +120,9 @@ async function evaluate(document: Attestation, now: Date, db: Prisma.Transaction
     return blocked("Échéances non réglées, à vérifier ou non rattachées au contrat.")
   }
 
-  return { kind: coverage, contractKey, data }
+  const siren = companySiren(linkedPlatform?.siret) || companySiren(contractData?.siren) ||
+    companySiren(contractData?.siret) || companySiren(document.user.siret)
+  return { kind: coverage, contractKey, data, siren }
 }
 
 export async function listAnnualCandidates(after?: string, now = new Date()) {
@@ -152,6 +155,15 @@ export async function approveAnnualEdition(documentId: string, actor: string, no
     if (!doc) return false
     const result = await evaluate(doc, now, tx)
     if (result.kind === "blocked") return false
+    try {
+      await assertDecennaleCompanyCoverage(tx, {
+        siren: result.siren, start: `${ANNUAL_YEAR}-01-01`, end: `${ANNUAL_YEAR}-12-31`,
+        exceptId: result.contractKey.split(":")[1],
+      })
+    } catch (error) {
+      if (error instanceof DecennaleCompanyConflict) return false
+      throw error
+    }
     const verificationToken = `ann-${randomBytes(20).toString("hex")}`
     await prepareCheckedDecennaleCertificate({
       numero: doc.numero, data: annualSnapshot(result.data, now), verificationToken,
@@ -162,7 +174,7 @@ export async function approveAnnualEdition(documentId: string, actor: string, no
       skipDuplicates: true,
     })
     return inserted.count === 1
-  }, { isolationLevel: "RepeatableRead", timeout: 15_000 })
+  }, { isolationLevel: "ReadCommitted", timeout: 15_000 })
 }
 
 const retryInterval = 30 * 60 * 1000

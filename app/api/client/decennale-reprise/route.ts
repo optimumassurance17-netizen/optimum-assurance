@@ -3,8 +3,9 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { loadContratExcerpts, loadPendingSignatureExcerpts, loadSignedContratPaymentData } from "@/lib/client-dossier-excerpt"
 import { decideDecennaleReprise } from "@/lib/decennale-reprise"
-import { isDecennaleContractData, isDecennalePendingSignatureData, parseJsonObject } from "@/lib/decennale-contract-data"
 import { readSignedDecennalePaymentTerms } from "@/lib/decennale-paid-attestation"
+import { isDecennaleContractData, isDecennalePendingSignatureData, parseJsonObject } from "@/lib/decennale-contract-data"
+import { selectDecennaleForPayment } from "@/lib/decennale-company-contracts"
 import {
   hasCurrentDecennaleFirstPayment,
   isSepaSubscriptionForCurrentDecennale,
@@ -70,6 +71,11 @@ export async function GET() {
         : Promise.resolve(null),
     ])
 
+    const { contract: contrat, ambiguous } = selectDecennaleForPayment(contrats)
+    if (ambiguous) {
+      return NextResponse.json({ step: "espace", href: "/espace-client", reason: "contrats_a_verifier" })
+    }
+
     let pendingSignatureHref: string | null = null
     for (const row of pendingRows) {
       if (!isDecennalePendingSignatureData(row.contractData)) continue
@@ -80,9 +86,10 @@ export async function GET() {
       }
     }
 
-    const contrat = contrats.find((row) => isDecennaleContractData(row.data)) ?? null
-    const contratData = contrat ? parseJsonObject(contrat.data) : {}
-    const contractDataUsable = Boolean(contrat) && !(Object.keys(contratData).length === 0 && contrat?.data?.trim())
+    // Un ancien dossier reste consultable, mais ne peut pas ouvrir le mandat.
+    const visibleContract = contrat ?? contrats.find((row) => isDecennaleContractData(row.data))
+    const contratData = visibleContract ? parseJsonObject(visibleContract.data) : {}
+    const contractDataUsable = Boolean(visibleContract && Object.keys(contratData).length > 0)
     const firstPaymentDone = contrat
       ? hasCurrentDecennaleFirstPayment(payments, { numero: contrat.numero, createdAt: contrat.createdAt }) ||
         isSepaSubscriptionForCurrentDecennale(sepa, { numero: contrat.numero, createdAt: contrat.createdAt })
@@ -94,7 +101,7 @@ export async function GET() {
 
     const decision = decideDecennaleReprise({
       pendingSignatureHref,
-      hasContract: Boolean(contrat),
+      hasContract: Boolean(visibleContract),
       contractDataUsable,
       contractReadyForMandate: Boolean(signedContract && readSignedDecennalePaymentTerms(signedContract.data)),
       firstPaymentDone,

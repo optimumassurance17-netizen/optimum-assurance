@@ -17,6 +17,7 @@ import { normalizeSignatureEmail } from "@/lib/esign/signature-recipient"
 import type { PendingSignature } from "@/lib/prisma-client"
 import { prisma } from "@/lib/prisma"
 import { isQuoteExpired, QUOTE_EXPIRED_ERROR } from "@/lib/quote-validity"
+import { DecennaleCompanyConflict } from "@/lib/decennale-company-contracts"
 
 export const runtime = "nodejs"
 
@@ -47,6 +48,9 @@ async function rebuiltDecennaleResponse(
       signedDocumentUrl: local.signedDocumentUrl,
     })
   } catch (error) {
+    if (error instanceof DecennaleCompanyConflict) {
+      return NextResponse.json(error.forClient(pending.userId), { status: 409 })
+    }
     if (error instanceof LocalSignatureError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
@@ -137,6 +141,9 @@ export async function POST(request: NextRequest) {
         signedDocumentUrl: local.signedDocumentUrl,
       })
     } catch (error) {
+      if (error instanceof DecennaleCompanyConflict) {
+        return NextResponse.json(error.forClient(pending.userId), { status: 409 })
+      }
       if (error instanceof LocalSignatureError) {
         return NextResponse.json({ error: error.message }, { status: error.status })
       }

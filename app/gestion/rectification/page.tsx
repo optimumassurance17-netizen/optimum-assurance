@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { readResponseJson } from "@/lib/read-response-json"
-import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
+import { canRectifyContractStatus, CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import { getInsuranceProductLabel, isInsurancePlatformProductType } from "@/lib/insurance-product"
 import { frenchStatusLabel } from "@/lib/status-labels"
 import { isDisplayedQuoteExpired } from "@/lib/quote-validity"
@@ -67,21 +67,6 @@ function formatMoney(value: number): string {
   return `${value.toLocaleString("fr-FR")} €`
 }
 
-function asDateInputValue(raw: string | null): string {
-  if (!raw) return ""
-  const d = new Date(raw)
-  if (Number.isNaN(d.getTime())) return ""
-  return d.toISOString().slice(0, 10)
-}
-
-function toIsoFromDateInput(raw: string): string | null {
-  const normalized = raw.trim()
-  if (!normalized) return null
-  const d = new Date(`${normalized}T12:00:00.000Z`)
-  if (Number.isNaN(d.getTime())) return null
-  return d.toISOString()
-}
-
 export default function GestionRectificationPage() {
   const router = useRouter()
   const { status } = useSession()
@@ -100,20 +85,10 @@ export default function GestionRectificationPage() {
         premium: string
         status: string
         rejectedReason: string
-        paidAt: string
       }
     >
   >({})
-  const [paymentForms, setPaymentForms] = useState<
-    Record<
-      string,
-      {
-        status: string
-        amount: string
-        paidAt: string
-      }
-    >
-  >({})
+  const [paymentProofs, setPaymentProofs] = useState<Record<string, { status: string; amount?: number }>>({})
 
   const loadDashboard = async () => {
     const res = await fetch("/api/gestion/dashboard", { credentials: "include" })
@@ -163,20 +138,6 @@ export default function GestionRectificationPage() {
             premium: String(c.premium),
             status: c.status,
             rejectedReason: c.rejectedReason ?? "",
-            paidAt: asDateInputValue(c.paidAt),
-          }
-        }
-      }
-      return next
-    })
-    setPaymentForms((prev) => {
-      const next = { ...prev }
-      for (const p of data.payments) {
-        if (!next[p.id]) {
-          next[p.id] = {
-            status: p.status,
-            amount: String(p.amount),
-            paidAt: asDateInputValue(p.paidAt),
           }
         }
       }
@@ -311,7 +272,6 @@ export default function GestionRectificationPage() {
                   premium: String(c.premium),
                   status: c.status,
                   rejectedReason: c.rejectedReason ?? "",
-                  paidAt: asDateInputValue(c.paidAt),
                 }
                 return (
                   <div key={c.id} className="rounded-lg border border-gray-700 bg-[#1f1f1f] p-4">
@@ -332,7 +292,7 @@ export default function GestionRectificationPage() {
                       ) : null}
                     </div>
 
-                    <div className="grid md:grid-cols-4 gap-3">
+                    <div className="grid md:grid-cols-3 gap-3">
                       <div>
                         <label className="block text-xs text-gray-400 mb-1">Prime (€)</label>
                         <input
@@ -360,26 +320,12 @@ export default function GestionRectificationPage() {
                           }
                           className="w-full bg-[#141414] border border-gray-600 rounded px-2 py-1.5 text-sm text-white"
                         >
-                          {Object.values(CONTRACT_STATUS).map((statusValue) => (
+                          {Object.values(CONTRACT_STATUS).filter((value) => canRectifyContractStatus(c.status, value, Boolean(c.paidAt))).map((statusValue) => (
                             <option key={statusValue} value={statusValue}>
                               {frenchStatusLabel(statusValue)}
                             </option>
                           ))}
                         </select>
-                      </div>
-                      <div>
-                        <label className="block text-xs text-gray-400 mb-1">Date paiement</label>
-                        <input
-                          type="date"
-                          value={form.paidAt}
-                          onChange={(e) =>
-                            setContractForms((prev) => ({
-                              ...prev,
-                              [c.id]: { ...form, paidAt: e.target.value },
-                            }))
-                          }
-                          className="w-full bg-[#141414] border border-gray-600 rounded px-2 py-1.5 text-sm text-white"
-                        />
                       </div>
                       <div>
                         <label className="block text-xs text-gray-400 mb-1">Motif refus</label>
@@ -408,7 +354,6 @@ export default function GestionRectificationPage() {
                               premium: Number(form.premium),
                               status: form.status,
                               rejectedReason: form.rejectedReason,
-                              paidAt: toIsoFromDateInput(form.paidAt),
                             }
                             const res = await fetch(`/api/gestion/insurance-contracts/${c.id}`, {
                               method: "PATCH",
@@ -435,7 +380,7 @@ export default function GestionRectificationPage() {
                       </button>
                       <span className="text-xs text-gray-400">
                         Prime actuelle : {formatMoney(c.premium)} · statut : {frenchStatusLabel(c.status)}
-                        {c.paidAt ? ` · payé le ${new Date(c.paidAt).toLocaleDateString("fr-FR")}` : " · non payé"}
+                        {c.paidAt ? ` · paiement pointé le ${new Date(c.paidAt).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })}` : " · aucune date de paiement enregistrée"}
                       </span>
                     </div>
                   </div>
@@ -452,11 +397,7 @@ export default function GestionRectificationPage() {
               <p className="text-sm text-gray-400">Aucun paiement trouvé avec ce filtre.</p>
             ) : (
               filteredPayments.map((p) => {
-                const form = paymentForms[p.id] ?? {
-                  status: p.status,
-                  amount: String(p.amount),
-                  paidAt: asDateInputValue(p.paidAt),
-                }
+                const proof = paymentProofs[p.id]
                 return (
                   <div key={p.id} className="rounded-lg border border-gray-700 bg-[#1f1f1f] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
@@ -466,59 +407,13 @@ export default function GestionRectificationPage() {
                           {(p.user.raisonSociale || p.user.email).trim()} · {formatMoney(p.amount)}
                         </p>
                       </div>
-                      <Link href={`/gestion/clients/${p.userId}`} className="text-xs text-sky-400 hover:text-sky-300">
-                        Ouvrir fiche client
+                      <Link href={`/gestion/clients/${p.userId}#paiements-client`} className="text-xs text-sky-400 hover:text-sky-300">
+                        Rapprocher sur la fiche client
                       </Link>
                     </div>
-
-                    <div className="grid md:grid-cols-3 gap-3">
-                      <div>
-                        <label className="block text-xs text-gray-400 mb-1">Statut</label>
-                        <select
-                          value={form.status}
-                          onChange={(e) =>
-                            setPaymentForms((prev) => ({
-                              ...prev,
-                              [p.id]: { ...form, status: e.target.value },
-                            }))
-                          }
-                          className="w-full bg-[#141414] border border-gray-600 rounded px-2 py-1.5 text-sm text-white"
-                        >
-                          <option value="paid">Payé</option>
-                          <option value="pending">En attente</option>
-                          <option value="failed">Échoué</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-xs text-gray-400 mb-1">Montant (€)</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={form.amount}
-                          onChange={(e) =>
-                            setPaymentForms((prev) => ({
-                              ...prev,
-                              [p.id]: { ...form, amount: e.target.value },
-                            }))
-                          }
-                          className="w-full bg-[#141414] border border-gray-600 rounded px-2 py-1.5 text-sm text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs text-gray-400 mb-1">Date paiement</label>
-                        <input
-                          type="date"
-                          value={form.paidAt}
-                          onChange={(e) =>
-                            setPaymentForms((prev) => ({
-                              ...prev,
-                              [p.id]: { ...form, paidAt: e.target.value },
-                            }))
-                          }
-                          className="w-full bg-[#141414] border border-gray-600 rounded px-2 py-1.5 text-sm text-white"
-                        />
-                      </div>
-                    </div>
+                    <p className="text-sm text-gray-300">
+                      Statut local : {frenchStatusLabel(p.status)}{p.paidAt ? ` · ${new Date(p.paidAt).toLocaleDateString("fr-FR")}` : ""}
+                    </p>
 
                     <div className="mt-3">
                       <button
@@ -527,20 +422,10 @@ export default function GestionRectificationPage() {
                         onClick={async () => {
                           setSavingPaymentId(p.id)
                           try {
-                            const payload = {
-                              status: form.status,
-                              amount: Number(form.amount),
-                              paidAt: toIsoFromDateInput(form.paidAt),
-                            }
-                            const res = await fetch(`/api/gestion/payments/${p.id}`, {
-                              method: "PATCH",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify(payload),
-                            })
-                            const json = await readResponseJson<{ error?: string }>(res)
-                            if (!res.ok) throw new Error(json.error || "Rectification paiement impossible")
-                            await loadDashboard()
-                            setToast({ type: "success", message: `Paiement ${p.molliePaymentId} rectifié.` })
+                            const res = await fetch(`/api/gestion/payments/${p.id}`, { cache: "no-store" })
+                            const json = await readResponseJson<{ status: string; amount?: number; error?: string }>(res)
+                            if (!res.ok) throw new Error(json.error || "Vérification indisponible")
+                            setPaymentProofs((previous) => ({ ...previous, [p.id]: json }))
                           } catch (error) {
                             setToast({
                               type: "error",
@@ -553,8 +438,13 @@ export default function GestionRectificationPage() {
                         }}
                         className="px-3 py-1.5 rounded bg-[#16a34a] hover:bg-[#15803d] text-white text-xs disabled:opacity-50"
                       >
-                        {savingPaymentId === p.id ? "Enregistrement..." : "Enregistrer rectification"}
+                        {savingPaymentId === p.id ? "Consultation…" : "Vérifier chez Mollie"}
                       </button>
+                      {proof && <p className="mt-2 text-sm text-gray-200" role="status">
+                        {proof.status === "unlinked" ? "Aucune référence Mollie : vérifiez la preuve du règlement externe."
+                          : proof.status === "unavailable" ? "Mollie ne permet pas de confirmer ce paiement."
+                            : `Statut Mollie : ${frenchStatusLabel(proof.status)}${proof.amount == null ? "" : ` · ${formatMoney(proof.amount)}`}`}
+                      </p>}
                     </div>
                   </div>
                 )

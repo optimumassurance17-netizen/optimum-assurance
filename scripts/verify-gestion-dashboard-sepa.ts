@@ -105,7 +105,6 @@ async function main() {
     loadRecentPendingSignatureExcerpts: empty,
   })
   mockModule("@/lib/client-echeance-service", { loadEcheancesASuivre: empty })
-  mockModule("@/lib/decennale-contract-replacement", { collapseDecennaleContractDuplicates: async () => {} })
   mockModule("@/lib/parcours-decennale-lookup", { indicesParcoursDecennale: async () => new Map() })
   mockModule("@/lib/prisma", {
     prisma: {

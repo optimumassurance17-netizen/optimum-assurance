@@ -9,7 +9,7 @@ import { logContractAction } from "@/lib/insurance-contract-service"
 import { createSignRequestWithFallback } from "@/lib/esign/create-sign-request-with-fallback"
 import { validateSignatureQualityGate } from "@/lib/signature-quality-gates"
 import {
-  DO_QUOTE_AFTER_SIGN_PATH,
+  doQuoteAfterSignPath,
   doQuotePaymentAllowed,
   isDoQuoteSignatureData,
 } from "@/lib/do-quote-signature-rules"
@@ -24,11 +24,11 @@ export type OpenDoQuoteSignatureResult =
     }
   | { ok: false; status: number; error: string }
 
-function signatureReady(signatureRequestId: string, created: boolean): OpenDoQuoteSignatureResult {
+function signatureReady(signatureRequestId: string, created: boolean, afterSignPath: string): OpenDoQuoteSignatureResult {
   return {
     ok: true,
     alreadySigned: false,
-    signatureLink: `${SITE_URL}/sign/${signatureRequestId}?next=${encodeURIComponent(DO_QUOTE_AFTER_SIGN_PATH)}`,
+    signatureLink: `${SITE_URL}/sign/${signatureRequestId}?next=${encodeURIComponent(afterSignPath)}`,
     signatureRequestId,
     created,
   }
@@ -88,8 +88,9 @@ export async function openDoQuoteSignature(contractId: string): Promise<OpenDoQu
     return { ok: false, status: 400, error: "Rattachez un compte client avant d'envoyer le devis à signer." }
   }
 
+  const afterSignPath = doQuoteAfterSignPath(contract.doProjectId)
   const existing = await loadPendingSignatureExcerptsForDoContract(prisma, userId, contract)
-  if (existing) return signatureReady(existing, false)
+  if (existing) return signatureReady(existing, false, afterSignPath)
 
   const email = contract.user?.email?.trim().toLowerCase() || ""
   const clientLabel = contract.user?.raisonSociale?.trim() || contract.clientName.trim()
@@ -137,7 +138,7 @@ export async function openDoQuoteSignature(contractId: string): Promise<OpenDoQu
     if (current.status === "rejected") return contractRejected
     if (doQuotePaymentAllowed("do", current.signedQuoteStorageKey)) return alreadySigned
     const concurrent = await loadPendingSignatureExcerptsForDoContract(tx, userId, contract)
-    if (concurrent) return signatureReady(concurrent, false)
+    if (concurrent) return signatureReady(concurrent, false, afterSignPath)
 
     await tx.pendingSignature.create({
       data: {
@@ -147,19 +148,20 @@ export async function openDoQuoteSignature(contractId: string): Promise<OpenDoQu
         contractData: JSON.stringify({
           doQuoteFlow: true,
           insuranceContractId: contract.id,
+          doProjectId: contract.doProjectId,
           productType: "do",
           primeTtc: contract.premium,
           raisonSociale: clientLabel,
           email,
           signatureRecipientEmail: email,
           produitLabel: "Devis dommage ouvrage",
-          afterSignNextPath: DO_QUOTE_AFTER_SIGN_PATH,
+          afterSignNextPath: afterSignPath,
           signatureProvider: created.signatureProvider,
           fallbackPdfBase64: created.fallbackPdfBase64,
         }),
       },
     })
-    return signatureReady(created.id, true)
+    return signatureReady(created.id, true, afterSignPath)
   })
 
   if (result.ok && result.created) {

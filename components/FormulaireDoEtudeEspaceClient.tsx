@@ -13,6 +13,7 @@ import {
 import { inputFieldBg, inputTextDark } from "@/lib/form-input-styles"
 import { mergeDoEtudeForm } from "@/lib/do-etude-prefill"
 import { readResponseJson } from "@/lib/read-response-json"
+import { doProjectHref } from "@/lib/do-project"
 
 const inputClass = `w-full rounded-xl px-4 py-3 font-medium ${inputFieldBg} ${inputTextDark}`
 const labelClass = "block mb-1.5 text-sm font-semibold text-[#0a0a0a]"
@@ -53,7 +54,10 @@ function OuiNonRadios({
   )
 }
 
-export function FormulaireDoEtudeEspaceClient() {
+export function FormulaireDoEtudeEspaceClient({ projectId }: { projectId?: string }) {
+  const questionnaireUrl = projectId === undefined
+    ? "/api/client/do-questionnaire"
+    : doProjectHref("/api/client/do-questionnaire", projectId)
   const [form, setForm] = useState<DoEtudeQuestionnaireV1>(() => emptyDoEtudeQuestionnaire())
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -64,7 +68,7 @@ export function FormulaireDoEtudeEspaceClient() {
     let cancelled = false
     ;(async () => {
       try {
-        const res = await fetch("/api/client/do-questionnaire")
+        const res = await fetch(questionnaireUrl)
         const j = await readResponseJson<{
           error?: string
           form?: DoEtudeQuestionnaireV1
@@ -88,7 +92,7 @@ export function FormulaireDoEtudeEspaceClient() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [questionnaireUrl])
 
   const setSous = useCallback((p: Partial<DoEtudeQuestionnaireV1["souscripteur"]>) => {
     setForm((f) => ({ ...f, souscripteur: { ...f.souscripteur, ...p } }))
@@ -151,7 +155,7 @@ export function FormulaireDoEtudeEspaceClient() {
     setSaveMsg(null)
     try {
       const payload = { ...form, version: DO_ETUDE_VERSION }
-      const res = await fetch("/api/client/do-questionnaire", {
+      const res = await fetch(questionnaireUrl, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ form: payload }),

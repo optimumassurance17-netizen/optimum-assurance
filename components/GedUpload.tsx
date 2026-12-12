@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { sendGedUpload } from "@/lib/ged-client-upload"
 import {
   DOC_TYPES_DECENNALE,
@@ -9,6 +9,7 @@ import {
   UPLOAD_DOC_LABELS,
 } from "@/lib/user-document-types"
 import { readResponseJson } from "@/lib/read-response-json"
+import { doProjectHref } from "@/lib/do-project"
 
 interface UploadedDoc {
   id: string
@@ -44,35 +45,39 @@ const typeIcons: Record<string, string> = {
   note_notaire: "⚖️",
 }
 
-export function GedUpload() {
+export function GedUpload({ doProjectId }: { doProjectId?: string }) {
+  const projectUrl = (path: string) => doProjectId === undefined ? path : doProjectHref(path, doProjectId)
+  const listUrl = projectUrl("/api/documents/uploaded/list")
   const [uploaded, setUploaded] = useState<UploadedDoc[]>([])
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const fetchList = async () => {
+  const fetchList = useCallback(async () => {
     try {
-      const res = await fetch("/api/documents/uploaded/list")
+      const res = await fetch(listUrl)
       if (res.ok) {
         const data = await readResponseJson<UploadedDoc[]>(res)
         setUploaded(data)
+      } else if (doProjectId !== undefined) {
+        setError("Impossible de charger les pièces de ce chantier.")
       }
     } catch {
-      setUploaded([])
+      if (doProjectId !== undefined) setError("Impossible de charger les pièces de ce chantier.")
     } finally {
       setLoading(false)
     }
-  }
+  }, [listUrl, doProjectId])
 
   useEffect(() => {
     fetchList()
-  }, [])
+  }, [fetchList])
 
   const handleUpload = async (type: string, file: File) => {
     setError(null)
     setUploading(type)
     try {
-      await sendGedUpload("/api/documents/uploaded/upload", file, { type })
+      await sendGedUpload(projectUrl("/api/documents/uploaded/upload"), file, { type })
       await fetchList()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Erreur lors de l'upload")
@@ -102,6 +107,19 @@ export function GedUpload() {
           ))}
         </div>
       </div>
+    )
+  }
+
+  if (doProjectId !== undefined) {
+    return (
+      <section className="rounded-2xl border border-[#d4d4d4] bg-[#f5f5f5] p-6 shadow-sm">
+        <h2 className="mb-2 text-lg font-bold text-[#0a0a0a]">Pièces de ce chantier</h2>
+        <p className="mb-4 text-sm text-[#171717]">PDF ou image, 10 Mo maximum par fichier.</p>
+        {error && <p role="alert" className="mb-4 text-sm text-red-700">{error}</p>}
+        <div className="space-y-4">
+          {DOC_TYPES_DO.map((type) => docRow(type, uploaded, uploading, handleUpload, handleDelete))}
+        </div>
+      </section>
     )
   }
 

@@ -31,6 +31,7 @@ const pending = (signatureRequestId: string, contractData: object, createdAt = d
 type Scenario = {
   pendingRows?: ReturnType<typeof pending>[]
   storedContract?: typeof contract
+  additionalContracts?: (typeof contract)[]
   fullData?: string
   paid?: boolean
   hasDoJourney?: boolean
@@ -42,7 +43,10 @@ mockModule("next-auth", { getServerSession: async () => ({ user }) })
 mockModule("@/lib/auth", { authOptions: {} })
 mockModule("server-only", {})
 mockModule("@/lib/client-dossier-excerpt", {
-  loadContratExcerpts: async () => scenario.storedContract ? [scenario.storedContract] : [],
+  loadContratExcerpts: async () => [
+    ...(scenario.additionalContracts ?? []),
+    ...(scenario.storedContract ? [scenario.storedContract] : []),
+  ],
   loadPendingSignatureExcerpts: async (owner: string, { since }: { since: Date }) => {
     assert.equal(owner, userId)
     return (scenario.pendingRows ?? [])
@@ -153,4 +157,26 @@ test("un ancien dossier déjà payé reste consultable même sans audit local", 
   assert.equal(result.href, "/espace-client")
   assert.equal(result.reason, "deja_paye")
   assert.deepEqual(await paymentSession(), { available: false, reason: "deja_paye" })
+})
+
+test("un renouvellement futur ne détourne pas le mandat du contrat courant", async () => {
+  const future = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10)
+  const result = await getReprise({
+    storedContract: contract,
+    fullData: signed,
+    additionalContracts: [{ ...contract, id: "doc-futur", numero: "CTR-FUTUR", data: JSON.stringify({ ...terms, dateEffetIso: future }) }],
+  })
+  assert.equal(result.href, "/mandat-sepa")
+  assert.equal((await paymentSession()).contratNumero, contract.numero)
+})
+
+test("deux contrats courants bloquent la reprise et le paiement même avec une signature disponible", async () => {
+  const result = await getReprise({
+    storedContract: contract,
+    fullData: signed,
+    pendingRows: [pending("signature-disponible", { ...terms, signatureProvider: "local", fallbackPdfBase64: "a".repeat(90) })],
+    additionalContracts: [{ ...contract, id: "doublon", numero: "CTR-DOUBLON" }],
+  })
+  assert.deepEqual(result, { step: "espace", href: "/espace-client", reason: "contrats_a_verifier" })
+  assert.deepEqual(await paymentSession(), { available: false, reason: "contrats_a_verifier" })
 })

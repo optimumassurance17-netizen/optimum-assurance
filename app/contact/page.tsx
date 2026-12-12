@@ -108,6 +108,8 @@ export default function ContactPage() {
               >
                 <option value="">Sélectionnez un sujet</option>
                 <option value="Devis décennale">Devis décennale</option>
+                <option value="Avenant décennale">Avenant décennale</option>
+                <option value="Renouvellement décennale">Renouvellement décennale</option>
                 <option value="Devis dommage ouvrage">Devis dommage ouvrage</option>
                 <option value="Sinistre">Déclaration de sinistre</option>
                 <option value="Question générale">Question générale</option>

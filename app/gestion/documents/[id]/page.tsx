@@ -12,6 +12,7 @@ import { ModifierDevisButton } from "@/components/gestion/ModifierDevisButton"
 import { DeleteErroneousContractButton } from "@/components/gestion/DeleteErroneousContractButton"
 import { isPerDocumentDevisEditionType } from "@/lib/devis-edition"
 import { isQuoteExpired, QUOTE_EXPIRED_ERROR } from "@/lib/quote-validity"
+import { isReplacedDecennaleQuote } from "@/lib/decennale-quote-replacement-rules"
 
 const DevisTemplate = dynamic(() => import("@/components/documents/DevisTemplate").then((m) => m.DevisTemplate), { ssr: false })
 const DevisDoTemplate = dynamic(() => import("@/components/documents/DevisDoTemplate").then((m) => m.DevisDoTemplate), { ssr: false })
@@ -35,6 +36,7 @@ export default function GestionDocumentPage() {
     id: string
     type: string
     numero: string
+    status: string
     data: Record<string, unknown>
     userId: string
     verificationToken?: string | null
@@ -64,6 +66,7 @@ export default function GestionDocumentPage() {
           id: string
           type: string
           numero: string
+          status: string
           data: Record<string, unknown>
           userId: string
           verificationToken?: string | null
@@ -101,7 +104,9 @@ export default function GestionDocumentPage() {
     )
   }
 
-  const quoteExpired =
+  const quoteReplaced = isReplacedDecennaleQuote(document)
+  const replacement = document.data.quoteReplacement as { id?: string; numero?: string } | undefined
+  const quoteExpired = !quoteReplaced &&
     (document.type === "devis" || document.type === "devis_do") &&
     Boolean(document.createdAt && isQuoteExpired(document.createdAt))
 
@@ -116,7 +121,23 @@ export default function GestionDocumentPage() {
             {quoteExpired && (
               <p className="text-sm text-amber-300">{QUOTE_EXPIRED_ERROR}</p>
             )}
-            {document.type === "devis" && !quoteExpired && (
+            {quoteReplaced && (
+              <p className="text-sm text-gray-200">
+                Remplacé{replacement?.id && replacement.numero ? (
+                  <> par <Link href={`/gestion/documents/${replacement.id}`} className="text-sky-300 underline">{replacement.numero}</Link></>
+                ) : null}
+              </p>
+            )}
+            {document.type === "devis" && !quoteReplaced && (
+              <ModifierDevisButton
+                documentId={document.id}
+                documentType={document.type}
+                numero={document.numero}
+                onDone={(message, type) => setToast({ message, type })}
+                onReplaced={(id) => router.push(`/gestion/documents/${id}`)}
+              />
+            )}
+            {document.type === "devis" && !quoteExpired && !quoteReplaced && (
               <button
                 type="button"
                 disabled={signatureSendLoading}
@@ -162,7 +183,7 @@ export default function GestionDocumentPage() {
                 {signatureSendLoading ? "Envoi…" : "Envoyer pour signature"}
               </button>
             )}
-            {isPerDocumentDevisEditionType(document.type) && (
+            {!quoteReplaced && isPerDocumentDevisEditionType(document.type) && (
               <AutoriserDevisButton
                 documentId={document.id}
                 allowed={document.allowDevisEdition === true}
@@ -174,7 +195,7 @@ export default function GestionDocumentPage() {
                 }}
               />
             )}
-            {(document.type === "devis" || document.type === "devis_do") && (
+            {!quoteReplaced && (document.type === "devis" || document.type === "devis_do") && (
               <ModifierDevisButton
                 documentId={document.id}
                 documentType={document.type}

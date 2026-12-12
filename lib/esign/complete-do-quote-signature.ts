@@ -3,12 +3,11 @@ import { prisma } from "@/lib/prisma"
 import { getNextNumero } from "@/lib/documents"
 import { logContractAction } from "@/lib/insurance-contract-service"
 import { applySignatureToPdf } from "@/lib/esign/apply-signature-to-pdf"
-import { sha256Hex } from "@/lib/esign/hash-pdf"
+import { buildLocalSignatureArchive } from "@/lib/esign/local-signature-archive"
 import {
   FALLBACK_PDF_KEY,
   LOCAL_DOCUMENT_KEY_PREFIX,
   LOCAL_SIGNED_DOCUMENT_TYPE,
-  LOCAL_SIGNED_PDF_KEY,
   MAX_LOCAL_SIGNED_PDF_BYTES,
   decodeStoredPdfBase64,
   readContractObject,
@@ -16,8 +15,8 @@ import {
 import { LocalSignatureError } from "@/lib/esign/local-signature-error"
 import { requireMatchingSignerEmail } from "@/lib/esign/signature-recipient"
 import {
-  DO_QUOTE_AFTER_SIGN_PATH,
   doQuotePaymentAllowed,
+  doQuoteAfterSignPath,
   isDoQuoteSignatureData,
 } from "@/lib/do-quote-signature-rules"
 
@@ -56,8 +55,16 @@ export async function completeDoQuoteSignature(
     throw new LocalSignatureError("Le PDF signé est trop volumineux.", 422)
   }
 
-  const documentHash = sha256Hex(signedBytes)
-  const signedPdfBase64 = Buffer.from(signedBytes).toString("base64")
+  const proof = buildLocalSignatureArchive({
+    signatureRequestId: input.pending.signatureRequestId,
+    original,
+    signed: signedBytes,
+    signerEmail: email,
+    signedAt: signedAtIso,
+    ip: input.ip,
+    userAgent: input.userAgent,
+  })
+  const { documentHash } = proof
   const numero = await getNextNumero(LOCAL_SIGNED_DOCUMENT_TYPE)
   await prisma.$transaction(async (tx) => {
     const dossier = { id: contractId, userId: input.pending.userId, productType: "do", status: { not: "rejected" } }
@@ -81,12 +88,8 @@ export async function completeDoQuoteSignature(
         type: LOCAL_SIGNED_DOCUMENT_TYPE,
         numero,
         data: JSON.stringify({
-          [LOCAL_SIGNED_PDF_KEY]: signedPdfBase64,
-          signatureRequestId: input.pending.signatureRequestId,
+          ...proof,
           insuranceContractId: contractId,
-          documentHash,
-          signedAt: signedAtIso,
-          signerEmail: email,
         }),
         status: "valide",
       },
@@ -110,5 +113,5 @@ export async function completeDoQuoteSignature(
     console.warn("[complete-do-quote-signature] journal non écrit:", error)
   }
 
-  return { documentHash, signedDocumentUrl: DO_QUOTE_AFTER_SIGN_PATH }
+  return { documentHash, signedDocumentUrl: doQuoteAfterSignPath(typeof raw.doProjectId === "string" ? raw.doProjectId : null) }
 }

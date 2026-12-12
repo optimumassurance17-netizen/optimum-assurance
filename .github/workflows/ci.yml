@@ -127,11 +127,15 @@ jobs:
           npx tsx --conditions=react-server scripts/verify-sepa-premier-paiement.ts
           node --require ./scripts/allow-server-only-in-tests.cjs --import tsx scripts/verify-decennale-paid-attestation.ts
           npx tsx scripts/verify-mollie-payment-routes.ts
+          npx tsx scripts/verify-mollie-paid-reconciliation.ts
           npx tsx scripts/verify-gestion-dashboard-sepa.ts
           npx tsx scripts/verify-gestion-payment-review.ts
           npx tsx scripts/verify-card-link-lifetime.ts
           npx tsx scripts/verify-client-echeances.ts
           npx tsx scripts/verify-gestion-echeance-payment.ts
+          npx tsx --test scripts/gestion-payment-reconciliation.test.ts
+          npx tsx scripts/verify-gestion-client-sepa.ts
+          npx tsx scripts/verify-gestion-financial-anomalies.ts
 
       - name: Vérification de l'échéancier décennale
         run: npm run test:echeancier-decennale
@@ -208,17 +212,25 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Base Postgres éphémère : `db push` aligne le schéma sans historique de migrations
-      # (évite les écarts baseline / shadow DB sur runner GitHub).
-      # --accept-data-loss : runner non interactif ; base vide / jetable uniquement.
-      - name: Prisma — pousser le schéma vers Postgres (CI e2e)
-        run: npx prisma db push --skip-generate --accept-data-loss
+      - name: Prisma — reconstruire, appliquer les migrations et vérifier le schéma
+        run: |
+          npx tsx --test scripts/verify-prisma-migrations.test.ts
+          npx tsx scripts/verify-prisma-migrations.ts
 
       - name: Préparer le compte administrateur de test
         run: E2E_ADMIN_PASSWORD="$(openssl rand -hex 24)" npm run e2e:seed-admin
 
       - name: Vérification des rejeux et du journal technique sur PostgreSQL
         run: node --require ./scripts/allow-server-only-in-tests.cjs --import tsx --test scripts/verify-mollie-paid-documents-db.ts scripts/verify-operational-control-db.ts
+
+      - name: Vérifier l’unicité des contrats et le remplacement des devis décennale sur PostgreSQL
+        run: |
+          npx tsx --conditions=react-server scripts/verify-decennale-company-postgres.ts
+          npx tsx --conditions=react-server scripts/verify-decennale-quote-replacement.ts
+          node --require ./scripts/allow-server-only-in-tests.cjs --import tsx --test scripts/verify-decennale-signature-db.ts
+
+      - name: Vérifier l’isolation des dossiers dommages-ouvrage
+        run: DO_PROJECTS_TEST_DATABASE_URL="$DATABASE_URL" npx tsx scripts/verify-do-projects.ts
 
       - name: Prisma generate + Next build
         run: npm run build
@@ -227,7 +239,7 @@ jobs:
         run: npx playwright install --with-deps chromium webkit firefox msedge
 
       - name: Playwright tests
-        run: npx playwright test
+        run: npx playwright test --fail-on-flaky-tests
 
   release-gate:
     name: Contrôles obligatoires

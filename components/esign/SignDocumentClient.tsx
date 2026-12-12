@@ -6,6 +6,7 @@ import SignatureCanvas from "react-signature-canvas"
 import type { SignatureCanvas as SignatureCanvasHandle } from "react-signature-canvas"
 import { IncidentNotice } from "@/components/IncidentNotice"
 import { reportClientIncident, type ClientIncident } from "@/lib/client-incident"
+import { decennaleCompanyAction } from "@/lib/decennale-company-rules"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -35,16 +36,19 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
   const [agreed, setAgreed] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [offerDecennaleHelp, setOfferDecennaleHelp] = useState(false)
   const [incident, setIncident] = useState<ClientIncident | null>(null)
   const [successUrl, setSuccessUrl] = useState<string | null>(null)
 
   const clearSignature = () => {
     sigRef.current?.clear()
     setError(null)
+    setOfferDecennaleHelp(false)
   }
 
   const submit = async () => {
     setError(null)
+    setOfferDecennaleHelp(false)
     setIncident(null)
 
     if (!agreed) {
@@ -78,10 +82,11 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
         }),
       })
       responseStatus = res.status
-      const data = (await res.json()) as { error?: string; signedDocumentUrl?: string }
+      const data = (await res.json()) as { error?: string; signedDocumentUrl?: string; actionUrl?: string }
       if (!res.ok) {
         if (res.status >= 500) throw new Error("Signature non confirmée")
         setError(data.error ?? "La signature a échoué.")
+        setOfferDecennaleHelp(res.status === 409 && data.actionUrl === decennaleCompanyAction)
         return
       }
       if (!data?.signedDocumentUrl) throw new Error("Signature non confirmée")
@@ -187,6 +192,11 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
             {error}
           </p>
         ) : null}
+        {offerDecennaleHelp && (
+          <Link href={decennaleCompanyAction} className="mt-3 inline-block text-sm font-semibold text-blue-800 underline">
+            Demander un avenant ou un renouvellement
+          </Link>
+        )}
         {incident && <div className="mt-4"><IncidentNotice incident={incident} /></div>}
 
         <button

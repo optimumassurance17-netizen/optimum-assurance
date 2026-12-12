@@ -1,7 +1,6 @@
 import type { PendingSignature } from "@/lib/prisma-client"
 import { applyPendingFinalize } from "@/lib/pending-signature-finalize"
 import { applySignatureToPdf } from "@/lib/esign/apply-signature-to-pdf"
-import { sha256Hex } from "@/lib/esign/hash-pdf"
 import {
   FALLBACK_PDF_KEY,
   LOCAL_SIGNATURE_PROVIDER,
@@ -19,6 +18,7 @@ import { buildLocalSignatureArchive } from "@/lib/esign/local-signature-archive"
 import { requireMatchingSignerEmail } from "@/lib/esign/signature-recipient"
 import { completeDoQuoteSignature } from "@/lib/esign/complete-do-quote-signature"
 import { isDoQuoteSignatureData } from "@/lib/do-quote-signature-rules"
+import { DecennaleQuoteError } from "@/lib/decennale-quote-replacement.server"
 
 export { LocalSignatureError } from "@/lib/esign/local-signature-error"
 
@@ -116,28 +116,35 @@ async function completeDecennaleSignatureFromPdf(
     throw new LocalSignatureError(message, 422)
   }
 
-  const documentHash = sha256Hex(signedBytes)
+  if (signedBytes.byteLength > MAX_LOCAL_SIGNED_PDF_BYTES) {
+    throw new LocalSignatureError("Le PDF signé est trop volumineux.", 422)
+  }
+  const { [LOCAL_SIGNED_PDF_KEY]: signedPdf, ...proof } = buildLocalSignatureArchive({
+    signatureRequestId: input.pending.signatureRequestId,
+    original,
+    signed: signedBytes,
+    signerEmail: input.email,
+    signedAt: signedAtIso,
+    ip: input.ip,
+    userAgent: input.userAgent,
+  })
   const nextData: Record<string, unknown> = { ...raw }
   delete nextData[FALLBACK_PDF_KEY]
   delete nextData.signatureRecipientEmail
   nextData.signatureProvider = LOCAL_SIGNATURE_PROVIDER
-  nextData[LOCAL_SIGNED_PDF_KEY] = Buffer.from(signedBytes).toString("base64")
-  nextData.localSignatureAudit = {
-    provider: LOCAL_SIGNATURE_PROVIDER,
-    email: input.email,
-    signedAt: signedAtIso,
-    documentHash,
-    ip: input.ip ? input.ip.slice(0, 80) : null,
-    userAgent: input.userAgent ? input.userAgent.slice(0, 300) : null,
-  }
+  nextData[LOCAL_SIGNED_PDF_KEY] = signedPdf
+  nextData.localSignatureAudit = { ...proof, email: proof.signerEmail }
 
   const finalized = await applyPendingFinalize({
     ...input.pending,
     contractData: JSON.stringify(nextData),
+  }).catch((error: unknown) => {
+    if (error instanceof DecennaleQuoteError) throw new LocalSignatureError(error.message, error.status)
+    throw error
   })
 
   return {
-    documentHash,
+    documentHash: proof.documentHash,
     signedDocumentUrl: finalized.documentId
       ? `/api/documents/${finalized.documentId}/pdf`
       : "/espace-client",
