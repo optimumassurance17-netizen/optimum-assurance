@@ -1,3 +1,5 @@
+BEGIN;
+
 CREATE TABLE "CrmDossierFollowup" (
   "source" TEXT NOT NULL,
   "dossierId" TEXT NOT NULL,
@@ -13,3 +15,5 @@ CREATE TABLE "CrmDossierFollowup" (
 -- Aucune politique navigateur : l'accès passe par les routes Gestion et le rôle Prisma.
 ALTER TABLE "CrmDossierFollowup" ENABLE ROW LEVEL SECURITY;
 CREATE INDEX "CrmDossierFollowup_dueOn_idx" ON "CrmDossierFollowup" ("dueOn");
+
+COMMIT;
