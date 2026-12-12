@@ -591,10 +591,11 @@ test.describe("Gestion — boutons d'action", () => {
     await page.route("**/api/gestion/clients/client_1", async (route) => {
       if (route.request().method() === "PATCH") {
         calls.push(`patch:${route.request().postData()}`)
+        const { adresse } = route.request().postDataJSON() as { adresse?: string }
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ ok: true }),
+          body: JSON.stringify({ user: { ...buildClient().user, adresse } }),
         })
         return
       }

@@ -561,8 +561,8 @@ export default function ClientDetailPage() {
   const { user, documents, payments, avenantFees } = data
   const visibleIn = (...tabs: ClientWorkspaceTab[]) => workspaceTab === "vue-generale" || tabs.includes(workspaceTab)
   const shownDocuments = workspaceTab === "devis"
-    ? documents.filter((document) => isPerDocumentDevisEditionType(document.type))
-    : documents
+    ? documents.filter(({ type }) => type === "devis" || type.startsWith("devis_"))
+    : workspaceTab === "contrats" ? documents.filter(({ type }) => type === "contrat" || type === "avenant") : documents
   const echeances = data.echeances ?? []
   const echeanceLinks = echeances.flatMap(({ id, label, amount, paid, sepaInProgress, cardLinkStatus, checkoutUrl }) =>
     !paid && !sepaInProgress && cardLinkStatus === "open" && checkoutUrl ? [{ id, label, amount, checkoutUrl }] : []
@@ -2379,7 +2379,9 @@ export default function ClientDetailPage() {
 
         <section hidden={!visibleIn("documents", "devis", "contrats")} id="documents-client" className="scroll-mt-24">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <h2 className="text-lg font-semibold text-white">{workspaceTab === "devis" ? "Devis enregistrés" : "Documents"}</h2>
+            <h2 className="text-lg font-semibold text-white">
+              {workspaceTab === "devis" ? "Devis enregistrés" : workspaceTab === "contrats" ? "Contrats et avenants archivés" : "Documents"}
+            </h2>
             {data.devisAutonomy?.allowDevisEdition ? (
               <div className="flex flex-wrap items-center gap-3">
                 <p className="text-sm text-gray-300">

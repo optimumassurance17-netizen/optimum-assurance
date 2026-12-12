@@ -130,6 +130,7 @@ test("L’export distingue les écritures locales d’un encaissement confirmé 
   try {
     await prisma.payment.createMany({ data: [
       { userId: user.id, molliePaymentId: `virement_${ref}`, amount: 25.5, status: "pointage_annule" },
+      { userId: user.id, molliePaymentId: `avoir_${ref}`, amount: -12, status: "paid" },
       { userId: other.id, molliePaymentId: `virement_autre_${ref}`, amount: 199, status: "paid" },
     ] })
     const contract = await prisma.insuranceContract.create({
@@ -149,6 +150,7 @@ test("L’export distingue les écritures locales d’un encaissement confirmé 
     const csv = await res.text()
     expect(csv).toContain('"Statut local"')
     expect(csv).toContain(`"virement_${ref}";"25,50";"EUR";"pointage_annule"`)
+    expect(csv).toContain(`"avoir_${ref}";"-12,00";"EUR";"paid"`)
     expect(csv).toContain(`"DO-${ref}";"tr_EcritureFictive";"150,00";"EUR";"paid"`)
     expect(csv).not.toContain(`virement_autre_${ref}`)
     expect(csv).not.toContain(user.email)

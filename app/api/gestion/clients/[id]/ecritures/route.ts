@@ -12,7 +12,8 @@ const selectPayment = {
 function csvCell(value: string) {
   const text = value.replace(/[\u0000-\u001f\u007f]/g, " ")
   // Les références et numéros de contrat restent du texte lors d'une ouverture dans un tableur.
-  const safe = /^[\s\uFEFF]*[=+\-@]/.test(text) ? `'${text}` : text
+  const looksLikeNumber = /^-\d+,\d{2}$/.test(text)
+  const safe = !looksLikeNumber && /^[\s\uFEFF]*[=+\-@]/.test(text) ? `'${text}` : text
   return `"${safe.replaceAll('"', '""')}"`
 }
 
