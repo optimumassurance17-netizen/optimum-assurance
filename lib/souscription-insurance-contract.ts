@@ -129,6 +129,7 @@ export async function createInsuranceContractFromDoPayload(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       productType: "do",
+      doProjectId: data.doProjectId,
       clientName: data.raisonSociale.trim(),
       ...(siret.length === 14 ? { siret } : {}),
       address,
@@ -259,8 +260,8 @@ export async function startMollieInsurancePayment(contractId: string): Promise<
   })
   const json = (await res.json().catch(() => ({}))) as {
     error?: string
-    checkoutUrl?: string
     actionUrl?: string
+    checkoutUrl?: string
     id?: string
   }
   if (!res.ok) {

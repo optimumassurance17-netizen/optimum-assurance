@@ -324,6 +324,8 @@ interface DashboardData {
     createdAt: string
     raisonSociale?: string | null
     hasDevis?: boolean
+    userId?: string | null
+    scoped?: boolean
   }[]
   devisRcFabriquantLeads?: {
     id: string
@@ -943,8 +945,8 @@ export default function GestionPage() {
     const source = snapshot ?? data
     const lead = source?.devisDoLeads?.find((item) => item.id === leadId)
     if (!lead) return
-    const matchingUser = source?.users.find((user) => user.email.toLowerCase() === lead.email.toLowerCase())
-    if (!matchingUser) {
+    const matchingUserId = lead.userId ?? source?.users.find((user) => user.email.toLowerCase() === lead.email.toLowerCase())?.id
+    if (!matchingUserId) {
       setToast({
         message: "Créez d'abord la fiche client. Le formulaire DO reste bloqué sans fiche.",
         type: "error",
@@ -994,7 +996,7 @@ export default function GestionPage() {
       return {
         ...current,
         leadId,
-        userId: matchingUser.id,
+        userId: matchingUserId,
         coutConstruction: lead.coutTotal ? String(lead.coutTotal) : "",
         primeAnnuelle: tarif ? String(tarif.primeAnnuelle) : current.primeAnnuelle,
         adresseOperation: adresseOp || current.adresseOperation,
@@ -2601,6 +2603,7 @@ export default function GestionPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId: devisDoForm.userId,
+          leadId: devisDoForm.leadId || undefined,
           primeAnnuelle: Number(devisDoForm.primeAnnuelle),
           coutConstruction: Number(devisDoForm.coutConstruction) || undefined,
           telephone: devisDoForm.telephone || undefined,
@@ -2623,7 +2626,7 @@ export default function GestionPage() {
       if (!res.ok) throw new Error(result.error || "Erreur")
       if (result.reused) {
         setToast({
-          message: `Le devis DO ${result.contract?.contractNumber ?? ""} existe déjà pour cette adresse.`,
+          message: `Le devis DO ${result.contract?.contractNumber ?? ""} existe déjà pour ce chantier.`,
           type: "warning",
         })
         const dashRes = await fetch("/api/gestion/dashboard")
@@ -4495,7 +4498,8 @@ export default function GestionPage() {
                           </a>
                         )}
                         <div className="shrink-0 flex flex-col sm:flex-row items-stretch gap-2">
-                          {a.kind === "do_devis_pending" && a.leadId ? (
+                          {a.kind === "do_devis_pending" && a.leadId &&
+                          !data.devisDoLeads?.some((lead) => lead.id === a.leadId && lead.scoped) ? (
                             <button
                               type="button"
                               disabled={creatingLeadAccountId === a.leadId}
@@ -6957,7 +6961,7 @@ export default function GestionPage() {
                 </thead>
                 <tbody>
                   {visibleDevisDoLeads.map((d) => {
-                    const matchingUser = data.users.find((u) => u.email.toLowerCase() === d.email.toLowerCase())
+                    const matchingUserId = d.userId ?? data.users.find((u) => u.email.toLowerCase() === d.email.toLowerCase())?.id
                     const company = d.raisonSociale ?? readDoLeadCompanyName(d.data)
                     const chantier = d.chantier ?? readDoLeadChantier(d.data)
                     const chantierLine = [chantier.typeOuvrage, chantier.destination].filter(Boolean).join(" · ")
@@ -6993,7 +6997,7 @@ export default function GestionPage() {
                         </td>
                         <td className="p-3 sm:p-4 hidden sm:table-cell">{new Date(d.createdAt).toLocaleDateString("fr-FR")}</td>
                         <td className="p-3 sm:p-4">
-                          {matchingUser ? (
+                          {matchingUserId ? (
                             <span className="text-green-400">✓ Compte existant</span>
                           ) : (
                             <span className="text-gray-400">Pas de fiche</span>
@@ -7001,7 +7005,7 @@ export default function GestionPage() {
                         </td>
                         <td className="p-3 sm:p-4">
                           <div className="flex flex-col items-start gap-2">
-                            {!matchingUser ? (
+                            {!matchingUserId ? (
                               <button
                                 type="button"
                                 disabled={creatingLeadAccountId === d.id}
@@ -7012,7 +7016,7 @@ export default function GestionPage() {
                               </button>
                             ) : (
                               <Link
-                                href={`/gestion/clients/${matchingUser.id}`}
+                                href={`/gestion/clients/${matchingUserId}`}
                                 className="text-sm font-medium text-[#93c5fd] hover:text-white min-h-[44px] inline-flex items-center"
                               >
                                 Fiche client
@@ -7020,8 +7024,8 @@ export default function GestionPage() {
                             )}
                             <button
                               type="button"
-                              disabled={!matchingUser}
-                              title={matchingUser ? undefined : "Créez d'abord la fiche client."}
+                              disabled={!matchingUserId}
+                              title={matchingUserId ? undefined : "Créez d'abord la fiche client."}
                               onClick={() => prefillDevisDoFromLead(d.id)}
                               className="text-sm font-medium text-gray-100 min-h-[44px] inline-flex items-center px-1 hover:text-white disabled:opacity-40 disabled:pointer-events-none"
                             >

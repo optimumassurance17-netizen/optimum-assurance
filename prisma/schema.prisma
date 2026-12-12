@@ -41,6 +41,7 @@ model User {
   missingSubActivities  MissingSubActivity[]
   sepaSubscription      SepaSubscription?
   insuranceContracts    InsuranceContract[]
+  doProjects            DevisDommageOuvrageLead[]
 }
 
 /// Cycle de vie assurance (plateforme SaaS — décennale | DO). DB : PostgreSQL (URL Supabase possible).
@@ -59,6 +60,8 @@ model InsuranceContract {
   projectName        String?
   projectAddress     String?
   constructionNature String?
+  doProjectId        String?  @unique
+  doProject          DevisDommageOuvrageLead? @relation(fields: [doProjectId], references: [id], onDelete: SetNull)
   premium            Float
   status             String
   paidAt             DateTime?
@@ -137,6 +140,7 @@ model UserDocument {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   type      String   // kbis | piece_identite | ... | releve_sinistralite | ...
+  doProjectScope String @default("") // vide pour la GED historique, sinon référence du chantier DO
   filename  String
   filepath  String   // clé Supabase, fichier local, ou contenu dbged:v1:base64
   mimeType  String
@@ -144,7 +148,7 @@ model UserDocument {
   createdAt DateTime @default(now())
   sinistres Sinistre[]
 
-  @@unique([userId, type])
+  @@unique([userId, type, doProjectScope])
 }
 
 model Sinistre {
@@ -323,7 +327,15 @@ model DevisDommageOuvrageLead {
   email     String
   data      String   // JSON du questionnaire
   coutTotal Float?
+  userId String?
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  submissionKey String?
+  etudeJson String? @db.Text
+  estimationNumber String? @unique
+  contract InsuranceContract?
   createdAt DateTime @default(now())
+
+  @@unique([userId, submissionKey])
 }
 
 /// Demande de devis RC Fabriquant (étude manuelle, pas de tarif auto sur le site).

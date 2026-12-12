@@ -537,17 +537,18 @@ export const EMAIL_TEMPLATES = {
   devisDoEstimationJointe: (
     raisonSociale: string,
     numeroReference: string,
-    opts?: { canContinueOnline?: boolean }
+    opts?: { canContinueOnline?: boolean; dossierPath?: string }
   ) => {
     const safeName = escapeHtmlForEmail(raisonSociale)
     const safeRef = escapeHtmlForEmail(numeroReference)
-    const continueUrl = `${APP_URL}/souscription-dommage-ouvrage`
+    const continueUrl = `${APP_URL}${opts?.dossierPath ?? "/souscription-dommage-ouvrage"}`
+    const clientUrl = `${APP_URL}${opts?.dossierPath ?? "/espace-client"}`
     const nextText = opts?.canContinueOnline
       ? `\n\nProchaine étape : connectez-vous ou créez votre compte avec cette adresse email, puis poursuivez la souscription :\n${continueUrl}\n\nAprès la souscription, signez le devis. Le règlement est ensuite un virement unique Mollie du montant indiqué, une fois le dossier accepté. L'attestation est délivrée après réception des fonds.\n`
-      : `\n\nNotre équipe étudie votre dossier. Vous pouvez créer votre espace client pour déposer les pièces :\n${APP_URL}/espace-client\n`
+      : `\n\nNotre équipe étudie votre dossier. Vous pouvez accéder à l'espace client pour déposer les pièces :\n${clientUrl}\n`
     const nextHtml = opts?.canContinueOnline
       ? `<p>Prochaine étape : connectez-vous ou créez votre compte avec cette adresse email, puis poursuivez la souscription.</p><p><a href="${continueUrl}" style="color:#2563eb;font-weight:bold;background:#eff6ff;padding:12px 24px;border-radius:8px;text-decoration:none;display:inline-block">Poursuivre ma souscription</a></p><p>Après la souscription, <strong>signez le devis</strong>. Le règlement est ensuite un <strong>virement unique</strong> Mollie du montant indiqué, une fois le dossier accepté. L'attestation est délivrée après réception des fonds.</p>`
-      : `<p>Notre équipe étudie votre dossier. Vous pouvez créer votre espace client pour déposer les pièces.</p><p><a href="${APP_URL}/espace-client" style="color:#2563eb;font-weight:bold;background:#eff6ff;padding:12px 24px;border-radius:8px;text-decoration:none;display:inline-block">Accéder à l'espace client</a></p>`
+      : `<p>Notre équipe étudie votre dossier. Vous pouvez accéder à l'espace client pour déposer les pièces.</p><p><a href="${escapeHtmlForEmail(clientUrl)}" style="color:#2563eb;font-weight:bold;background:#eff6ff;padding:12px 24px;border-radius:8px;text-decoration:none;display:inline-block">Accéder à l'espace client</a></p>`
     return {
       subject: `Votre estimation dommage ouvrage ${numeroReference} - Optimum Assurance`,
       text: `Bonjour ${raisonSociale},\n\nNous avons bien enregistré votre demande de devis dommage ouvrage (référence ${numeroReference}). Vous trouverez en pièce jointe une estimation indicative (PDF).${nextText}\nCordialement,\nOptimum Assurance`,

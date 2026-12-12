@@ -28,6 +28,8 @@ import { frenchStatusLabel } from "@/lib/status-labels"
 import { AjoutActiviteClient } from "@/components/espace-client/AjoutActiviteClient"
 import { MandatPrelevementForm } from "@/components/espace-client/MandatPrelevementForm"
 import { DownloadPdfLink } from "@/components/gestion/DownloadPdfLink"
+import { DoProjects } from "@/components/espace-client/DoProjects"
+import { NEW_DO_PROJECT_HREF, type DoProjectListItem } from "@/lib/do-project"
 
 interface DocumentItem {
   id: string
@@ -313,6 +315,7 @@ export default function EspaceClientPage() {
   const [quoteNotice, setQuoteNotice] = useState<{ kind: "document" | "draft"; message: string } | null>(null)
   const quoteDeleteLock = useRef(false)
   const [insuranceContracts, setInsuranceContracts] = useState<InsuranceContractListItem[]>([])
+  const [doProjects, setDoProjects] = useState<DoProjectListItem[] | null>(null)
   const [doEtudeBanner, setDoEtudeBanner] = useState<{
     show: boolean
     hasSaved: boolean
@@ -353,6 +356,7 @@ export default function EspaceClientPage() {
           pendingSignaturesRes,
           autonomyStatusRes,
           titleqRes,
+          doProjectsRes,
         ] = await Promise.all([
           fetch("/api/documents/list"),
           fetch("/api/client/summary"),
@@ -363,6 +367,7 @@ export default function EspaceClientPage() {
           fetch("/api/client/pending-signatures"),
           fetch("/api/client/autonomy-status"),
           fetch("/api/client/title-questionnaire"),
+          fetch("/api/client/do-projects").catch(() => null),
         ])
         if (docsRes.ok) setDocuments(await docsRes.json())
         if (summaryRes.ok) setSummary(await summaryRes.json())
@@ -421,6 +426,10 @@ export default function EspaceClientPage() {
           setTitleEtudeBanner({ show: !!tq.hasInitial, hasSaved: !!tq.hasEtudeSaved })
         } else {
           setTitleEtudeBanner(null)
+        }
+        if (doProjectsRes?.ok) {
+          const json = (await doProjectsRes.json().catch(() => null)) as { projects?: DoProjectListItem[] } | null
+          setDoProjects(Array.isArray(json?.projects) ? json.projects : null)
         }
         const profileRes = await fetch("/api/client/profile")
         if (profileRes.ok) setProfile(await profileRes.json())
@@ -494,13 +503,15 @@ export default function EspaceClientPage() {
   const decennaleTimeline = autonomyStatus ? buildDecennaleTimeline(autonomyStatus) : []
   const hasOpenDoContract = insuranceContracts.some(
     (c) =>
-      c.productType === "do" &&
+      c.productType === "do" && !c.doProjectId &&
       (c.status === CONTRACT_STATUS.pending_validation ||
         c.status === CONTRACT_STATUS.approved ||
         c.status === CONTRACT_STATUS.active ||
         c.status === CONTRACT_STATUS.paid)
   )
-  const latestDoContract = insuranceContracts.find((c) => c.productType === "do") ?? null
+  const latestDoContract = insuranceContracts.find((c) => c.productType === "do" && !c.doProjectId) ?? null
+  const doProjectContractIds = new Set(doProjects?.map((project) => project.contractId))
+  const standaloneContracts = insuranceContracts.filter((contract) => !doProjectContractIds.has(contract.id))
 
   return (
     <main className="min-h-screen bg-[var(--background)]">
@@ -514,6 +525,9 @@ export default function EspaceClientPage() {
         <p className="text-[#171717] mb-6 text-lg">
           Bienvenue, {session?.user?.name || session?.user?.email}
         </p>
+
+        <DoProjects projects={doProjects ?? []} contracts={insuranceContracts}
+          pendingSignatures={pendingSignatures} unavailable={!loading && doProjects === null} />
 
         {!loading && autonomyStatus && (
           <div className="mb-8 rounded-2xl border border-[#0ea5e9]/35 bg-[#f0f9ff] p-6 text-[#0a0a0a]">
@@ -749,7 +763,7 @@ export default function EspaceClientPage() {
                   Décennale
                 </Link>
                 <Link
-                  href="/devis-dommage-ouvrage?from=espace-client"
+                  href={NEW_DO_PROJECT_HREF}
                   className="inline-flex items-center justify-center rounded-xl border border-[#2563eb] px-4 py-3 text-sm font-semibold text-[#2563eb] hover:bg-[#eff6ff]"
                 >
                   Dommage ouvrage
@@ -859,11 +873,11 @@ export default function EspaceClientPage() {
           </div>
         ) : null}
 
-        {!loading && insuranceContracts.length > 0 && (
+        {!loading && standaloneContracts.length > 0 && (
           <div id="contrats-plateforme" className="mb-10 p-6 bg-[#eff6ff] border border-[#2563eb]/25 rounded-2xl">
             <h2 className="font-bold text-[#0a0a0a] text-lg mb-4">Contrats plateforme (souscription en ligne)</h2>
             <ul className="space-y-4">
-              {insuranceContracts.map((c) => (
+              {standaloneContracts.map((c) => (
                 <li
                   key={c.id}
                   className="p-4 rounded-xl bg-white border border-[#e5e5e5] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
@@ -871,6 +885,8 @@ export default function EspaceClientPage() {
                   <div>
                     <p className="font-mono text-sm text-[#0a0a0a]">{c.contractNumber}</p>
                     <p className="text-sm text-[#171717]">{c.clientName}</p>
+                    {c.productType === "do" && c.projectName && <p className="text-sm font-semibold">{c.projectName}</p>}
+                    {c.productType === "do" && c.projectAddress && <p className="text-sm">{c.projectAddress}</p>}
                     <p className="text-xs text-[#666] mt-1">
                       {getInsuranceProductLabel(c.productType)}{" "}
                       ·{" "}

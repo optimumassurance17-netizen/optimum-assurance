@@ -224,6 +224,7 @@ interface ClientData {
     id: string
     contractNumber: string
     productType: string
+    doProjectId?: string | null
     createdAt: string
     status?: string
     premium?: number
@@ -257,7 +258,7 @@ interface ClientData {
   }
   notes?: { id: string; content: string; adminEmail: string; createdAt: string }[]
   sinistres?: { id: string; dateSinistre: string; montantIndemnisation: number | null; description: string | null; userDocument: { id: string; filename: string; type: string } | null }[]
-  userDocuments?: { id: string; type: string; filename: string; size?: number; createdAt?: string }[]
+  userDocuments?: { id: string; type: string; filename: string; size?: number; createdAt?: string; doProjectScope?: string }[]
   userDocumentReviews?: Record<
     string,
     { status: "valid" | "invalid"; reason: string | null; updatedAt: string }
@@ -370,7 +371,7 @@ export default function ClientDetailPage() {
     description: string | null
     userDocument: { id: string; filename: string; type: string } | null
   }[]>([])
-  const [userDocuments, setUserDocuments] = useState<{ id: string; type: string; filename: string; size?: number; createdAt?: string }[]>([])
+  const [userDocuments, setUserDocuments] = useState<NonNullable<ClientData["userDocuments"]>>([])
   const [userDocumentReviews, setUserDocumentReviews] = useState<
     Record<string, { status: "valid" | "invalid"; reason: string | null; updatedAt: string }>
   >({})
@@ -465,7 +466,7 @@ export default function ClientDetailPage() {
         setUserDocumentReviews(json.userDocumentReviews ?? {})
         setDevisAutonomyForm(toDevisAutonomyForm(json.devisAutonomy))
         const pendingQuote = describePendingDoQuote({
-          hasDoContract: (json.insuranceContracts ?? []).some((contract) => contract.productType === "do"),
+          hasDoContract: (json.insuranceContracts ?? []).some((contract) => contract.productType === "do" && !contract.doProjectId),
           initialJson: json.user.doInitialQuestionnaireJson,
           etudeJson: json.user.doEtudeQuestionnaireJson,
         })
@@ -536,7 +537,7 @@ export default function ClientDetailPage() {
   const documentRequests = data.documentRequests ?? []
   const insuranceContracts = data.insuranceContracts ?? []
   const pendingDoQuote = describePendingDoQuote({
-    hasDoContract: insuranceContracts.some((contract) => contract.productType === "do"),
+    hasDoContract: insuranceContracts.some((contract) => contract.productType === "do" && !contract.doProjectId),
     initialJson: user.doInitialQuestionnaireJson,
     etudeJson: user.doEtudeQuestionnaireJson,
   })
@@ -2513,6 +2514,11 @@ export default function ClientDetailPage() {
                     <tr key={doc.id} className="border-b border-gray-700/50">
                       <td className="p-4">
                         {labelGedDocument(doc.type, documentRequests)}
+                        {doc.doProjectScope && (
+                          <Link href={`/gestion#${doDevisLeadRowId(doc.doProjectScope)}`} className="block text-xs text-[#93c5fd] hover:underline">
+                            Demande DO {doc.doProjectScope}
+                          </Link>
+                        )}
                       </td>
                       <td className="p-4">{doc.filename}</td>
                       <td className="p-4">

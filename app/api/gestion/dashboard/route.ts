@@ -425,7 +425,7 @@ async function fetchDoQuotedEmails(): Promise<Set<string>> {
         take: DASH_LIST_LIMIT,
       }),
       prisma.insuranceContract.findMany({
-        where: { productType: "do" },
+        where: { productType: "do", doProjectId: null },
         select: { user: { select: { email: true } } },
         take: DASH_LIST_LIMIT,
       }),
@@ -510,6 +510,10 @@ export async function GET() {
       prisma.devisDommageOuvrageLead.findMany({
         orderBy: { createdAt: "desc" },
         take: DASH_LIST_LIMIT,
+        select: {
+          id: true, email: true, data: true, coutTotal: true, createdAt: true, userId: true, submissionKey: true,
+          contract: { select: { id: true } },
+        },
       }),
       fetchDevisRcFabriquantLeadsSafe(),
       withSchemaDriftFallback(
@@ -1301,7 +1305,7 @@ export async function GET() {
     }
 
     const doDevisActions = selectDoDevisDashboardActions(
-      devisDoLeads,
+      devisDoLeads.map((lead) => ({ ...lead, scoped: Boolean(lead.submissionKey), hasDevis: Boolean(lead.contract) })),
       new Set(users.map((user) => user.email.trim().toLowerCase()).filter(Boolean)),
       now
     )
@@ -1341,10 +1345,11 @@ export async function GET() {
       payments: sortBySubscriptionOrder(collapseSettledCardLinkPayments(payments)),
       avenantFees,
       devisDoLeads: sortRequestsByArrival(
-        devisDoLeads.map((lead) => ({
+        devisDoLeads.map(({ submissionKey, contract, ...lead }) => ({
           ...lead,
           raisonSociale: readDoLeadCompanyName(lead.data),
-          hasDevis: leadHasIssuedDoQuote(lead.email, quotedEmails),
+          scoped: Boolean(submissionKey),
+          hasDevis: submissionKey ? Boolean(contract) : leadHasIssuedDoQuote(lead.email, quotedEmails),
         }))
       ),
       devisRcFabriquantLeads: sortRequestsByArrival(devisRcFabriquantLeadsWithUser),

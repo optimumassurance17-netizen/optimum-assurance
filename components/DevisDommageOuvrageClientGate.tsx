@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useSession } from "next-auth/react"
-import type { ReactNode } from "react"
+import { useSearchParams } from "next/navigation"
+import { FormulaireDevisDommageOuvrage } from "@/components/FormulaireDevisDommageOuvrage"
+import { doProjectContact, NEW_DO_PROJECT_HREF } from "@/lib/do-project"
 
 type GateResolved = {
   userId: string
@@ -15,16 +17,25 @@ type GateResolved = {
  * Après une première demande DO, le compte connecté reprend la souscription.
  * Le questionnaire d'étude reste un complément, le formulaire public aussi pour une autre opération.
  */
-export function DevisDommageOuvrageClientGate({ children }: { children: ReactNode }) {
+export function DevisDommageOuvrageClientGate() {
   const { status, data: session } = useSession()
+  const search = useSearchParams()
+  const newProject = search?.get("nouveau") === "1" || search?.get("from") === "espace-client"
   const userId = session?.user?.id ?? null
   const [resolved, setResolved] = useState<GateResolved | null>(null)
-  const [showNewRequest, setShowNewRequest] = useState(false)
+  const [profile, setProfile] = useState<{ userId: string; contact: ReturnType<typeof doProjectContact> } | null>(null)
 
   useEffect(() => {
     if (status !== "authenticated" || !userId) return
     let cancelled = false
     ;(async () => {
+      if (newProject) {
+        const contact: ReturnType<typeof doProjectContact> = await fetch("/api/client/profile")
+          .then(async (res) => res.ok ? doProjectContact(await res.json()) : {})
+          .catch(() => ({}))
+        if (!cancelled) setProfile({ userId, contact: { ...contact, email: session?.user.email ?? contact.email } })
+        return
+      }
       try {
         const res = await fetch("/api/client/do-questionnaire")
         const j = (await res.json().catch(() => ({}))) as {
@@ -45,21 +56,28 @@ export function DevisDommageOuvrageClientGate({ children }: { children: ReactNod
     return () => {
       cancelled = true
     }
-  }, [status, userId])
+  }, [status, userId, newProject, session?.user.email])
 
   if (status === "loading") {
     return <p className="text-black py-8">Chargement…</p>
   }
 
   if (status === "unauthenticated") {
-    return <>{children}</>
+    return newProject
+      ? <Link href={`/connexion?callbackUrl=${encodeURIComponent(NEW_DO_PROJECT_HREF)}`}>Connectez-vous pour ouvrir un nouveau dossier.</Link>
+      : <FormulaireDevisDommageOuvrage />
+  }
+
+  if (newProject) {
+    if (!profile || profile.userId !== userId) return <p className="text-black py-8">Chargement…</p>
+    return <FormulaireDevisDommageOuvrage key={profile.userId} newProjectContact={profile.contact} />
   }
 
   if (!userId || !resolved || resolved.userId !== userId) {
     return <p className="text-black py-8">Chargement…</p>
   }
 
-  if (resolved.useEspaceClientOnly && !showNewRequest) {
+  if (resolved.useEspaceClientOnly) {
     return (
       <div className="rounded-2xl border border-[#2563eb]/30 bg-[#eff6ff] p-6 text-black shadow-sm">
         <h2 className="font-bold text-lg mb-2 text-[#0a0a0a]">Suite de votre dossier dommage ouvrage</h2>
@@ -101,17 +119,16 @@ export function DevisDommageOuvrageClientGate({ children }: { children: ReactNod
               Mon espace client
             </Link>
           ) : null}
-          <button
-            type="button"
-            onClick={() => setShowNewRequest(true)}
+          <Link
+            href={NEW_DO_PROJECT_HREF}
             className="inline-flex items-center text-sm font-semibold text-[#171717] underline"
           >
-            Déposer une autre demande
-          </button>
+            Nouvelle demande
+          </Link>
         </div>
       </div>
     )
   }
 
-  return <>{children}</>
+  return <FormulaireDevisDommageOuvrage />
 }

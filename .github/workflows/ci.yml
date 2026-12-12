@@ -209,6 +209,9 @@ jobs:
           npx tsx --conditions=react-server scripts/verify-decennale-company-postgres.ts
           npx tsx --conditions=react-server scripts/verify-decennale-quote-replacement.ts
 
+      - name: Vérifier l’isolation des dossiers dommages-ouvrage
+        run: DO_PROJECTS_TEST_DATABASE_URL="$DATABASE_URL" npx tsx scripts/verify-do-projects.ts
+
       - name: Prisma generate + Next build
         run: npm run build
 
