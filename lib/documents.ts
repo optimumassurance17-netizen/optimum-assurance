@@ -19,14 +19,15 @@ const PREFIXES = {
   signature_locale: "SIG-LOC",
 } as const
 
-/** Reserve the reference before rendering the PDF, including in-flight legacy requests. */
-async function reserveDecennaleContractNumero(year: number, prefix: string): Promise<string> {
+/** Reserve the reference before rendering or archiving a signed PDF. */
+async function reserveSigningNumero(year: number, code: "CTR" | "SIG-LOC", prefix: string): Promise<string> {
   const rows = await prisma.$queryRaw<Array<{ lastSeq: number }>>`
     INSERT INTO "ContractCounter" ("year", "product", "lastSeq")
-    SELECT ${year}, 'CTR', COALESCE(MAX(substring(numbers.numero FROM '[0-9]+$')::integer), 0) + 1
+    SELECT ${year}, ${code}, COALESCE(MAX(substring(numbers.numero FROM '[0-9]+$')::integer), 0) + 1
     FROM (
       SELECT "numero" FROM "Document" WHERE "numero" LIKE ${prefix + "%"}
       UNION ALL
+      -- Existing invitations already display their references, even before a contract is created.
       SELECT "contractNumero" FROM "PendingSignature" WHERE "contractNumero" LIKE ${prefix + "%"}
     ) numbers
     WHERE numbers.numero ~ ${"^" + prefix + "[0-9]{1,9}$"}
@@ -34,7 +35,7 @@ async function reserveDecennaleContractNumero(year: number, prefix: string): Pro
     SET "lastSeq" = GREATEST("ContractCounter"."lastSeq" + 1, EXCLUDED."lastSeq")
     RETURNING "lastSeq"
   `
-  if (!rows[0]) throw new Error("Réservation de la référence du contrat impossible.")
+  if (!rows[0]) throw new Error("Réservation de la référence de signature impossible.")
   return `${prefix}${String(rows[0].lastSeq).padStart(4, "0")}`
 }
 
@@ -45,7 +46,9 @@ export async function getNextNumero(
   const year = new Date().getFullYear()
   const prefixKey = type in PREFIXES ? (type as keyof typeof PREFIXES) : null
   const prefix = prefixKey ? `${PREFIXES[prefixKey]}-${year}-` : `${String(type).toUpperCase().slice(0, 3)}-${year}-`
-  if (type === "contrat") return reserveDecennaleContractNumero(year, prefix)
+  if (type === "contrat" || type === "signature_locale") {
+    return reserveSigningNumero(year, PREFIXES[type], prefix)
+  }
   const rows = await db.document.findMany({
     where: { numero: { startsWith: prefix } },
     select: { numero: true },

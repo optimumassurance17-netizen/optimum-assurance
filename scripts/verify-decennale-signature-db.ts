@@ -39,6 +39,11 @@ test("deux projets de contrats non encore finalisés réservent deux numéros di
   assert.notEqual(numbers[0], numbers[1])
 })
 
+test("deux dossiers différents réservent deux numéros d’archive signée", async () => {
+  const numbers = await Promise.all([getNextNumero("signature_locale"), getNextNumero("signature_locale")])
+  assert.notEqual(numbers[0], numbers[1])
+})
+
 test("une signature simultanée ne peut réussir qu'une fois et garde le PDF correspondant", async () => {
   const pending = await signature(1)
   const alternate = {
