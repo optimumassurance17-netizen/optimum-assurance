@@ -2,11 +2,10 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { createMollieClient, PaymentMethod } from "@mollie/api-client"
 import { authOptions } from "@/lib/auth"
-import { isAdmin } from "@/lib/admin"
+import { isAdmin, isAdminEmail } from "@/lib/admin"
 import { Prisma } from "@/lib/prisma-client"
 import { prisma } from "@/lib/prisma"
 import { logAdminActivity } from "@/lib/admin-activity"
-import { syncContratAvenantDocumentsFromUser } from "@/lib/sync-user-document-identity"
 import { asJsonObject } from "@/lib/json-object"
 import { fetchUserDocumentReviews } from "@/lib/user-document-review"
 import { loadContratExcerpts, loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
@@ -20,7 +19,7 @@ import {
 } from "@/lib/client-devis-autonomy"
 import { loadClientEcheances } from "@/lib/client-echeance-service"
 import { reconcilePaidMolliePayments } from "@/lib/mollie-paid-reconciliation"
-import { clientDeleteErrorMessage, deleteClientAccount } from "@/lib/client-account"
+import { ClientAccountProtectedError, clientDeleteErrorMessage, deleteClientAccount } from "@/lib/client-account"
 import { purgeClientExternalResidue } from "@/lib/purge-client-residue"
 import { describeSepaReadiness } from "@/lib/sepa-readiness"
 import { attachSepaNotices, molliePaymentIsOpen, paymentEcheanceLabel, stringRecordFromMetadata } from "@/lib/client-echeances"
@@ -614,20 +613,18 @@ export async function PATCH(
     }
     const payload = body as Record<string, unknown>
 
-    const current = await prisma.user.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        email: true,
-        raisonSociale: true,
-        siret: true,
-        adresse: true,
-        codePostal: true,
-        ville: true,
-        telephone: true,
-        createdAt: true,
-      },
-    })
+    const identitySelect = {
+      id: true,
+      email: true,
+      raisonSociale: true,
+      siret: true,
+      adresse: true,
+      codePostal: true,
+      ville: true,
+      telephone: true,
+      createdAt: true,
+    } as const
+    const current = await prisma.user.findUnique({ where: { id }, select: identitySelect })
     if (!current) {
       return NextResponse.json({ error: "Client introuvable" }, { status: 404 })
     }
@@ -686,28 +683,41 @@ export async function PATCH(
     }
 
     if (Object.keys(data).length > 0) {
-      await prisma.user.update({
-        where: { id },
-        data,
-        select: { id: true },
+      const saved = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${id} FOR UPDATE`
+        const before = await tx.user.findUniqueOrThrow({ where: { id }, select: identitySelect })
+        const keys = Object.keys(data) as (keyof typeof data)[]
+        if ("expectedProfile" in payload) {
+          const expected = asJsonObject<Record<string, unknown>>(payload.expectedProfile)
+          if (keys.some((key) => data[key] !== before[key] &&
+            (typeof expected[key] !== "string" || expected[key] !== (before[key] ?? "")))) return false
+        }
+        const changes = Object.fromEntries(
+          keys
+            .filter((key) => data[key] !== before[key])
+            .map((key) => [key, { before: before[key], after: data[key] }]),
+        )
+        if (Object.keys(changes).length === 0) return true
+        await tx.user.update({ where: { id }, data, select: { id: true } })
+        // Une correction de la fiche ne constitue ni un avenant ni une modification du contrat.
+        await tx.adminActivityLog.create({
+          data: {
+            adminEmail: session.user.email || "admin",
+            action: "user_update",
+            targetType: "user",
+            targetId: id,
+            details: JSON.stringify({ changes }),
+          },
+        })
+        return true
       })
+      if (!saved) {
+        return NextResponse.json({ error: "Ces coordonnées ont changé depuis l’ouverture de la fiche. Rechargez-la avant d’enregistrer." }, { status: 409 })
+      }
     }
     const updated = await fetchClientUserWithOptionalTitleQuestionnaires(id)
     if (!updated) {
       return NextResponse.json({ error: "Client introuvable" }, { status: 404 })
-    }
-
-    const syncedDocuments =
-      Object.keys(data).length > 0 ? await syncContratAvenantDocumentsFromUser(id) : 0
-
-    if (Object.keys(data).length > 0) {
-      await logAdminActivity({
-        adminEmail: session.user.email || "admin",
-        action: "user_update",
-        targetType: "user",
-        targetId: id,
-        details: { keys: Object.keys(data), syncedDocuments },
-      })
     }
 
     if (hasAutonomyUpdate && autonomyRaw) {
@@ -766,16 +776,19 @@ export async function PATCH(
       updatedBy: null,
     })
 
-    return NextResponse.json({ user: updated, syncedDocuments, devisAutonomy })
+    return NextResponse.json({ user: updated, devisAutonomy })
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2002") return NextResponse.json({ error: "Cet email est déjà utilisé par un autre compte" }, { status: 409 })
+      if (error.code === "P2025") return NextResponse.json({ error: "Client introuvable" }, { status: 404 })
+    }
     console.error("Erreur PATCH client:", error)
     return NextResponse.json({ error: "Erreur lors de la mise à jour" }, { status: 500 })
   }
 }
 
 /**
- * DELETE — Supprime le compte client, son espace (documents plateforme, paiements, GED, SEPA en base)
- * et les brouillons de signature liés. Les contrats assurance plateforme restent en base avec userId null.
+ * DELETE — Supprime seulement une fiche sans dossier contractuel ni historique financier.
  * Body : { confirmEmail: string } doit correspondre à l’email du client (insensible à la casse).
  */
 export async function DELETE(
@@ -811,6 +824,9 @@ export async function DELETE(
     if (!target) {
       return NextResponse.json({ error: "Client introuvable" }, { status: 404 })
     }
+    if (isAdminEmail(target.email)) {
+      return NextResponse.json({ error: "Un compte administrateur ne peut pas être supprimé depuis une fiche client." }, { status: 409 })
+    }
     if (confirmEmail !== target.email.toLowerCase()) {
       return NextResponse.json(
         { error: "Saisissez l'email exact du client pour confirmer la suppression." },
@@ -818,32 +834,14 @@ export async function DELETE(
       )
     }
 
-    const gedFiles = await prisma.userDocument.findMany({
-      where: { userId: id },
-      select: { filepath: true },
-    })
-
-    const sepaMollie = await prisma.sepaSubscription.findUnique({
-      where: { userId: id },
-      select: { mollieCustomerId: true },
-    })
-
-    await deleteClientAccount(id)
-    await purgeClientExternalResidue({
-      gedFilepaths: gedFiles.map((row) => row.filepath),
-      mollieCustomerId: sepaMollie?.mollieCustomerId ?? null,
-    })
-
-    await logAdminActivity({
-      adminEmail: session.user.email || "admin",
-      action: "user_delete",
-      targetType: "user",
-      targetId: id,
-      details: { deletedEmail: target.email },
-    })
+    const gedFilepaths = await deleteClientAccount(id, confirmEmail, session.user.email || "admin")
+    await purgeClientExternalResidue({ gedFilepaths })
 
     return NextResponse.json({ ok: true })
   } catch (error) {
+    if (error instanceof ClientAccountProtectedError) {
+      return NextResponse.json({ error: error.message }, { status: 409 })
+    }
     console.error("Erreur DELETE client:", error)
     const message = clientDeleteErrorMessage(error)
     const status = message === "Client introuvable" ? 404 : 500
