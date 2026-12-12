@@ -6,9 +6,24 @@ import { usePathname } from "next/navigation"
 
 import { readResponseJson } from "@/lib/read-response-json"
 import { WhatsAppAssistanceLink } from "@/components/WhatsAppAssistanceLink"
+import {
+  ASSISTANT_LINKS, assistantProductForPath, isAssistantLink, isAssistantProduct,
+  type AssistantProduct, type AssistantReply,
+} from "@/lib/assistant-public"
 
 /** Même logique que StickyMobileCta : barre Devis décennale / Devis DO en bas (mobile). */
 const STICKY_DEVIS_PREFIXES = ["/gestion", "/admin", "/v/"]
+const SUGGESTIONS = {
+  general: ["Quelle différence entre la décennale et la dommage ouvrage ?", "Comment obtenir mon attestation ?", "Comment déclarer un sinistre ?"],
+  decennale: ["Comment faire un devis décennale ?", "Comment fonctionne le prélèvement SEPA ?", "Comment signer le contrat ?"],
+  do: ["Comment faire un devis dommage ouvrage ?", "Comment se passe le paiement ?", "Comment reprendre mon devis ?"],
+}
+type Message = {
+  role: "user" | "assistant"
+  content: string
+  source?: AssistantReply["source"]
+  links?: AssistantReply["links"]
+}
 
 export default function Chatbot() {
   const pathname = usePathname() || ""
@@ -16,24 +31,29 @@ export default function Chatbot() {
     !STICKY_DEVIS_PREFIXES.some((p) => pathname.startsWith(p)) && !pathname.startsWith("/api")
 
   const [open, setOpen] = useState(false)
+  const launcherRef = useRef<HTMLButtonElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const inFlight = useRef(false)
+  const [context, setContext] = useState<{ path: string; product: AssistantProduct | null } | null>(null)
+  const product = context?.path === pathname ? context.product : assistantProductForPath(pathname)
+  const close = () => {
+    setOpen(false)
+    launcherRef.current?.focus()
+  }
 
   useEffect(() => {
     const handler = () => setOpen(true)
     window.addEventListener("open-chatbot", handler)
     return () => window.removeEventListener("open-chatbot", handler)
   }, [])
-  const SUGGESTIONS = [
-    "Combien coûte une assurance décennale ?",
-    "A quoi sert l'assurance titre ?",
-    "Comment obtenir mon attestation ?",
-    "Acceptez-vous les sociétés résiliées ?",
-    "Comment déclarer un sinistre ?",
-  ]
+  useEffect(() => {
+    if (open) inputRef.current?.focus({ preventScroll: true })
+  }, [open])
 
-  const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string }[]>([
+  const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
-      content: "Bonjour ! Je suis l’assistant Optimum Assurance. Posez-moi vos questions sur l’assurance décennale, le dommage ouvrage, l’assurance titre ou la souscription. Pour une aide sur votre dossier, écrivez à l’assistance sur WhatsApp, sans appeler.",
+      content: "Bonjour ! Je peux vous guider dans vos devis, la signature, les paiements et les documents. Je n’ai pas accès à votre dossier.",
     },
   ])
   const [input, setInput] = useState("")
@@ -46,12 +66,13 @@ export default function Chatbot() {
       if (el) el.scrollTo(0, el.scrollHeight)
     })
     return () => cancelAnimationFrame(id)
-  }, [messages])
+  }, [messages, loading, open])
 
   const sendMessage = async (text: string) => {
     const trimmed = text.trim().slice(0, 500)
-    if (!trimmed || loading) return
+    if (!trimmed || inFlight.current) return
 
+    inFlight.current = true
     setInput("")
     setMessages((m) => [...m, { role: "user", content: trimmed }])
     setLoading(true)
@@ -60,11 +81,24 @@ export default function Chatbot() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: trimmed }),
+        body: JSON.stringify({ message: trimmed, product }),
+        signal: AbortSignal.timeout(12000),
       })
-      const data = await readResponseJson<{ reply?: string }>(res)
-      const reply = data.reply || "Désolé, je n’ai pas pu répondre. Écrivez à l’assistance sur WhatsApp."
-      setMessages((m) => [...m, { role: "assistant", content: reply }])
+      if (res.status === 429) {
+        setMessages((m) => [...m, { role: "assistant", content: "Trop de demandes. Réessayez dans un instant ou écrivez à l’assistance sur WhatsApp." }])
+        setInput((value) => value || trimmed)
+        return
+      }
+      if (!res.ok) throw new Error("Chat indisponible")
+      const data = await readResponseJson<Partial<AssistantReply>>(res)
+      if (typeof data.reply !== "string" || !data.reply) throw new Error("Réponse manquante")
+      const reply = data.reply
+      const links = Array.isArray(data.links) ? data.links.filter(isAssistantLink) : []
+      const source = data.source === "ia" || data.source === "guide" ? data.source : undefined
+      if (data.product === null || isAssistantProduct(data.product)) {
+        setContext({ path: pathname, product: data.product })
+      }
+      setMessages((m) => [...m, { role: "assistant", content: reply, links, source }])
     } catch {
       setMessages((m) => [
         ...m,
@@ -73,7 +107,9 @@ export default function Chatbot() {
           content: "Une erreur est survenue. Écrivez à l’assistance sur WhatsApp, sans appeler.",
         },
       ])
+      setInput((value) => value || trimmed)
     } finally {
+      inFlight.current = false
       setLoading(false)
     }
   }
@@ -83,6 +119,7 @@ export default function Chatbot() {
   return (
     <>
       <button
+        ref={launcherRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         className={
@@ -91,6 +128,8 @@ export default function Chatbot() {
             : "print:hidden fixed z-[110] flex items-center gap-2 bg-[#2563eb] text-white px-4 py-3 rounded-full shadow-lg hover:bg-[#1d4ed8] transition-all hover:scale-105 bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-[max(1.5rem,env(safe-area-inset-right))]"
         }
         aria-label={open ? "Fermer le chat" : "Ouvrir l'assistant"}
+        aria-expanded={open}
+        aria-haspopup="dialog"
       >
         <svg
           className="w-6 h-6"
@@ -112,17 +151,20 @@ export default function Chatbot() {
         <div
           className={
             stickyDevisBarVisible
-              ? "print:hidden fixed z-[110] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] sm:w-96 sm:max-w-none max-h-[min(70vh,100dvh-8rem)] flex flex-col bg-white rounded-2xl shadow-2xl border border-[#e5e5e5] overflow-hidden max-md:bottom-[max(13.5rem,calc(env(safe-area-inset-bottom)+11.25rem))] md:bottom-24 right-[max(1rem,env(safe-area-inset-right))] sm:right-6"
+              ? "print:hidden fixed z-[110] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] sm:w-96 sm:max-w-none max-h-[calc(100dvh-max(14.5rem,env(safe-area-inset-bottom)+12.25rem))] md:max-h-[min(70dvh,100dvh-8rem)] flex flex-col bg-white rounded-2xl shadow-2xl border border-[#e5e5e5] overflow-hidden max-md:bottom-[max(13.5rem,calc(env(safe-area-inset-bottom)+11.25rem))] md:bottom-24 right-[max(1rem,env(safe-area-inset-right))] sm:right-6"
               : "print:hidden fixed z-[110] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] sm:w-96 sm:max-w-none max-h-[min(70vh,100dvh-8rem)] flex flex-col bg-white rounded-2xl shadow-2xl border border-[#e5e5e5] overflow-hidden bottom-[max(6.5rem,calc(env(safe-area-inset-bottom)+5.5rem))] right-[max(1rem,env(safe-area-inset-right))] sm:bottom-24 sm:right-6"
           }
           role="dialog"
           aria-label="Chat assistant Optimum Assurance"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") close()
+          }}
         >
           <div className="flex items-center justify-between px-4 py-3 bg-[#2563eb] text-white">
             <span className="font-semibold">Assistant Optimum</span>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={close}
               className="p-1 hover:bg-white/20 rounded-lg transition-colors"
               aria-label="Fermer"
             >
@@ -134,7 +176,9 @@ export default function Chatbot() {
 
           <div
             ref={scrollRef}
-            className="flex-1 overflow-y-auto p-4 space-y-4 min-h-[200px] max-h-[400px]"
+            role="log"
+            aria-label="Conversation"
+            className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0 max-h-[400px]"
           >
             {messages.map((msg, i) => (
               <div
@@ -148,29 +192,19 @@ export default function Chatbot() {
                       : "bg-[#f5f5f5] text-[#0a0a0a] rounded-bl-md"
                   }`}
                 >
-                  <p className="whitespace-pre-wrap">{msg.content}</p>
-                  {msg.role === "assistant" && /faq|questions fréquentes/i.test(msg.content) && (
-                    <Link
-                      href="/faq"
-                      className="inline-block mt-2 text-[#2563eb] font-medium hover:underline"
-                    >
-                      Voir la FAQ →
-                    </Link>
+                  {msg.source && (
+                    <p className="text-xs font-medium text-slate-600 mb-1">
+                      {msg.source === "ia" ? "Orientation par l’IA" : "Guide Optimum"}
+                    </p>
                   )}
-                  {msg.role === "assistant" && /devis|tarif|souscri/i.test(msg.content) && (
+                  <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                  {!!msg.links?.length && (
                     <div className="mt-2 flex flex-wrap gap-2">
-                      <Link
-                        href="/devis"
-                        className="text-[#2563eb] font-medium hover:underline"
-                      >
-                        Devis décennale →
-                      </Link>
-                      <Link
-                        href="/devis-dommage-ouvrage"
-                        className="text-[#2563eb] font-medium hover:underline"
-                      >
-                        Devis DO →
-                      </Link>
+                      {msg.links.map((id) => (
+                        <Link key={id} href={ASSISTANT_LINKS[id].href} className="text-[#2563eb] font-medium hover:underline">
+                          {ASSISTANT_LINKS[id].label} →
+                        </Link>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -178,7 +212,7 @@ export default function Chatbot() {
             ))}
             {messages.length === 1 && !loading && (
               <div className="flex flex-wrap gap-2">
-                {SUGGESTIONS.map((s) => (
+                {SUGGESTIONS[product ?? "general"].map((s) => (
                   <button
                     key={s}
                     type="button"
@@ -193,7 +227,8 @@ export default function Chatbot() {
             {loading && (
               <div className="flex justify-start">
                 <div className="bg-[#f5f5f5] rounded-2xl rounded-bl-md px-4 py-2.5">
-                  <span className="inline-flex gap-1">
+                  <span className="sr-only">L’assistant prépare sa réponse.</span>
+                  <span className="inline-flex gap-1" aria-hidden="true">
                     <span className="w-2 h-2 bg-[#2563eb] rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
                     <span className="w-2 h-2 bg-[#2563eb] rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
                     <span className="w-2 h-2 bg-[#2563eb] rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
@@ -206,12 +241,16 @@ export default function Chatbot() {
           <div className="p-3 border-t border-[#e5e5e5]">
             <div className="flex gap-2">
               <input
+                ref={inputRef}
                 type="text"
+                aria-label="Votre question"
+                aria-describedby="assistant-privacy"
+                maxLength={500}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && send()}
+                onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && send()}
                 placeholder="Posez votre question..."
-                className="flex-1 border border-[#d4d4d4] rounded-xl px-4 py-2.5 text-sm bg-[#e4e4e4] text-[#0a0a0a] placeholder:text-[#404040] focus:ring-2 focus:ring-[#2563eb]/50 focus:border-[#2563eb] outline-none"
+                className="flex-1 min-w-0 border border-[#d4d4d4] rounded-xl px-4 py-2.5 text-sm bg-[#e4e4e4] text-[#0a0a0a] placeholder:text-[#404040] focus:ring-2 focus:ring-[#2563eb]/50 focus:border-[#2563eb] outline-none"
               />
               <button
                 type="button"
@@ -222,6 +261,9 @@ export default function Chatbot() {
                 Envoyer
               </button>
             </div>
+            <p id="assistant-privacy" className="text-xs text-slate-600 mt-2">
+              Une question générale peut être transmise à OpenAI. Ne saisissez aucune donnée personnelle ou bancaire.
+            </p>
             <p className="text-xs text-[#171717] mt-2 text-center">
               <WhatsAppAssistanceLink className="font-semibold text-[#2563eb] hover:underline" />
             </p>

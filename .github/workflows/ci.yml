@@ -56,6 +56,11 @@ jobs:
       - name: Vérification des déclenchements de l’autoréparation
         run: node --test scripts/journey-autorepair.test.mjs
 
+      - name: Vérification de l’assistant du site
+        run: |
+          npx tsx --test scripts/assistant-guide.test.ts
+          npx tsx --conditions=react-server --test scripts/assistant-model.test.ts
+
       - name: Vérification mentions contractuelles PDF
         run: npm run test:pdf-contractual
 
