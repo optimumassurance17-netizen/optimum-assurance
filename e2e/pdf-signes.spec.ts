@@ -49,7 +49,7 @@ test("le devis DO signé reste imprimable et télécharge la véritable archive"
       },
     })
     const original = await PDFDocument.create()
-    original.addPage().drawText("Montant du contrat : 2400 EUR", { x: 48, y: 76 })
+    original.addPage([600, 810]).drawText("Montant du contrat : 2400 EUR", { x: 48, y: 76 })
     const signed = Buffer.from(await applySignatureToPdf(await original.save(), png, email, "2026-01-15T12:00:00Z"))
     const archive = await prisma.document.create({
       data: {
@@ -128,8 +128,14 @@ test("le devis DO signé reste imprimable et télécharge la véritable archive"
     })
     const mixedExport = await page.request.get(exportUrl)
     expect(mixedExport.ok()).toBe(true)
-    expect((await PDFDocument.load(await mixedExport.body())).getPageCount())
-      .toBe((await PDFDocument.load(signed)).getPageCount() + 1)
+    const mixed = await PDFDocument.load(await mixedExport.body())
+    expect(mixed.getPage(0).getSize()).toEqual({ width: 600, height: 810 })
+    await prisma.document.delete({ where: { id: historicalContract.id } })
+    const unsignedExport = await page.request.get(exportUrl)
+    expect(unsignedExport.ok()).toBe(true)
+    expect(mixed.getPageCount()).toBe(
+      (await PDFDocument.load(signed)).getPageCount() + (await PDFDocument.load(await unsignedExport.body())).getPageCount(),
+    )
   } finally {
     await otherApi.dispose()
     await prisma.insuranceContract.deleteMany({ where: { contractNumber } })
