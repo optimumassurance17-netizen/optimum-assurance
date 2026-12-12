@@ -33,6 +33,7 @@ import { ValidateRcPaymentButton } from "@/components/gestion/ValidateRcPaymentB
 import { ClientPaymentPanel, type ClientPaymentHistoryRow } from "@/components/gestion/ClientPaymentPanel"
 import { ClientEcheancePanel, type EcheanceAction, type GestionEcheance } from "@/components/gestion/ClientEcheancePanel"
 import { GestionClientSepaPanel } from "@/components/gestion/GestionClientSepaPanel"
+import { CrmNewDoProject } from "@/components/gestion/CrmNewDoProject"
 import { ClientWorkspaceTabs, clientTabId, clientWorkspaceTabForAnchor, type ClientWorkspaceTab } from "@/components/gestion/ClientWorkspaceTabs"
 import { ClientLedgerExport } from "@/components/gestion/ClientLedgerExport"
 import type { GestionPaymentLink } from "@/lib/gestion-payment-history"
@@ -1261,6 +1262,7 @@ export default function ClientDetailPage() {
               {profileOpen ? "Masquer les coordonnées" : "Modifier les coordonnées"}
             </button>
           </div>
+          <CrmNewDoProject key={clientId} clientId={clientId} />
         </section>
         <ClientWorkspaceTabs current={workspaceTab} onSelect={selectWorkspaceTab} />
         <div
