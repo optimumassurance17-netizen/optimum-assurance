@@ -19,11 +19,14 @@ const PREFIXES = {
   signature_locale: "SIG-LOC",
 } as const
 
-export async function getNextNumero(type: keyof typeof PREFIXES | string): Promise<string> {
+export async function getNextNumero(
+  type: keyof typeof PREFIXES | string,
+  db: Pick<typeof prisma, "document"> = prisma,
+): Promise<string> {
   const year = new Date().getFullYear()
   const prefixKey = type in PREFIXES ? (type as keyof typeof PREFIXES) : null
   const prefix = prefixKey ? `${PREFIXES[prefixKey]}-${year}-` : `${String(type).toUpperCase().slice(0, 3)}-${year}-`
-  const rows = await prisma.document.findMany({
+  const rows = await db.document.findMany({
     where: { numero: { startsWith: prefix } },
     select: { numero: true },
   })

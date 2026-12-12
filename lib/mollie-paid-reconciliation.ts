@@ -56,7 +56,9 @@ export async function reconcilePaidMolliePayments(userId: string): Promise<numbe
     const mollieId = row.molliePaymentId?.trim() || ""
     if (!isMollieChargeId(mollieId)) continue
     const metadata = stringRecordFromMetadata(row.metadata)
-    if (metadata.type === "sepa_trimestre") continue
+    // Ces parcours ont une finalisation métier qui ne peut pas être remplacée
+    // par un simple changement de statut (pièces, contrat ou mandat).
+    if (["sepa_trimestre", "devis_do", "insurance_contract", "decennale_premier_trimestre"].includes(metadata.type)) continue
     let remote
     try {
       remote = await readRemoteCardLink(mollie, mollieId, metadata.checkoutUrl)

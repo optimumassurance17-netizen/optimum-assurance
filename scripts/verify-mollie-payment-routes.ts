@@ -118,8 +118,9 @@ installModule("../lib/prisma.ts", {
         local.set(data.molliePaymentId, { molliePaymentId: data.molliePaymentId, userId: data.userId, metadata: null, status: data.status })
         return { count: 1 }
       },
-      updateMany: async ({ where, data }: { where: { molliePaymentId: string; userId: string }; data: Write }) => {
-        if (local.get(where.molliePaymentId)?.userId !== where.userId) return { count: 0 }
+      updateMany: async ({ where, data }: { where: { molliePaymentId: string; userId?: string; status?: { not: string } }; data: Write }) => {
+        const row = local.get(where.molliePaymentId)
+        if (!row || (where.userId && row.userId !== where.userId) || (where.status && row.status === where.status.not)) return { count: 0 }
         writes.push(data)
         return { count: 1 }
       },
@@ -217,6 +218,26 @@ test("le webhook demande le rejeu après une indisponibilité Mollie, sans trait
   assert.equal((await notify(linkId)).status, 503)
   links.set(linkId, { id: linkId, amount: eur, children: [] })
   assert.deepEqual(await (await notify(linkId)).json(), { received: true, acknowledged: "link_not_paid" })
+})
+
+test("le webhook ne rétrograde pas un paiement confirmé et ne traite pas de référence ou devise incohérente", async () => {
+  const notify = (id: string) => webhook(new NextRequest("http://localhost/api/mollie/webhook", {
+    method: "POST", body: new URLSearchParams({ id }),
+  }))
+  const id = "tr_OrdreInverse"
+  local.set(id, { userId: viewer.id, molliePaymentId: id, status: "paid", metadata: null })
+  remote.set(id, { id, status: "failed", amount: eur, metadata: { type: "decennale_premier_trimestre" } })
+  assert.equal((await notify(id)).status, 200)
+  assert.equal(writes.length, 0)
+  local.set(id, { userId: viewer.id, molliePaymentId: id, status: "pending", metadata: null })
+  assert.equal((await notify(id)).status, 200)
+  assert.deepEqual(writes, [{ status: "failed" }])
+
+  remote.set(id, { id: "tr_AutreReference", status: "paid", amount: eur })
+  assert.equal((await notify(id)).status, 503)
+  remote.set(id, { id, status: "paid", amount: { ...eur, currency: "USD" }, metadata: { type: "devis_do" } })
+  assert.deepEqual(await (await notify(id)).json(), { received: true, acknowledged: "invalid_amount" })
+  assert.equal(writes.length, 1)
 })
 
 test("les deux routes exigent une session et valident la référence avant Mollie", async () => {
