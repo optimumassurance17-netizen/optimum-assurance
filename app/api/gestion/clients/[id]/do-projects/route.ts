@@ -10,6 +10,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const session = await getServerSession(authOptions)
   const adminEmail = session?.user?.email
   if (!session?.user?.id || !adminEmail || !isAdmin(session)) return NextResponse.json({ error: "Accès refusé." }, { status: 403 })
+  if (request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
+    return NextResponse.json({ error: "Le format JSON est requis." }, { status: 415 })
+  }
   const { id: userId } = await params
   const body: unknown = await request.json().catch(() => null)
   if (!body || typeof body !== "object" || Array.isArray(body)) {

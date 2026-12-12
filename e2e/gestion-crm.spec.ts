@@ -167,6 +167,9 @@ test("CRM : permissions, chantiers séparés, entreprise SIREN, pagination et ex
       type: "maison_individuelle", cost: 160000,
     }
     expect((await separate.post(projectEndpoint, { data: request })).status()).toBe(403)
+    expect((await page.request.post(projectEndpoint, {
+      data: JSON.stringify(request), headers: { "Content-Type": "text/plain" },
+    })).status()).toBe(415)
     const replies = await Promise.all(Array.from({ length: 2 }, () => page.request.post(projectEndpoint, { data: request })))
     expect(replies.map((reply) => reply.status()).sort()).toEqual([200, 201])
     const saved = await Promise.all(replies.map((reply) => reply.json()))
