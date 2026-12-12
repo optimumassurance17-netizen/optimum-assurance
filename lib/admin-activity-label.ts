@@ -24,6 +24,8 @@ const ACTION_LABELS: Record<string, string> = {
   cron_signature_reminder_client_sent: "Rappel de signature envoyé",
   signature_send_from_devis: "Invitation de signature envoyée",
   pending_signature_cancelled: "Demande de signature annulée",
+  crm_suivi_updated: "Suivi CRM modifié",
+  crm_do_request_created: "Nouvelle demande dommages-ouvrage enregistrée",
   status_change: "Statut de document modifié",
   resiliation: "Document résilié",
   attestation_decennale_generated_by_admin: "Attestation décennale générée",
