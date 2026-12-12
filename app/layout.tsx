@@ -3,7 +3,6 @@ import Script from "next/script";
 import localFont from "next/font/local";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
-import { EQ_MENSUEL_MIN } from "@/lib/decennale-affichage-tarif";
 import "./globals.css";
 import { SessionProvider } from "@/components/SessionProvider";
 import { ChatbotLazy } from "@/components/ChatbotLazy";
@@ -11,7 +10,6 @@ import { Footer } from "@/components/Footer";
 import { CookieBanner, StickyMobileCta, WhatsAppButton } from "@/components/LayoutDeferredUi";
 import { ForceLightTheme } from "@/components/ForceLightTheme";
 import { SITE_URL } from "@/lib/site-url";
-import { truncateForDescription } from "@/lib/seo-metadata-utils";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -31,6 +29,7 @@ const plusJakarta = localFont({
 });
 
 const baseUrl = SITE_URL
+const siteDescription = "Courtier en assurances construction : décennale et RC professionnelle du BTP, dommages-ouvrage, RC fabricant et assurance titre. Devis et étude en ligne."
 
 export const metadata: Metadata = {
   metadataBase: new URL(baseUrl),
@@ -41,26 +40,14 @@ export const metadata: Metadata = {
     default: "Assurance décennale BTP en ligne | Optimum Assurance",
     template: "%s | Optimum Assurance",
   },
-  description: truncateForDescription(
-    `Assurance décennale BTP obligatoire : devis en quelques minutes, attestation après paiement, contrôle du dossier et acceptation du risque. Plombier, électricien, peintre, maçon. Dès ${EQ_MENSUEL_MIN} €/mois (min. 600 €/an), paiement mensuel.`,
-    158
-  ),
-  keywords: [
-    "assurance décennale",
-    "assurance décennale BTP",
-    "devis assurance décennale",
-    "attestation décennale immédiate",
-    "décennale plombier",
-    "décennale électricien",
-    "décennale peintre",
-    "assurance professionnelle BTP",
-    "souscription décennale en ligne",
-    "dommage ouvrage",
-    "assurance dommage ouvrage",
-    "dommage ouvrage auto-construction",
-    "garantie clos et couvert",
-    "assurance construction",
-  ],
+  description: siteDescription,
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "16x16 32x32 48x48 96x96", type: "image/x-icon" },
+      ...[32, 48, 96].map((size) => ({ url: `/icon-${size}.png`, sizes: `${size}x${size}`, type: "image/png" })),
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   authors: [{ name: "Optimum Assurance", url: baseUrl }],
   openGraph: {
     type: "website",
@@ -68,13 +55,13 @@ export const metadata: Metadata = {
     url: baseUrl,
     siteName: "Optimum Assurance",
     title: "Assurance décennale BTP en ligne | Optimum Assurance",
-    description: `Devis décennale en quelques minutes, attestation après validation. Plombier, électricien, peintre. Dès ${EQ_MENSUEL_MIN} €/mois, prélèvement mensuel. Sans engagement.`,
+    description: siteDescription,
     images: [{ url: `${baseUrl}/opengraph-image`, width: 1200, height: 630, alt: "Optimum Assurance - Assurance décennale BTP" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "Assurance décennale BTP en ligne | Optimum Assurance",
-    description: `Devis en quelques minutes, attestation après validation. Dès ${EQ_MENSUEL_MIN} €/mois, prélèvement mensuel.`,
+    description: siteDescription,
     images: [{ url: `${baseUrl}/opengraph-image`, width: 1200, height: 630, alt: "Optimum Assurance" }],
   },
   robots: {

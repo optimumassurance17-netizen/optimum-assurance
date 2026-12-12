@@ -1,15 +1,16 @@
 import Link from "next/link"
 import { JsonLd } from "@/components/JsonLd"
 import { Header } from "@/components/Header"
+import { Breadcrumb } from "@/components/Breadcrumb"
 import { InternalLinkSection } from "@/components/seo-programmatic/InternalLinkSection"
 import { SeoTextBlock } from "@/components/seo-programmatic/SeoTextBlock"
 import { buildActivityExpertContent } from "@/lib/decennale-activity-expert-content"
 import { ACTIVITE_CATALOGUE, activiteAnchorId } from "@/lib/decennale-activites-catalogue"
-import { METIERS_SEO } from "@/lib/metiers-seo"
+import { METIERS_SEO, type MetierSeoEntry } from "@/lib/metiers-seo"
 import {
   seoBreadcrumbListNode,
   seoFaqPageNode,
-  seoFinancialProductNode,
+  seoInsuranceBrokerageServiceNode,
   seoJsonLdGraph,
   seoWebPageNode,
 } from "@/lib/seo-jsonld-helpers"
@@ -21,6 +22,11 @@ import { buildTrackedHref } from "@/lib/conversion-tracking"
 
 const baseUrl = SITE_URL
 const defaultOgImage = { url: `${baseUrl}/opengraph-image`, width: 1200, height: 630, alt: "Optimum Assurance" }
+
+function metierTitle(data: MetierSeoEntry): string {
+  if (data.slug === "photovoltaique") return "Assurance décennale pour installateurs photovoltaïques"
+  return `Assurance décennale ${data.nom}`
+}
 
 export async function generateStaticParams() {
   return METIERS_SEO.map((m) => ({ metier: m.slug }))
@@ -34,29 +40,25 @@ export async function generateMetadata({
   const { metier } = await params
   const data = METIERS_SEO.find((m) => m.slug === metier)
   if (!data) return {}
+  const title = absoluteBrandTitle(metierTitle(data))
   const description = truncateForDescription(data.description, 158)
 
   return {
-    title: absoluteBrandTitle(`Assurance décennale ${data.nom}`),
+    title,
     description,
-    keywords: [
-      `assurance décennale ${data.nom.toLowerCase()}`,
-      `décennale ${data.nom.toLowerCase()}`,
-      `devis décennale ${data.nom.toLowerCase()}`,
-    ],
     alternates: { canonical: `${baseUrl}/assurance-decennale/${data.slug}` },
     openGraph: {
       type: "website",
       locale: "fr_FR",
       siteName: "Optimum Assurance",
       url: `${baseUrl}/assurance-decennale/${data.slug}`,
-      title: `Assurance décennale ${data.nom} | Optimum Assurance`,
+      title: title.absolute,
       description,
       images: [defaultOgImage],
     },
     twitter: {
       card: "summary_large_image",
-      title: `Assurance décennale ${data.nom} | Optimum Assurance`,
+      title: title.absolute,
       description,
       images: [`${baseUrl}/opengraph-image`],
     },
@@ -101,6 +103,7 @@ export default async function MetierPage({
   const expert = buildActivityExpertContent(data)
 
   const path = `/assurance-decennale/${data.slug}`
+  const name = metierTitle(data)
   const trackedQuoteHref = buildTrackedHref(`/devis?metier=${encodeURIComponent(data.slug)}`, {
     utmSource: "seo",
     utmMedium: isHeadtermPage ? "metier-headterm" : "metier-page",
@@ -110,19 +113,19 @@ export default async function MetierPage({
   const metierJsonLd = seoJsonLdGraph([
     seoBreadcrumbListNode([
       { name: "Accueil", path: "/" },
-      { name: "Devis décennale", path: "/devis" },
-      { name: `Décennale ${data.nom}`, path },
+      { name: "Assurance décennale", path: "/assurance-decennale" },
+      { name: data.nom, path },
     ]),
     seoWebPageNode({
       path,
-      name: `Assurance décennale ${data.nom}`,
+      name,
       description: data.description,
     }),
-    seoFinancialProductNode({
+    seoInsuranceBrokerageServiceNode({
       path,
-      name: `Assurance décennale ${data.nom}`,
+      name,
       description: data.description,
-      category: "Assurance Décennale BTP",
+      serviceType: "Courtage en assurance décennale BTP",
     }),
     seoFaqPageNode([...data.faq, faqComparatif]),
   ])
@@ -133,16 +136,14 @@ export default async function MetierPage({
       <Header />
 
       <div className="max-w-3xl mx-auto px-6 py-14">
-        <nav aria-label="Fil d'Ariane" className="text-sm mb-8">
-          <Link href="/" className="text-blue-600 hover:underline">Accueil</Link>
-          <span className="text-[#333333] mx-2">/</span>
-          <Link href="/devis" className="text-blue-600 hover:underline">Devis</Link>
-          <span className="text-[#333333] mx-2">/</span>
-          <span className="text-[#0a0a0a] font-medium">{data.nom}</span>
-        </nav>
+        <Breadcrumb items={[
+          { label: "Accueil", href: "/" },
+          { label: "Assurance décennale", href: "/assurance-decennale" },
+          { label: data.nom },
+        ]} />
 
         <h1 className="text-3xl md:text-4xl font-bold text-[#0a0a0a] mb-3">
-          Assurance décennale {data.nom}
+          {name}
         </h1>
         <p className="text-base md:text-lg text-blue-600 font-semibold mb-4">
           {isHeadtermPage
@@ -188,14 +189,10 @@ export default async function MetierPage({
             <li>le chiffre d’affaires annuel déclaré</li>
             <li>les activités réellement exercées, y compris les lots complémentaires</li>
             <li>la sinistralité et les antécédents d’assurance</li>
-            <li>
-              le niveau d’entrée constaté pour {data.kind === "headterm" ? "ce métier" : "cette activité"} :{" "}
-              {data.prixMinAnnuel.toLocaleString("fr-FR")} €/an, soit environ {data.prixMin} €/mois
-            </li>
           </ul>
           <p>
-            Ce niveau d’entrée n’est pas un devis. Le montant est calculé dans le parcours de tarification. Le contrat
-            est national : la ville du chantier ne crée pas un tarif local.
+            Le montant est calculé dans le parcours de tarification. Le contrat est national : la ville du chantier
+            ne crée pas un tarif local.
           </p>
           <p>
             <Link href="/prix-assurance-decennale" className="text-blue-600 font-medium hover:underline">
@@ -393,8 +390,8 @@ export default async function MetierPage({
             Devis {data.nom} personnalisé
           </Link>
           <p className="text-sm text-[#171717] max-w-lg mx-auto">
-            Tarif selon votre CA et vos activités — devis en ligne, sans engagement. Dès {data.prixMin} €/mois
-            • Paiement mensuel • Attestation après validation du dossier
+            Tarif selon votre CA et vos activités — devis en ligne, sans engagement.
+            Paiement mensuel et attestation après validation du dossier.
           </p>
           {isHeadtermPage && relatedActivities.length > 0 && (
             <p className="text-sm text-[#171717] max-w-lg mx-auto">

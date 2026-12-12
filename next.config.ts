@@ -33,6 +33,12 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
+        source: "/:path*",
+        has: [{ type: "host", value: "optimum-assurance\\.fr" }],
+        destination: "https://www.optimum-assurance.fr/:path*",
+        permanent: true,
+      },
+      {
         source: "/sitemap",
         destination: "/sitemap.xml",
         permanent: true,
@@ -46,6 +52,10 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      ...(process.env.VERCEL_ENV === "preview" ? [{
+        source: "/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      }] : []),
       {
         source: "/sitemap.xml",
         headers: [{ key: "Content-Type", value: "application/xml; charset=utf-8" }],

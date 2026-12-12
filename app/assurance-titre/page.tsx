@@ -8,42 +8,55 @@ import { FormulaireAssuranceTitre } from "@/components/FormulaireAssuranceTitre"
 import {
   seoBaseUrl,
   seoBreadcrumbListNode,
+  seoInsuranceBrokerageServiceNode,
   seoJsonLdGraph,
   seoWebPageNode,
 } from "@/lib/seo-jsonld-helpers"
-import { truncateForDescription } from "@/lib/seo-metadata-utils"
 import { absoluteBrandTitle } from "@/lib/seo-title"
 
-const canonical = `${seoBaseUrl}/assurance-titre`
-const pageDescription = truncateForDescription(
-  "Assurance titre immobilière : étude confidentielle pour acquisition, refinancement ou transaction complexe avec risque sur le titre, charge, servitude ou fraude.",
-  158
-)
+const path = "/assurance-titre"
+const canonical = `${seoBaseUrl}${path}`
+const pageName = "Assurance titre immobilière"
+const title = absoluteBrandTitle("Assurance titre immobilière : étude confidentielle")
+const pageDescription =
+  "Demandez une étude d’assurance titre pour une acquisition ou un refinancement immobilier : risque sur le titre de propriété, charges, servitudes ou fraude."
 
 const assuranceTitreJsonLd = seoJsonLdGraph([
   seoBreadcrumbListNode([
     { name: "Accueil", path: "/" },
-    { name: "Assurance titre", path: "/assurance-titre" },
+    { name: "Assurance titre", path },
   ]),
   seoWebPageNode({
-    path: "/assurance-titre",
-    name: "Assurance titre immobilière | Étude sur dossier",
+    path,
+    name: pageName,
+    description: pageDescription,
+  }),
+  seoInsuranceBrokerageServiceNode({
+    path,
+    name: pageName,
+    serviceType: "Courtage en assurance titre immobilière",
     description: pageDescription,
   }),
 ])
 
 export const metadata: Metadata = {
-  title: absoluteBrandTitle("Assurance titre immobilière | Étude sur dossier"),
+  title,
   description: pageDescription,
   alternates: { canonical },
   openGraph: {
     type: "website",
     url: canonical,
-    title: "Assurance titre immobilière | Optimum Assurance",
-    description:
-      "Sécurisez une acquisition, un refinancement ou un closing complexe avec une étude assurance titre adaptée à votre dossier.",
+    title: title.absolute,
+    description: pageDescription,
     locale: "fr_FR",
     siteName: "Optimum Assurance",
+    images: [{ url: `${seoBaseUrl}/opengraph-image`, width: 1200, height: 630, alt: "Optimum Assurance" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: title.absolute,
+    description: pageDescription,
+    images: [`${seoBaseUrl}/opengraph-image`],
   },
 }
 
@@ -62,7 +75,7 @@ export default function AssuranceTitrePage() {
               Étude manuelle & confidentielle
             </span>
             <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
-              Assurance titre immobilière
+              {pageName}
             </h1>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-slate-700">
               L&apos;assurance titre vise à <strong>sécuriser certaines transactions immobilières</strong> quand un

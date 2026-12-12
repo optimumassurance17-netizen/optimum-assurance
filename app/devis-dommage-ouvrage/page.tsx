@@ -7,23 +7,23 @@ import { DevisDommageOuvrageClientGate } from "@/components/DevisDommageOuvrageC
 import { seoBreadcrumbListNode, seoJsonLdGraph, seoWebPageNode } from "@/lib/seo-jsonld-helpers"
 import { absoluteBrandTitle } from "@/lib/seo-title"
 import { SITE_URL } from "@/lib/site-url"
-import { truncateForDescription } from "@/lib/seo-metadata-utils"
 
 const baseUrl = SITE_URL
+const path = "/devis-dommage-ouvrage"
+const canonical = `${baseUrl}${path}`
+const pageName = "Devis d’assurance dommages-ouvrage en ligne"
+const title = absoluteBrandTitle(pageName)
+const description =
+  "Demandez un devis dommages-ouvrage pour votre chantier. Renseignez les travaux, leur coût et les garanties souhaitées, dont l’option tous risques chantier."
 
 export const metadata = {
-  title: absoluteBrandTitle("Devis dommage ouvrage en ligne | Réponse sous 24 h"),
-  description: truncateForDescription(
-    "Devis assurance dommage ouvrage pour particuliers, constructeurs et promoteurs : auto-construction acceptée, garantie clos et couvert possible, étude personnalisée sous 24 h.",
-    158
-  ),
-  keywords: ["devis dommage ouvrage", "assurance dommage ouvrage", "dommage ouvrage auto-construction", "garantie clos et couvert"],
-  alternates: { canonical: `${baseUrl}/devis-dommage-ouvrage` },
+  title,
+  description,
+  alternates: { canonical },
   openGraph: {
-    url: `${baseUrl}/devis-dommage-ouvrage`,
-    title: "Devis dommage ouvrage en ligne | Optimum Assurance",
-    description:
-      "Particulier, constructeur ou promoteur : demande DO avec étude personnalisée sous 24 h.",
+    url: canonical,
+    title: title.absolute,
+    description,
     locale: "fr_FR",
     siteName: "Optimum Assurance",
     type: "website",
@@ -31,8 +31,8 @@ export const metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Devis dommage ouvrage | Optimum Assurance",
-    description: "Étude DO sous 24 h pour particuliers, constructeurs et promoteurs.",
+    title: title.absolute,
+    description,
     images: [`${baseUrl}/opengraph-image`],
   },
 }
@@ -40,13 +40,13 @@ export const metadata = {
 const doDevisJsonLd = seoJsonLdGraph([
   seoBreadcrumbListNode([
     { name: "Accueil", path: "/" },
-    { name: "Devis dommage ouvrage", path: "/devis-dommage-ouvrage" },
+    { name: "Assurance dommages-ouvrage", path: "/dommage-ouvrage" },
+    { name: "Devis dommages-ouvrage", path },
   ]),
   seoWebPageNode({
-    path: "/devis-dommage-ouvrage",
-    name: "Devis assurance dommage ouvrage en ligne",
-    description:
-      "Formulaire dommage ouvrage pour maîtres d'ouvrage : auto-construction, clos et couvert, devis sous 24 h après étude.",
+    path,
+    name: pageName,
+    description,
   }),
 ])
 
@@ -57,14 +57,18 @@ export default function DevisDommageOuvragePage() {
       <Header />
 
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-10 sm:py-14 text-black">
-        <Breadcrumb items={[{ label: "Accueil", href: "/" }, { label: "Devis dommage ouvrage" }]} />
+        <Breadcrumb items={[
+          { label: "Accueil", href: "/" },
+          { label: "Assurance dommages-ouvrage", href: "/dommage-ouvrage" },
+          { label: "Devis dommages-ouvrage" },
+        ]} />
 
         <div className="mb-8">
           <span className="inline-block bg-[#eff6ff] text-[#2563eb] text-xs font-semibold px-3 py-1.5 rounded-full mb-4">
             Dommage ouvrage — Devis en ligne
           </span>
           <h1 className="text-2xl md:text-3xl font-bold text-black mb-3">
-            Assurance dommage ouvrage pour maîtres d&apos;ouvrage
+            {pageName}
           </h1>
           <p className="text-black leading-relaxed mb-4">
             L&apos;assurance dommage ouvrage est obligatoire pour les maîtres d&apos;ouvrage (constructeurs, promoteurs). Elle couvre les dommages matériels affectant la solidité du bâtiment pendant la construction et jusqu&apos;à 10 ans après réception.
@@ -83,6 +87,9 @@ export default function DevisDommageOuvragePage() {
             Après création de compte, vous pourrez déposer vos documents (permis, DOC, plans, conventions, étude de sol) dans votre espace client GED.
           </p>
           </div>
+          <p className="mt-4 text-sm">
+            Le maître d’ouvrage peut demander la garantie tous risques chantier (TRC) en option dans le formulaire.
+          </p>
           <div className="flex flex-wrap gap-2 mt-4">
             <Link href="/dommage-ouvrage/auto-construction" className="text-sm text-[#2563eb] font-medium hover:underline">Auto-construction</Link>
             <span className="text-[#333333]">•</span>

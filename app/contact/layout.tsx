@@ -1,33 +1,41 @@
 import type { Metadata } from "next"
+import { JsonLd } from "@/components/JsonLd"
+import { seoBreadcrumbListNode, seoJsonLdGraph, seoWebPageNode } from "@/lib/seo-jsonld-helpers"
 import { SITE_URL } from "@/lib/site-url"
-import { truncateForDescription } from "@/lib/seo-metadata-utils"
 import { absoluteBrandTitle } from "@/lib/seo-title"
 
-const baseUrl = SITE_URL
+const path = "/contact"
+const canonical = `${SITE_URL}${path}`
+const title = absoluteBrandTitle("Contact : assistance, devis et sinistres")
+const description =
+  "Contactez Optimum Assurance : assistance client par message WhatsApp ; formulaire pour un devis décennale ou dommages-ouvrage, un sinistre ou une autre demande."
+
+const contactJsonLd = seoJsonLdGraph([
+  seoBreadcrumbListNode([
+    { name: "Accueil", path: "/" },
+    { name: "Contact", path },
+  ]),
+  seoWebPageNode({ path, name: "Contact et assistance Optimum Assurance", description, type: "ContactPage" }),
+])
 
 export const metadata: Metadata = {
-  title: absoluteBrandTitle("Contact assurance décennale, dommage ouvrage et sinistre"),
-  description: truncateForDescription(
-    "Assistance Optimum Assurance : écrivez-nous sur WhatsApp pour votre dossier. Formulaire de contact pour les autres demandes, dont les devis et sinistres.",
-    158
-  ),
-  alternates: { canonical: `${baseUrl}/contact` },
+  title,
+  description,
+  alternates: { canonical },
   openGraph: {
-    url: `${baseUrl}/contact`,
-    title: "Contact décennale, dommage ouvrage et sinistre | Optimum Assurance",
-    description:
-      "Assistance client par message WhatsApp. Pour les autres demandes, utilisez le formulaire de contact.",
+    url: canonical,
+    title: title.absolute,
+    description,
     locale: "fr_FR",
     siteName: "Optimum Assurance",
     type: "website",
-    images: [{ url: `${baseUrl}/opengraph-image`, width: 1200, height: 630, alt: "Optimum Assurance" }],
+    images: [{ url: `${SITE_URL}/opengraph-image`, width: 1200, height: 630, alt: "Optimum Assurance" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Contact décennale, dommage ouvrage et sinistre | Optimum Assurance",
-    description:
-      "Assistance client par message WhatsApp. Formulaire de contact pour les autres demandes.",
-    images: [`${baseUrl}/opengraph-image`],
+    title: title.absolute,
+    description,
+    images: [`${SITE_URL}/opengraph-image`],
   },
 }
 
@@ -36,5 +44,10 @@ export default function ContactLayout({
 }: {
   children: React.ReactNode
 }) {
-  return children
+  return (
+    <>
+      <JsonLd id="jsonld-contact" data={contactJsonLd} />
+      {children}
+    </>
+  )
 }
