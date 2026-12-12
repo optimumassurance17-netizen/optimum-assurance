@@ -13,13 +13,13 @@ import {
   safeLogMessage,
 } from "@/lib/esign/local-signature-fallback"
 import { recordSignatureFailure } from "@/lib/esign/sign-failure-log"
+import { normalizeSignatureEmail } from "@/lib/esign/signature-recipient"
 import type { PendingSignature } from "@/lib/prisma-client"
 import { prisma } from "@/lib/prisma"
 import { isQuoteExpired, QUOTE_EXPIRED_ERROR } from "@/lib/quote-validity"
 
 export const runtime = "nodejs"
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_SIGNATURE_IMAGE_BYTES = 2 * 1024 * 1024
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
@@ -98,7 +98,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Identifiant de document invalide." }, { status: 400 })
   }
 
-  if (typeof email !== "string" || email.trim().length > 254 || !EMAIL_RE.test(email.trim())) {
+  const emailNorm = normalizeSignatureEmail(email)
+  if (!emailNorm) {
     return NextResponse.json({ error: "Adresse e-mail invalide." }, { status: 400 })
   }
 
@@ -107,7 +108,6 @@ export async function POST(request: NextRequest) {
   }
 
   const id = documentId.trim()
-  const emailNorm = email.trim().toLowerCase()
 
   const pending = await prisma.pendingSignature.findUnique({
     where: { signatureRequestId: id },

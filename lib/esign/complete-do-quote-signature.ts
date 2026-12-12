@@ -14,8 +14,10 @@ import {
   readContractObject,
 } from "@/lib/esign/local-signature-fallback"
 import { LocalSignatureError } from "@/lib/esign/local-signature-error"
+import { requireMatchingSignerEmail } from "@/lib/esign/signature-recipient"
 import {
   DO_QUOTE_AFTER_SIGN_PATH,
+  doQuotePaymentAllowed,
   isDoQuoteSignatureData,
 } from "@/lib/do-quote-signature-rules"
 
@@ -35,6 +37,7 @@ export async function completeDoQuoteSignature(
   if (!isDoQuoteSignatureData(raw)) {
     throw new LocalSignatureError("Demande de signature introuvable.", 404)
   }
+  const email = await requireMatchingSignerEmail(input.pending.userId, raw, input.email)
   const contractId = raw.insuranceContractId.trim()
   const original = decodeStoredPdfBase64(raw[FALLBACK_PDF_KEY])
   if (!original) {
@@ -44,7 +47,7 @@ export async function completeDoQuoteSignature(
   const signedAtIso = new Date().toISOString()
   let signedBytes: Uint8Array
   try {
-    signedBytes = await applySignatureToPdf(original, input.signaturePngDataUrl, input.email, signedAtIso)
+    signedBytes = await applySignatureToPdf(original, input.signaturePngDataUrl, email, signedAtIso)
   } catch (error) {
     const message = error instanceof Error ? error.message : "Traitement PDF impossible."
     throw new LocalSignatureError(message, 422)
@@ -55,41 +58,50 @@ export async function completeDoQuoteSignature(
 
   const documentHash = sha256Hex(signedBytes)
   const signedPdfBase64 = Buffer.from(signedBytes).toString("base64")
-  const archive = await prisma.document.create({
-    data: {
-      userId: input.pending.userId,
-      type: LOCAL_SIGNED_DOCUMENT_TYPE,
-      numero: await getNextNumero(LOCAL_SIGNED_DOCUMENT_TYPE),
-      data: JSON.stringify({
-        [LOCAL_SIGNED_PDF_KEY]: signedPdfBase64,
-        signatureRequestId: input.pending.signatureRequestId,
-        insuranceContractId: contractId,
-        documentHash,
-        signedAt: signedAtIso,
-        signerEmail: input.email,
-      }),
-      status: "valide",
-    },
-  })
-  const signedKey = `${LOCAL_DOCUMENT_KEY_PREFIX}${archive.id}`
+  const numero = await getNextNumero(LOCAL_SIGNED_DOCUMENT_TYPE)
+  await prisma.$transaction(async (tx) => {
+    const dossier = { id: contractId, userId: input.pending.userId, productType: "do", status: { not: "rejected" } }
+    const contract = await tx.insuranceContract.findFirst({
+      where: dossier,
+      select: { signedQuoteStorageKey: true },
+    })
+    if (!contract) throw new LocalSignatureError("Le devis à signer est introuvable.", 404)
+    if (doQuotePaymentAllowed("do", contract.signedQuoteStorageKey)) {
+      throw new LocalSignatureError("Le devis a déjà été signé.", 409)
+    }
 
-  const updated = await prisma.insuranceContract.updateMany({
-    where: { id: contractId, productType: "do" },
-    data: { signedQuoteStorageKey: signedKey },
-  })
-  if (updated.count !== 1) {
-    await prisma.document.delete({ where: { id: archive.id } }).catch(() => undefined)
-    throw new LocalSignatureError("Le devis à signer est introuvable.", 404)
-  }
+    const consumed = await tx.pendingSignature.deleteMany({
+      where: { signatureRequestId: input.pending.signatureRequestId, userId: input.pending.userId },
+    })
+    if (!consumed.count) throw new LocalSignatureError("Cette demande de signature n’est plus disponible.", 409)
 
-  await prisma.pendingSignature.deleteMany({
-    where: { signatureRequestId: input.pending.signatureRequestId },
+    const archive = await tx.document.create({
+      data: {
+        userId: input.pending.userId,
+        type: LOCAL_SIGNED_DOCUMENT_TYPE,
+        numero,
+        data: JSON.stringify({
+          [LOCAL_SIGNED_PDF_KEY]: signedPdfBase64,
+          signatureRequestId: input.pending.signatureRequestId,
+          insuranceContractId: contractId,
+          documentHash,
+          signedAt: signedAtIso,
+          signerEmail: email,
+        }),
+        status: "valide",
+      },
+    })
+    const updated = await tx.insuranceContract.updateMany({
+      where: { ...dossier, signedQuoteStorageKey: contract.signedQuoteStorageKey },
+      data: { signedQuoteStorageKey: `${LOCAL_DOCUMENT_KEY_PREFIX}${archive.id}` },
+    })
+    if (!updated.count) throw new LocalSignatureError("Le devis a changé. Rechargez votre dossier.", 409)
   })
   try {
     await logContractAction(contractId, "do_quote_signed", {
       signatureRequestId: input.pending.signatureRequestId,
       documentHash,
-      signerEmail: input.email,
+      signerEmail: email,
       ip: input.ip,
       userAgent: input.userAgent,
     })

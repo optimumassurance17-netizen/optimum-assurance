@@ -15,6 +15,8 @@ import {
 } from "@/lib/esign/local-signature-fallback"
 import { renderPendingDecennalePdf } from "@/lib/esign/render-pending-decennale-pdf"
 import { LocalSignatureError } from "@/lib/esign/local-signature-error"
+import { buildLocalSignatureArchive } from "@/lib/esign/local-signature-archive"
+import { requireMatchingSignerEmail } from "@/lib/esign/signature-recipient"
 import { completeDoQuoteSignature } from "@/lib/esign/complete-do-quote-signature"
 import { isDoQuoteSignatureData } from "@/lib/do-quote-signature-rules"
 
@@ -34,19 +36,20 @@ export async function completeLocalSignature(input: LocalSignatureInput) {
   if (isDoQuoteSignatureData(raw)) {
     return completeDoQuoteSignature(input)
   }
-  if (raw && isLocalCustomPdfContract(raw)) {
-    return completeLocalCustomPdfSignature(input)
+  if (!raw || raw.doQuoteFlow === true || (!isLocalCustomPdfContract(raw) && !isLocalFallbackContract(raw))) {
+    throw new LocalSignatureError("Demande de signature introuvable.", 404)
   }
-  return completeLocalDecennaleSignature(input)
+  const email = await requireMatchingSignerEmail(input.pending.userId, raw, input.email)
+  if (isLocalCustomPdfContract(raw)) {
+    return completeLocalCustomPdfSignature({ ...input, email }, raw)
+  }
+  return completeLocalDecennaleSignature({ ...input, email }, raw)
 }
 
 async function completeLocalCustomPdfSignature(
-  input: LocalSignatureInput
+  input: LocalSignatureInput,
+  raw: Record<string, unknown>
 ): Promise<{ documentHash: string; signedDocumentUrl: string }> {
-  const raw = readContractObject(input.pending.contractData)
-  if (!raw || !isLocalCustomPdfContract(raw)) {
-    throw new LocalSignatureError("Demande de signature introuvable.", 404)
-  }
   const original = decodeStoredPdfBase64(raw[FALLBACK_PDF_KEY])
   if (!original) {
     throw new LocalSignatureError("Le PDF du contrat est illisible.", 422)
@@ -62,64 +65,52 @@ async function completeLocalCustomPdfSignature(
   if (signedBytes.byteLength > MAX_LOCAL_SIGNED_PDF_BYTES) {
     throw new LocalSignatureError("Le PDF signé est trop volumineux.", 422)
   }
-  const documentHash = sha256Hex(signedBytes)
-  await applyPendingFinalize(input.pending, {
-    localSignedPdfBase64: Buffer.from(signedBytes).toString("base64"),
+  const archive = buildLocalSignatureArchive({
+    signatureRequestId: input.pending.signatureRequestId,
+    original,
+    signed: signedBytes,
+    signerEmail: input.email,
+    signedAt: signedAtIso,
+    ip: input.ip,
+    userAgent: input.userAgent,
   })
-  return { documentHash, signedDocumentUrl: "/espace-client" }
+  await applyPendingFinalize(input.pending, archive)
+  return { documentHash: archive.documentHash, signedDocumentUrl: "/espace-client" }
 }
 
 /**
  * Appose la signature sur le PDF stocké dans le dossier, puis crée le contrat décennale
  * sans clé de stockage Supabase.
  */
-export async function completeLocalDecennaleSignature(input: LocalSignatureInput): Promise<{ documentHash: string; signedDocumentUrl: string }> {
-  const raw = readContractObject(input.pending.contractData)
-  if (!raw || !isLocalFallbackContract(raw)) {
-    throw new LocalSignatureError("Demande de signature introuvable.", 404)
-  }
-
+async function completeLocalDecennaleSignature(input: LocalSignatureInput, raw: Record<string, unknown>) {
   const original = decodeStoredPdfBase64(raw[FALLBACK_PDF_KEY])
   if (!original) {
     throw new LocalSignatureError("Le PDF du contrat est illisible.", 422)
   }
 
-  return completeDecennaleSignatureFromPdf({ ...input, originalPdf: original })
+  return completeDecennaleSignatureFromPdf(input, raw, original)
 }
 
 /** Signe un contrat décennale reconstruit quand le PDF n'est pas déjà stocké dans le dossier. */
-export async function completeRebuiltDecennaleSignature(input: {
-  pending: PendingSignature
-  signaturePngDataUrl: string
-  email: string
-  ip: string | null
-  userAgent: string | null
-}): Promise<{ documentHash: string; signedDocumentUrl: string }> {
+export async function completeRebuiltDecennaleSignature(input: LocalSignatureInput) {
   const raw = readContractObject(input.pending.contractData)
-  if (!raw || !isRebuildableDecennaleContract(raw)) {
+  if (!raw || raw.doQuoteFlow === true || !isRebuildableDecennaleContract(raw)) {
     throw new LocalSignatureError("Ce dossier ne peut pas être signé sans le stockage.", 409)
   }
+  const email = await requireMatchingSignerEmail(input.pending.userId, raw, input.email)
   const original = await renderPendingDecennalePdf(raw, input.pending.contractNumero)
-  return completeDecennaleSignatureFromPdf({ ...input, originalPdf: original })
+  return completeDecennaleSignatureFromPdf({ ...input, email }, raw, original)
 }
 
-export async function completeDecennaleSignatureFromPdf(input: {
-  pending: PendingSignature
-  originalPdf: Uint8Array
-  signaturePngDataUrl: string
-  email: string
-  ip: string | null
-  userAgent: string | null
-}): Promise<{ documentHash: string; signedDocumentUrl: string }> {
-  const raw = readContractObject(input.pending.contractData)
-  if (!raw) {
-    throw new LocalSignatureError("Dossier de signature illisible.", 422)
-  }
-
+async function completeDecennaleSignatureFromPdf(
+  input: LocalSignatureInput,
+  raw: Record<string, unknown>,
+  original: Uint8Array
+) {
   const signedAtIso = new Date().toISOString()
   let signedBytes: Uint8Array
   try {
-    signedBytes = await applySignatureToPdf(input.originalPdf, input.signaturePngDataUrl, input.email, signedAtIso)
+    signedBytes = await applySignatureToPdf(original, input.signaturePngDataUrl, input.email, signedAtIso)
   } catch (error) {
     const message = error instanceof Error ? error.message : "Traitement PDF impossible."
     throw new LocalSignatureError(message, 422)
@@ -128,6 +119,7 @@ export async function completeDecennaleSignatureFromPdf(input: {
   const documentHash = sha256Hex(signedBytes)
   const nextData: Record<string, unknown> = { ...raw }
   delete nextData[FALLBACK_PDF_KEY]
+  delete nextData.signatureRecipientEmail
   nextData.signatureProvider = LOCAL_SIGNATURE_PROVIDER
   nextData[LOCAL_SIGNED_PDF_KEY] = Buffer.from(signedBytes).toString("base64")
   nextData.localSignatureAudit = {

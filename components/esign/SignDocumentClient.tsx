@@ -156,6 +156,9 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
 
         <label className="mt-6 block text-sm font-semibold text-slate-900">
           E-mail
+          <span className="block text-xs font-normal text-slate-600">
+            Saisissez l’adresse de l’invitation ou, sans invitation, celle du compte rattaché au dossier.
+          </span>
           <input
             type="email"
             name="email"

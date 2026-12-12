@@ -24,6 +24,7 @@ import { resolveUserActivitiesHierarchy } from "@/lib/activity-hierarchy"
 import { generateOptimizedExclusions } from "@/lib/optimized-exclusions"
 import { assertRecentDdaConsent } from "@/lib/dda-compliance"
 import { periodeDecennale } from "@/lib/decennale-validite"
+import { normalizeSignatureEmail } from "@/lib/esign/signature-recipient"
 
 export const runtime = "nodejs"
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -53,7 +54,7 @@ function asOptionalBoolean(value: unknown): boolean | undefined {
   return typeof value === "boolean" ? value : undefined
 }
 
-/** Décennale : PDF contrat + demande de signature (Supabase, ou secours local) + `pendingSignature`. */
+/** Décennale : PDF contrat + demande de signature locale dans `pendingSignature`. */
 export async function POST(request: NextRequest) {
   try {
     const session = await getServerSession(authOptions)
@@ -194,6 +195,12 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    const owner = await prisma.user.findUnique({ where: { id: session.user.id }, select: { email: true } })
+    const signatureRecipientEmail = normalizeSignatureEmail(owner?.email)
+    if (!signatureRecipientEmail) {
+      return NextResponse.json({ error: "Renseignez une adresse e-mail valide dans votre dossier avant de signer." }, { status: 409 })
+    }
+
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
     const { dateEffet, dateEffetIso, dateEcheance } = periodeDecennale()
 
@@ -256,7 +263,7 @@ export async function POST(request: NextRequest) {
       data: {
         signatureRequestId: created.id,
         userId: session.user.id,
-        contractData: JSON.stringify(contractData),
+        contractData: JSON.stringify({ signatureRecipientEmail, ...contractData }),
         contractNumero: baseContract.numero,
       },
     })

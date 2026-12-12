@@ -185,6 +185,7 @@ export async function POST(request: NextRequest) {
     const signRequestId = created.id
     const contractData = {
       ...baseContract,
+      signatureRecipientEmail: doc.user.email,
       signatureProvider: created.signatureProvider,
       ...(created.fallbackPdfBase64 ? { fallbackPdfBase64: created.fallbackPdfBase64 } : {}),
     }

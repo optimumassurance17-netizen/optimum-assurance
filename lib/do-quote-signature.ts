@@ -151,6 +151,7 @@ export async function openDoQuoteSignature(contractId: string): Promise<OpenDoQu
           primeTtc: contract.premium,
           raisonSociale: clientLabel,
           email,
+          signatureRecipientEmail: email,
           produitLabel: "Devis dommage ouvrage",
           afterSignNextPath: DO_QUOTE_AFTER_SIGN_PATH,
           signatureProvider: created.signatureProvider,

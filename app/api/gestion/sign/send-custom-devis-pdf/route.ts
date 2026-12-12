@@ -361,6 +361,7 @@ export async function POST(request: NextRequest) {
         afterSignNextPath,
       }
     }
+    contractData.signatureRecipientEmail = user.email
     contractData.signatureProvider = created.signatureProvider
     contractData[FALLBACK_PDF_KEY] = created.fallbackPdfBase64
     const qualityPayload: SignatureQualityGatePayload = {
