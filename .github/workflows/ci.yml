@@ -153,6 +153,7 @@ jobs:
         run: |
           npm run test:signature-do
           npx tsx scripts/verify-do-quote-signature-opening.ts
+          npx tsx scripts/verify-do-legacy-payment.ts
 
       - name: Vérification signature interne et reprise de devis
         run: |
