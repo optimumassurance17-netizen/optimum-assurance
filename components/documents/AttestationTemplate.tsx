@@ -11,6 +11,7 @@ import { ConditionsParticulieresNotes } from "@/components/documents/ConditionsP
 import { DECENNALE_SOUS_TRAITANCE_ATTESTATION, decennaleCadreCompletLines } from "@/lib/conditions-particulieres"
 import { COMPANY_BRAND } from "@/lib/legal-branding"
 import { afficherValiditeDecennale } from "@/lib/decennale-validite"
+import { DECENNALE_STAMP } from "@/lib/pdf/decennale/stamp"
 
 interface AttestationTemplateProps {
   numero: string
@@ -121,17 +122,16 @@ export function AttestationTemplate({ numero, verificationUrl, data }: Attestati
       </p>
 
       <div className="print-keep mb-8 grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
-        <div className="rounded-xl border-2 border-[#1e40af] p-4 text-center">
-          <p className="text-[10px] font-bold tracking-wide text-[#1e40af]">
-            TAMPON ASSUREUR
-          </p>
-          <p className="text-[10px] text-[#171717]">
-            OPTIMUM COURTAGE
-            <br />
-            Par délégation
-            <br />
-            ACCELERANT INSURANCE
-          </p>
+        <div
+          className="box-border w-[57mm] max-w-full border-[5px] border-double px-3 py-1 text-center"
+          style={{ color: DECENNALE_STAMP.ink }}
+        >
+          <p className="text-[10px] font-bold tracking-wide">{DECENNALE_STAMP.title}</p>
+          <p className="text-base leading-tight font-bold">{DECENNALE_STAMP.broker}</p>
+          <p className="text-[10px]">{DECENNALE_STAMP.orias}</p>
+          <div className="my-1 border-t" />
+          <p className="text-[10px]">{DECENNALE_STAMP.delegation}</p>
+          <p className="text-xs font-bold">{DECENNALE_STAMP.insurer}</p>
         </div>
         <div>
           <p className="text-xs font-semibold text-[#171717]">Signature autorisée</p>

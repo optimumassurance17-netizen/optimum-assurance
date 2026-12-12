@@ -1,4 +1,4 @@
-import { PDFDocument } from "pdf-lib"
+import { PDFDocument, rgb } from "pdf-lib"
 import { SITE_URL } from "@/lib/site-url"
 import type { InsuranceCertificateData } from "../types"
 import { validateCertificateData } from "../shared/pdfUtils"
@@ -16,6 +16,8 @@ import { DECENNALE_SOUS_TRAITANCE_ATTESTATION, decennaleCadreCompletLines } from
 import { drawClausesPaginated } from "../shared/drawClauses"
 import { appendDecennaleActivityDetailsAnnex } from "./activityDetailsAnnex"
 import { afficherValiditeDecennale } from "@/lib/decennale-validite"
+import { assertDecennaleCertificateLayout } from "./checkCertificateLayout"
+import { DECENNALE_STAMP } from "./stamp"
 
 /**
  * Attestation décennale — RC décennale, articles 1792, QR vérification.
@@ -100,15 +102,6 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
 
   drawTextPdf(page, "Assuré", { x: PDF_PAGE.marginX, y, size: 11, font: fontBold, color: PDF_COLORS.text })
   y -= 14
-  y = drawWrappedText(page, data.clientName, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, fontBold, 10, 13)
-  if (data.siret) {
-    y -= 4
-    y = drawWrappedText(page, `SIRET : ${data.siret}`, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 10, 13)
-  }
-  y -= 8
-  y = drawWrappedText(page, data.address, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 10, 13)
-  y -= 16
-
   /** Hauteur du bloc tampon, du titre jusqu'au-dessus du pied de page. */
   const SIGNATURE_BLOCK_HEIGHT = 90
   const continueAttestation = (subtitle: string) => {
@@ -132,6 +125,15 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
       y -= lineHeight
     }
   }
+
+  drawFlow(data.clientName, fontBold, 10, 13, PDF_COLORS.text, "Assuré")
+  if (data.siret) {
+    y -= 4
+    drawFlow(`SIRET : ${data.siret}`, font, 10, 13, PDF_COLORS.text, "Assuré")
+  }
+  y -= 8
+  drawFlow(data.address, font, 10, 13, PDF_COLORS.text, "Assuré")
+  y -= 16
 
   if (y < PDF_PAGE.marginBottom + 48) continueAttestation("Activités")
   drawTextPdf(page, "Couverture : RC décennale", {
@@ -316,34 +318,35 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
     font,
     color: PDF_COLORS.muted,
   })
-  drawTextPdf(page, "TAMPON ASSUREUR", {
-    x: PDF_PAGE.marginX,
-    y: signatureTopY,
-    size: 9,
-    font: fontBold,
-    color: PDF_COLORS.primary,
+  const { width, outerStroke, innerStroke, borderGap, title, broker, orias, delegation, insurer, inkRgb } = DECENNALE_STAMP
+  const ink = rgb(...inkRgb)
+  const stampX = PDF_PAGE.marginX + outerStroke / 2
+  const stampY = signatureTopY - 55
+  const height = 68
+  const inset = borderGap + (outerStroke + innerStroke) / 2
+  page.drawRectangle({
+    x: stampX, y: stampY, width, height, borderWidth: outerStroke, borderColor: ink,
   })
-  drawTextPdf(page, "OPTIMUM COURTAGE", {
-    x: PDF_PAGE.marginX,
-    y: signatureTopY - 14,
-    size: 8,
-    font,
-    color: PDF_COLORS.muted,
+  page.drawRectangle({
+    x: stampX + inset, y: stampY + inset,
+    width: width - 2 * inset, height: height - 2 * inset, borderWidth: innerStroke, borderColor: ink,
   })
-  drawTextPdf(page, "Par délégation", {
-    x: PDF_PAGE.marginX,
-    y: signatureTopY - 25,
-    size: 8,
-    font,
-    color: PDF_COLORS.muted,
+  const ruleY = signatureTopY - 29
+  page.drawLine({
+    start: { x: stampX + 11, y: ruleY }, end: { x: stampX + width - 11, y: ruleY },
+    thickness: 0.6, color: ink,
   })
-  drawTextPdf(page, "ACCELERANT INSURANCE", {
-    x: PDF_PAGE.marginX,
-    y: signatureTopY - 36,
-    size: 8,
-    font,
-    color: PDF_COLORS.muted,
-  })
+  const stampLine = (text: string, offset: number, size: number, face = font) => {
+    drawTextPdf(page, text, {
+      x: stampX + (width - face.widthOfTextAtSize(text, size)) / 2,
+      y: signatureTopY - offset, font: face, size, color: ink,
+    })
+  }
+  stampLine(title, 0, 8, fontBold)
+  stampLine(broker, 14, 12, fontBold)
+  stampLine(orias, 24, 8)
+  stampLine(delegation, 38, 8)
+  stampLine(insurer, 49, 9, fontBold)
 
   appendDecennaleActivityDetailsAnnex({
     pdfDoc,
@@ -354,5 +357,7 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
     documentLabel: "attestation",
   })
 
-  return finalizeWithFooters(pdfDoc, font, fontBold)
+  const bytes = await finalizeWithFooters(pdfDoc, font, fontBold)
+  await assertDecennaleCertificateLayout(bytes, [{ layout: "platform" }])
+  return bytes
 }

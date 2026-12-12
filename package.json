@@ -4,7 +4,7 @@
   "private": true,
   "packageManager": "npm@10.0.0",
   "engines": {
-    "node": "22.x"
+    "node": ">=22.13.0 <23"
   },
   "browserslist": [
     "chrome >= 111",
@@ -120,6 +120,7 @@
     "next-auth": "^4.24.15",
     "openai": "^6.27.0",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "6.5.438",
     "qrcode": "^1.5.4",
     "qrcode.react": "^4.2.0",
     "react": "19.1.0",

@@ -248,6 +248,29 @@ model Document {
   createdAt            DateTime             @default(now())
   resiliationLogs      ResiliationLog[]
   resiliationRequests  ResiliationRequest[]
+  annualEditions       DecennaleAnnualEdition[]
+}
+
+/// Édition annuelle distincte : le numéro public reste celui du Document.
+model DecennaleAnnualEdition {
+  id                String   @id @default(cuid())
+  documentId        String
+  document          Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  year              Int
+  contractKey       String
+  verificationToken String  @unique
+  confirmedBy       String
+  confirmedAt       DateTime @default(now())
+  snapshot          String?  @db.Text
+  recipient         String?
+  firstAttemptAt    DateTime?
+  nextAttemptAt     DateTime @default(now())
+  sentAt            DateTime?
+  needsReview       Boolean  @default(false)
+
+  @@unique([documentId, year])
+  @@unique([contractKey, year])
+  @@index([year, needsReview, sentAt, nextAttemptAt])
 }
 
 model Payment {

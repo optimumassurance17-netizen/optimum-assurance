@@ -2,6 +2,10 @@ import { notFound } from "next/navigation"
 import { prisma } from "@/lib/prisma"
 import { readDoDocumentAttestation } from "@/lib/do-attestation-facts"
 import { afficherValiditeDecennale, validiteDecennaleEnCours } from "@/lib/decennale-validite"
+import { ANNUAL_END, ANNUAL_START } from "@/lib/decennale-2027"
+import { annualEditionIsActive } from "@/lib/decennale-2027-service"
+import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
+import { parseJsonObject } from "@/lib/decennale-contract-data"
 
 export const dynamic = "force-dynamic"
 export const metadata = {
@@ -28,6 +32,29 @@ export default async function VerificationPage({
   params: Promise<{ token: string }>
 }) {
   const { token } = await params
+
+  if (/^ann-[a-f0-9]{40}$/.test(token)) {
+    const annual = await prisma.decennaleAnnualEdition.findUnique({
+      where: { verificationToken: token },
+      include: { document: { select: { numero: true, userId: true, status: true } } },
+    })
+    if (!annual?.firstAttemptAt || !annual.snapshot) notFound()
+    const data = parseJsonObject(annual.snapshot)
+    const day = calendarDateInParis()
+    const active = await annualEditionIsActive(annual)
+    const status = !active ? "Attestation non valide"
+      : day < ANNUAL_START ? "Attestation à effet au 1er janvier 2027"
+      : day <= ANNUAL_END ? "Attestation valide" : "Attestation périmée"
+    return (
+      <main className="mx-auto my-12 max-w-lg rounded-xl border bg-white p-8 text-slate-900">
+        <h1 className="text-xl font-semibold">{status}</h1>
+        <p className="mt-4">Attestation décennale 2027 — N° {annual.document.numero}</p>
+        {typeof data.raisonSociale === "string" && <p className="mt-2">{data.raisonSociale}</p>}
+        <p className="mt-2">Période de l’édition : du 01/01/2027 au 31/12/2027.</p>
+        <p className="mt-6 text-sm text-slate-600">Optimum Assurance — Vérification d’attestation</p>
+      </main>
+    )
+  }
 
   const document = await prisma.document.findFirst({
     where: {

@@ -3,10 +3,11 @@
  * Chaque composant retourne un <Page> (sans Document) pour être combiné.
  */
 import React from "react"
-import { Page, Text, View, Image } from "@react-pdf/renderer"
+import { Page, Text, View, Image, Link } from "@react-pdf/renderer"
 import { pdfLegalLinksLine } from "@/lib/pdf-legal-links"
 import {
   formatPdfAmount, pdfHelveticaText, pdfTheme, PdfBrandHeader, PdfInvoiceRecipient, PdfInvoiceTable,
+  wrapLongPdfField as wrapLongField,
 } from "@/lib/pdf/react-pdf-brand"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
@@ -18,17 +19,26 @@ import { DECENNALE_SOUS_TRAITANCE_ATTESTATION, decennaleCadreCompletLines, doCad
 import { readDoDocumentAttestation } from "@/lib/do-attestation-facts"
 import { libelleLotsCouverts, normaliserLotsCouverts } from "@/lib/do-options-lots"
 import { factureDoLignes, presenterFactureDecennale } from "@/lib/facture-montants"
+import { DECENNALE_STAMP } from "@/lib/pdf/decennale/stamp"
 
 const GARANTIE_COL = { nom: "42%", plafond: "36%", franchise: "22%" } as const
 const keepWord = (word: string) => [word]
-
-function DecennaleGarantiesPdf({ data }: { data: Record<string, unknown> }) {
+const attestationParagraph = { lineHeight: "13pt", marginBottom: 3 }
+function DecennaleGarantiesPdf({ data, forAttestation = false }: { data: Record<string, unknown>; forAttestation?: boolean }) {
   const rows = decennaleGarantieRows(data)
+  // Les garanties usuelles tiennent en un bloc. Une liste d'ouvrages
+  // exceptionnelle reste sécable pour ne jamais déborder d'une page A4.
+  const keepTable = forAttestation && rows.every((row) =>
+    (row.ouvrages?.reduce((size, ouvrage) => size + Math.max(50, ouvrage.length), 0) ?? 0) <= 400)
   return (
-    <View style={{ marginTop: 10 }}>
-      <Text style={[pdfTheme.h3, { fontSize: 14 }]}>Garanties, montants et franchise</Text>
-      <View style={pdfTheme.tableCard}>
-        <View style={[pdfTheme.tableHeader, { flexDirection: "row", alignItems: "flex-end" }]}>
+    <View wrap={!keepTable} style={{ marginTop: forAttestation ? 4 : 10 }}>
+      <Text minPresenceAhead={forAttestation ? 65 : 0}
+        style={[pdfTheme.h3, { fontSize: 14, ...(forAttestation ? { marginTop: 6, marginBottom: 5 } : {}) }]}>
+        Garanties, montants et franchise
+      </Text>
+      <View style={[pdfTheme.tableCard, { marginTop: forAttestation ? 4 : 8 }]}>
+        <View minPresenceAhead={forAttestation ? 36 : 0} style={[pdfTheme.tableHeader,
+          { flexDirection: "row", alignItems: "flex-end", ...(forAttestation ? { paddingVertical: 6 } : {}) }]}>
           <View style={{ width: GARANTIE_COL.nom, paddingRight: 6 }}>
             <Text style={pdfTheme.tableHeaderText}>Garantie</Text>
           </View>
@@ -46,7 +56,9 @@ function DecennaleGarantiesPdf({ data }: { data: Record<string, unknown> }) {
         {rows.map((row, index) => (
           <View
             key={row.nom}
-            style={[index === rows.length - 1 ? pdfTheme.rowLast : pdfTheme.row, { alignItems: "flex-start" }]}
+            wrap={!forAttestation || !keepTable}
+            style={[index === rows.length - 1 ? pdfTheme.rowLast : pdfTheme.row,
+              { alignItems: "flex-start", ...(forAttestation ? { paddingVertical: 5 } : {}) }]}
           >
             <View style={{ width: GARANTIE_COL.nom, paddingRight: 6 }}>
               <Text style={{ fontSize: 11, fontFamily: "Helvetica-Bold", color: "#0f172a" }} hyphenationCallback={keepWord}>
@@ -118,11 +130,69 @@ function AttestationQrBlock({ dataUri, url }: { dataUri?: string; url?: string }
   )
 }
 
-function CpLines({ lines }: { lines: readonly string[] }) {
+function DecennaleAttestationHeading({ numero, nominative, qr, url, startId }: {
+  numero: string; nominative?: boolean; qr?: string; url?: string; startId?: string
+}) {
+  return (
+    <View wrap={false}>
+      <PdfBrandHeader compact tagline={nominative ? "Attestation décennale nominative" : "Assurance décennale professionnelle"} />
+      <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 10 }}>
+        <View style={{ flex: 1, paddingRight: qr ? 12 : 0 }}>
+          <Text id={startId} style={[pdfTheme.h2, { fontSize: 15, marginTop: 0, marginBottom: 5 }]}>
+            {nominative ? "ATTESTATION D’ASSURANCE NOMINATIVE" : "ATTESTATION D’ASSURANCE"}
+          </Text>
+          <Text hyphenationCallback={wrapLongField} style={{ fontSize: 10, color: "#2563eb", fontFamily: "Helvetica-Bold" }}>N° {numero}</Text>
+          {url ? <Link src={url} style={{ marginTop: 5, fontSize: 8, color: "#1e40af" }}>Vérification en ligne</Link> : null}
+        </View>
+        {/* eslint-disable-next-line jsx-a11y/alt-text -- QR doublé par un lien accessible */}
+        {qr ? <Image src={qr} style={{ width: 68, height: 68 }} /> : null}
+      </View>
+    </View>
+  )
+}
+
+function DecennaleAttestationEmission({ date }: { date?: string }) {
+  const { ink, width, outerStroke, innerStroke, borderGap, title, broker, orias, delegation, insurer } = DECENNALE_STAMP
+  const innerPadding = 3
+  const heading = { fontSize: 8, fontFamily: "Helvetica-Bold", marginBottom: 2 }
+  const detail = { fontSize: 8, color: "#0f172a", lineHeight: "11pt" }
+  const stampText = { color: ink, textAlign: "center" as const }
+  return (
+    <View wrap={false}>
+      <View style={{ flexDirection: "row", marginTop: 11, alignItems: "flex-start", gap: 20 }}>
+        <View style={{ width, flexShrink: 0, borderWidth: outerStroke, borderColor: ink, padding: borderGap }}>
+          <View style={{ borderWidth: innerStroke, borderColor: ink, paddingVertical: innerPadding, paddingHorizontal: 6 }}>
+            <Text style={[heading, stampText, { letterSpacing: 0.6 }]}>{title}</Text>
+            <Text style={[stampText, { fontSize: 12, fontFamily: "Helvetica-Bold", lineHeight: "13pt" }]}>{broker}</Text>
+            <Text style={[stampText, { fontSize: 8, lineHeight: "10pt" }]}>{orias}</Text>
+            <View style={{ borderTopWidth: 0.6, borderTopColor: ink, marginVertical: 2 }} />
+            <Text style={[stampText, { fontSize: 8, lineHeight: "9pt" }]}>{delegation}</Text>
+            <Text style={[stampText, { fontSize: 9, lineHeight: "11pt", fontFamily: "Helvetica-Bold" }]}>{insurer}</Text>
+          </View>
+        </View>
+        <View style={{ flex: 1, paddingTop: outerStroke + borderGap + innerStroke + innerPadding }}>
+          <Text style={{ ...heading, color: "#0f172a" }}>Émission autorisée</Text>
+          <View style={{ borderTopWidth: 1, borderTopColor: "#64748b", paddingTop: 5 }}>
+            <Text style={detail}>Service émission attestations</Text>
+            <Text style={detail}>Optimum Courtage</Text>
+            <Text style={detail}>Par délégation Accelerant Insurance</Text>
+            {date ? <Text style={[detail, { marginTop: 3 }]}>Émis le {date}</Text> : null}
+          </View>
+        </View>
+      </View>
+      <Text style={[pdfTheme.legalText, { marginTop: 10 }]}>{pdfLegalLinksLine()}</Text>
+      <Text style={[pdfTheme.legalText, { marginTop: 6 }]}>
+        Optimum Courtage agit par délégation de Accelerant Insurance.
+      </Text>
+    </View>
+  )
+}
+
+function CpLines({ lines, endId }: { lines: readonly string[]; endId?: string }) {
   return (
     <View style={{ marginTop: 8 }}>
-      {lines.map((line) => (
-        <Text key={line} style={pdfTheme.p}>
+      {lines.map((line, index) => (
+        <Text key={line} id={index === lines.length - 1 ? endId : undefined} style={pdfTheme.p}>
           • {pdfHelveticaText(line)}
         </Text>
       ))}
@@ -130,7 +200,7 @@ function CpLines({ lines }: { lines: readonly string[] }) {
   )
 }
 
-function DecennaleRegimePages({ title, numero }: { title: string; numero: string }) {
+function DecennaleRegimePages({ title, numero, endId }: { title: string; numero: string; endId?: string }) {
   const cpPages = chunkLinesByLength(decennaleCadreCompletLines(), 1400)
   return (
     <>
@@ -141,7 +211,7 @@ function DecennaleRegimePages({ title, numero }: { title: string; numero: string
             {title} — page {index + 1}
           </Text>
           <Text style={pdfTheme.p}>Document n° {numero}</Text>
-          <CpLines lines={chunk} />
+          <CpLines lines={chunk} endId={index === cpPages.length - 1 ? endId : undefined} />
         </Page>
       ))}
     </>
@@ -202,10 +272,10 @@ export function ContratPDFPage({
       <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#1e40af" }]}>N° {numero}</Text>
       <View style={pdfTheme.section}>
         <Text style={pdfTheme.h3}>Article 1 - Parties</Text>
-        <Text style={pdfTheme.p}>L&apos;Assuré : {d.raisonSociale ?? "—"}</Text>
+        <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>L&apos;Assuré : {d.raisonSociale ?? "—"}</Text>
         <Text style={pdfTheme.p}>SIRET : {d.siret ?? "—"}</Text>
         {(d.adresse || d.codePostal || d.ville) && (
-          <Text style={pdfTheme.p}>{[d.adresse, d.codePostal, d.ville].filter(Boolean).join(" ")}</Text>
+          <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>{[d.adresse, d.codePostal, d.ville].filter(Boolean).join(" ")}</Text>
         )}
       </View>
       <View style={pdfTheme.section}>
@@ -216,7 +286,7 @@ export function ContratPDFPage({
       </View>
       <View style={pdfTheme.section}>
         <Text style={pdfTheme.h3}>Article 2 - Activités garanties</Text>
-        <Text style={pdfTheme.p}>{activities.length ? activities.join("\n") : "—"}</Text>
+        <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>{activities.length ? activities.join("\n") : "—"}</Text>
       </View>
       <View style={pdfTheme.section}>
         <Text style={pdfTheme.h3}>Article 4 - Conditions</Text>
@@ -249,9 +319,11 @@ export function ContratPDFPage({
 export function AttestationPDFPage({
   numero,
   data,
+  layoutId,
 }: {
   numero: string
   data: Record<string, unknown>
+  layoutId?: string
 }) {
   const d = data as {
     raisonSociale?: string
@@ -266,6 +338,7 @@ export function AttestationPDFPage({
     reprisePasse?: boolean
     verificationUrl?: string
     verificationQrDataUri?: string
+    dateEmission?: string
   }
   const activities = extractStructuredActivities(d)
   const optimizedExclusions = extractOptimizedExclusionLines(d)
@@ -274,77 +347,42 @@ export function AttestationPDFPage({
   return (
     <>
     <Page size="A4" style={pdfTheme.page}>
-      <PdfBrandHeader tagline="Assurance décennale professionnelle" />
-      <Text style={pdfTheme.h2Center}>ATTESTATION D&apos;ASSURANCE</Text>
-      <Text style={[pdfTheme.subtitleCenter, { color: "#2563eb", fontFamily: "Helvetica-Bold" }]}>N° {numero}</Text>
-      <AttestationQrBlock dataUri={d.verificationQrDataUri} url={d.verificationUrl} />
-      <View style={pdfTheme.attestCard}>
-        <Text style={pdfTheme.p}>La société Optimum Assurance atteste que :</Text>
-        <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#0f172a" }]}>{d.raisonSociale ?? "—"}</Text>
-        <Text style={pdfTheme.p}>SIRET : {d.siret ?? "—"}</Text>
+      <DecennaleAttestationHeading numero={numero} qr={d.verificationQrDataUri} url={d.verificationUrl} startId={layoutId && `${layoutId}-start`} />
+      <View style={[pdfTheme.attestCard, { padding: 14 }]}>
+        <Text style={attestationParagraph}>La société Optimum Assurance atteste que :</Text>
+        <Text hyphenationCallback={wrapLongField} style={[attestationParagraph, { fontFamily: "Helvetica-Bold", color: "#0f172a" }]}>{d.raisonSociale ?? "—"}</Text>
+        <Text style={attestationParagraph}>SIRET : {d.siret ?? "—"}</Text>
         {(d.adresse || d.codePostal || d.ville) && (
-          <Text style={pdfTheme.p}>{[d.adresse, d.codePostal, d.ville].filter(Boolean).join(" ")}</Text>
+          <Text hyphenationCallback={wrapLongField} style={attestationParagraph}>{[d.adresse, d.codePostal, d.ville].filter(Boolean).join(" ")}</Text>
         )}
-        <Text style={pdfTheme.p}>
+        <Text style={attestationParagraph}>
           est garantie au titre de l&apos;assurance responsabilité civile décennale pour les activités :
         </Text>
         {activityLines.map((line, index) => (
-          <Text key={`attestation-activity-${index}`} style={pdfTheme.p}>
+          <Text key={`attestation-activity-${index}`} hyphenationCallback={wrapLongField} style={attestationParagraph}>
             • {line}
           </Text>
         ))}
         {optimizedExclusions.length > 0 && (
-          <Text style={pdfTheme.p}>
+          <Text hyphenationCallback={wrapLongField} style={attestationParagraph}>
             Ne sont pas couverts : {optimizedExclusions.join(" ; ")}
           </Text>
         )}
-        <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold" }]}>{DECENNALE_SOUS_TRAITANCE_ATTESTATION}</Text>
+        <Text style={[attestationParagraph, { fontFamily: "Helvetica-Bold" }]}>{DECENNALE_SOUS_TRAITANCE_ATTESTATION}</Text>
         {validite.reprise ? (
-          <Text style={pdfTheme.p}>Date de reprise du passé : {validite.reprise}</Text>
+          <Text style={attestationParagraph}>Date de reprise du passé : {validite.reprise}</Text>
         ) : null}
-        <Text style={pdfTheme.p}>
+        <Text style={attestationParagraph}>
           Période de validité : du {validite.dateEffet} au {validite.dateEcheance}
         </Text>
-        <Text style={pdfTheme.p}>Renouvelable automatiquement du 01/01 au 31/12 des années suivantes.</Text>
-        <Text style={pdfTheme.p}>Prime annuelle : {formatPdfAmount(d.primeAnnuelle ?? 0)} TTC</Text>
-        <DecennaleGarantiesPdf data={data} />
+        <Text style={attestationParagraph}>Renouvelable automatiquement du 01/01 au 31/12 des années suivantes.</Text>
+        <Text style={attestationParagraph}>Prime annuelle : {formatPdfAmount(d.primeAnnuelle ?? 0)} TTC</Text>
       </View>
-      <View style={{ flexDirection: "row", marginTop: 14, alignItems: "flex-start" }}>
-        <View
-          style={{
-            width: "46%",
-            borderWidth: 1.3,
-            borderColor: "#1e40af",
-            borderRadius: 8,
-            padding: 8,
-            marginRight: "8%",
-          }}
-        >
-          <Text style={{ fontSize: 8, fontFamily: "Helvetica-Bold", color: "#1e40af", marginBottom: 2 }}>
-            TAMPON ASSUREUR
-          </Text>
-          <Text style={{ fontSize: 8, color: "#0f172a", lineHeight: 1.35 }}>
-            OPTIMUM COURTAGE{"\n"}Par délégation{"\n"}ACCELERANT INSURANCE
-          </Text>
-        </View>
-        <View style={{ width: "46%", paddingTop: 8 }}>
-          <Text style={{ fontSize: 9, fontFamily: "Helvetica-Bold", color: "#0f172a", marginBottom: 8 }}>
-            Émission autorisée
-          </Text>
-          <View style={{ borderTopWidth: 1, borderTopColor: "#64748b", paddingTop: 5 }}>
-            <Text style={{ fontSize: 8, color: "#334155" }}>Service émission attestations</Text>
-            <Text style={{ fontSize: 8, color: "#334155" }}>Optimum Courtage</Text>
-            <Text style={{ fontSize: 8, color: "#334155" }}>Par délégation Accelerant Insurance</Text>
-          </View>
-        </View>
-      </View>
-      <Text style={[pdfTheme.legalText, { marginTop: 14 }]}>{pdfLegalLinksLine()}</Text>
-      <Text style={[pdfTheme.legalText, { marginTop: 6 }]}>
-        Optimum Courtage agit par délégation de Accelerant Insurance.
-      </Text>
+      <DecennaleGarantiesPdf data={data} forAttestation />
+      <DecennaleAttestationEmission date={d.dateEmission} />
     </Page>
     <ActivitesDescriptifPages numero={numero} activities={activityLines} />
-    <DecennaleRegimePages title="Conditions particulières" numero={numero} />
+    <DecennaleRegimePages title="Conditions particulières" numero={numero} endId={layoutId && `${layoutId}-end`} />
     </>
   )
 }
@@ -352,9 +390,11 @@ export function AttestationPDFPage({
 export function AttestationNominativePDFPage({
   numero,
   data,
+  layoutId,
 }: {
   numero: string
   data: Record<string, unknown>
+  layoutId?: string
 }) {
   const d = data as {
     raisonSociale?: string
@@ -377,36 +417,33 @@ export function AttestationNominativePDFPage({
   return (
     <>
     <Page size="A4" style={pdfTheme.page}>
-      <PdfBrandHeader tagline="Attestation décennale nominative" />
-      <Text style={pdfTheme.h2Center}>ATTESTATION D&apos;ASSURANCE NOMINATIVE</Text>
-      <Text style={[pdfTheme.subtitleCenter, { color: "#2563eb", fontFamily: "Helvetica-Bold" }]}>N° {numero}</Text>
-      <AttestationQrBlock dataUri={d.verificationQrDataUri} url={d.verificationUrl} />
-      <View style={pdfTheme.attestCard}>
-        <Text style={pdfTheme.p}>La société Optimum Assurance atteste que :</Text>
-        <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#0f172a" }]}>{d.raisonSociale ?? "—"}</Text>
-        <Text style={pdfTheme.p}>SIRET : {d.siret ?? "—"}</Text>
+      <DecennaleAttestationHeading numero={numero} nominative qr={d.verificationQrDataUri} url={d.verificationUrl} startId={layoutId && `${layoutId}-start`} />
+      <View style={[pdfTheme.attestCard, { padding: 14 }]}>
+        <Text style={attestationParagraph}>La société Optimum Assurance atteste que :</Text>
+        <Text hyphenationCallback={wrapLongField} style={[attestationParagraph, { fontFamily: "Helvetica-Bold", color: "#0f172a" }]}>{d.raisonSociale ?? "—"}</Text>
+        <Text style={attestationParagraph}>SIRET : {d.siret ?? "—"}</Text>
         {(d.adresse || d.codePostal || d.ville) && (
-          <Text style={pdfTheme.p}>{[d.adresse, d.codePostal, d.ville].filter(Boolean).join(" ")}</Text>
+          <Text hyphenationCallback={wrapLongField} style={attestationParagraph}>{[d.adresse, d.codePostal, d.ville].filter(Boolean).join(" ")}</Text>
         )}
-        <Text style={pdfTheme.p}>
+        <Text style={attestationParagraph}>
           est garantie au titre de l&apos;assurance responsabilité civile décennale pour les activités :{" "}
           {activities.length ? activities.join(", ") : "—"}
         </Text>
-        <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold" }]}>{DECENNALE_SOUS_TRAITANCE_ATTESTATION}</Text>
-        <Text style={pdfTheme.p}>
+        <Text style={[attestationParagraph, { fontFamily: "Helvetica-Bold" }]}>{DECENNALE_SOUS_TRAITANCE_ATTESTATION}</Text>
+        <Text style={attestationParagraph}>
           Période de validité : du {validite.dateEffet} au {validite.dateEcheance}. Renouvelable automatiquement du 01/01 au 31/12 des années suivantes.
         </Text>
-        <Text style={pdfTheme.p}>Prime annuelle : {formatPdfAmount(d.primeAnnuelle ?? 0)} TTC</Text>
-        <DecennaleGarantiesPdf data={data} />
+        <Text style={attestationParagraph}>Prime annuelle : {formatPdfAmount(d.primeAnnuelle ?? 0)} TTC</Text>
       </View>
 
+      <DecennaleGarantiesPdf data={data} forAttestation />
       <View style={pdfTheme.section}>
-        <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#1e40af" }]}>
+        <Text minPresenceAhead={25} style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#1e40af" }]}>
           Bénéficiaire nominatif
         </Text>
-        <Text style={pdfTheme.p}>Bénéficiaire : {d.beneficiaireNom ?? "—"}</Text>
-        {d.chantierAdresse ? <Text style={pdfTheme.p}>Adresse du chantier : {d.chantierAdresse}</Text> : null}
-        {d.objetMission ? <Text style={pdfTheme.p}>Objet / lot : {d.objetMission}</Text> : null}
+        <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>Bénéficiaire : {d.beneficiaireNom ?? "—"}</Text>
+        {d.chantierAdresse ? <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>Adresse du chantier : {d.chantierAdresse}</Text> : null}
+        {d.objetMission ? <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>Objet / lot : {d.objetMission}</Text> : null}
       </View>
 
       <Text style={[pdfTheme.legalText, { marginTop: 14 }]}>{pdfLegalLinksLine()}</Text>
@@ -415,7 +452,7 @@ export function AttestationNominativePDFPage({
       </Text>
     </Page>
     <ActivitesDescriptifPages numero={numero} activities={activities} />
-    <DecennaleRegimePages title="Conditions particulières" numero={numero} />
+    <DecennaleRegimePages title="Conditions particulières" numero={numero} endId={layoutId && `${layoutId}-end`} />
     </>
   )
 }
@@ -457,8 +494,8 @@ export function AttestationDoPDFPage({
       <AttestationQrBlock dataUri={d.verificationQrDataUri} url={d.verificationUrl} />
       <View style={pdfTheme.attestCard}>
         <Text style={pdfTheme.p}>La société Optimum Assurance atteste que :</Text>
-        <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#0f172a" }]}>{d.raisonSociale ?? "—"}</Text>
-        <Text style={pdfTheme.p}>Adresse de construction : {facts.constructionAddress || "Non renseignée"}</Text>
+        <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#0f172a" }]} hyphenationCallback={wrapLongField}>{d.raisonSociale ?? "—"}</Text>
+        <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>Adresse de construction : {facts.constructionAddress || "Non renseignée"}</Text>
         <Text style={{ fontSize: 14, fontFamily: "Helvetica-Bold", color: "#0f172a", marginBottom: 8 }}>
           Montant des garanties : {guaranteeLabel}
         </Text>
@@ -655,7 +692,7 @@ export function AttestationNonSinistralitePDFPage({
       </Text>
       <Text style={pdfTheme.subtitleCenter}>N° {numero}</Text>
       <View style={pdfTheme.attestCard}>
-        <Text style={pdfTheme.p}>
+        <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>
           {d.motif === "reprise_passe"
             ? `Je soussigné, représentant de ${d.raisonSociale ?? "—"} (SIRET : ${d.siret ?? "—"}), déclare sur l'honneur n'avoir déclaré aucun sinistre du ${formatDate(d.dateDebut ?? "")} au ${formatDate(d.dateFin ?? "")}. Date de reprise du passé : ${formatDate(d.dateDebut ?? "")}.`
             : `La société Optimum Assurance atteste que ${d.raisonSociale ?? "—"} (SIRET : ${d.siret ?? "—"}) n'a déclaré aucun sinistre sur la période du ${formatDate(d.dateDebut ?? "")} au ${formatDate(d.dateFin ?? "")}.`}
@@ -703,7 +740,7 @@ export function DocumentResumePDFPage({
       <PdfBrandHeader tagline={label} />
       <Text style={pdfTheme.h2}>{label}</Text>
       <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold", color: "#1e40af" }]}>N° {numero}</Text>
-      {d.raisonSociale && <Text style={pdfTheme.p}>Client : {d.raisonSociale}</Text>}
+      {d.raisonSociale && <Text style={pdfTheme.p} hyphenationCallback={wrapLongField}>Client : {d.raisonSociale}</Text>}
       {d.primeAnnuelle != null && (
         <Text style={pdfTheme.p}>Prime : {formatPdfAmount(d.primeAnnuelle)} TTC</Text>
       )}
@@ -712,7 +749,7 @@ export function DocumentResumePDFPage({
         <View style={pdfTheme.section}>
           <Text style={pdfTheme.h3}>Activités déclarées</Text>
           {activities.map((activity, index) => (
-            <Text key={`resume-activite-${index}`} style={pdfTheme.p}>
+            <Text key={`resume-activite-${index}`} style={pdfTheme.p} hyphenationCallback={wrapLongField}>
               • {activity}
             </Text>
           ))}

@@ -24,6 +24,8 @@ import { readDoDocumentAttestation } from "@/lib/do-attestation-facts"
 import { normaliserLotsCouverts } from "@/lib/do-options-lots"
 import { factureDecennaleLignes, factureDoLignes } from "@/lib/facture-montants"
 import { finalizeDecennaleCardAttestation } from "@/lib/decennale-paid-attestation"
+import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 
 function generateVerificationToken(): string {
   return randomBytes(16).toString("hex")
@@ -516,7 +518,11 @@ export async function POST(request: NextRequest) {
               console.warn("[webhook] décennale : encaissement confirmé, attestation à vérifier en gestion", payment.id)
             }
           } catch (error) {
-            console.error("[webhook] attestation décennale à reprendre", error instanceof Error ? error.name : "")
+            if (error instanceof CertificateLayoutError) {
+              await recordCertificateLayoutIncident(error, "création après encaissement")
+            } else {
+              console.error("[webhook] attestation décennale à reprendre", error instanceof Error ? error.name : "")
+            }
             retryDecennaleFinalization = true
           }
         }

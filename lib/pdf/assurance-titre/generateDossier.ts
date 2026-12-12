@@ -1,8 +1,9 @@
 import { PDFDocument } from "pdf-lib"
 import { SITE_URL } from "@/lib/site-url"
 import { DEVOIR_CONSEIL_TEXT_BY_PRODUCT, getDevoirConseilLinksLine } from "@/lib/devoir-conseil"
-import { ANTI_FRAUD_LINE, PDF_COLORS, PDF_PAGE } from "@/lib/pdf/shared/pdfLayout"
-import { drawTextPdf, drawWrappedText, formatEuro } from "@/lib/pdf/shared/pdfUtils"
+import { ANTI_FRAUD_LINE, PDF_PAGE } from "@/lib/pdf/shared/pdfLayout"
+import { formatEuro } from "@/lib/pdf/shared/pdfUtils"
+import { drawPrintParagraph } from "@/lib/pdf/shared/printFlow"
 import { drawOptimumHeader } from "@/lib/pdf/shared/drawHeader"
 import { embedStandardFonts } from "@/lib/pdf/shared/initPdf"
 import { finalizeWithFooters } from "@/lib/pdf/shared/finalizePdf"
@@ -21,17 +22,18 @@ export type AssuranceTitreDocumentData = {
   config: AssuranceTitreContractConfig
 }
 
-type DrawState = {
+type DrawPosition = {
   page: import("pdf-lib").PDFPage
   y: number
 }
 
+type DrawState = DrawPosition & { nextPage: () => DrawPosition }
+
 function assureSpace(
   state: DrawState,
-  minY: number,
-  makePage: () => DrawState
+  minY: number
 ): DrawState {
-  if (state.y <= minY) return makePage()
+  if (state.y <= minY) return { ...state, ...state.nextPage() }
   return state
 }
 
@@ -40,14 +42,10 @@ function drawSectionTitle(
   title: string,
   fontBold: import("pdf-lib").PDFFont
 ): DrawState {
-  drawTextPdf(state.page, title, {
-    x: PDF_PAGE.marginX,
-    y: state.y,
-    size: 10.5,
-    font: fontBold,
-    color: PDF_COLORS.text,
-  })
-  return { ...state, y: state.y - 16 }
+  const ready = assureSpace(state, PDF_PAGE.marginBottom + 40)
+  return { ...ready, ...drawPrintParagraph(ready, ready.nextPage, title, {
+    font: fontBold, size: 10.5, lineHeight: 14, gap: 2,
+  }) }
 }
 
 function drawParagraph(
@@ -57,17 +55,7 @@ function drawParagraph(
   size = 9,
   lineHeight = 12
 ): DrawState {
-  const y = drawWrappedText(
-    state.page,
-    text,
-    PDF_PAGE.marginX,
-    state.y,
-    PDF_PAGE.contentWidth,
-    font,
-    size,
-    lineHeight
-  )
-  return { ...state, y: y - 7 }
+  return { ...state, ...drawPrintParagraph(state, state.nextPage, text, { font, size, lineHeight, gap: 7 }) }
 }
 
 function drawRegime(
@@ -77,8 +65,8 @@ function drawRegime(
   fontBold: import("pdf-lib").PDFFont,
   logo: Awaited<ReturnType<typeof loadAccelerantLogoImage>>,
   continuationTitle: string
-): DrawState {
-  const next = drawClausesPaginated({
+) {
+  drawClausesPaginated({
     pdfDoc,
     page: state.page,
     y: state.y,
@@ -88,7 +76,6 @@ function drawRegime(
     clauses: assuranceTitreRegimeLines(),
     continuationTitle,
   })
-  return { page: next.page, y: next.y }
 }
 
 function drawBullets(
@@ -183,7 +170,7 @@ export async function generateAssuranceTitrePolicyPdf(
   const { font, fontBold } = await embedStandardFonts(pdfDoc)
   const accelerantLogo = await loadAccelerantLogoImage(pdfDoc)
 
-  const makePage = () => {
+  const makePage = (continuation = false) => {
     const page = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
     return {
       page,
@@ -192,13 +179,13 @@ export async function generateAssuranceTitrePolicyPdf(
         font,
         fontBold,
         "CONDITIONS PARTICULIERES — Assurance titre",
-        "Parcours digital — proposition signee et contractualisee",
+        continuation ? "Suite des conditions particulières" : "Parcours digital — proposition signee et contractualisee",
         accelerantLogo
       ),
     }
   }
 
-  let state = makePage()
+  let state: DrawState = { ...makePage(), nextPage: () => makePage(true) }
   state = drawParagraph(state, `Référence contrat : ${data.referenceContrat}`, fontBold, 10, 13)
   state = drawParagraph(
     state,
@@ -208,20 +195,20 @@ export async function generateAssuranceTitrePolicyPdf(
     12
   )
 
-  state = assureSpace(state, 190, makePage)
+  state = assureSpace(state, 190)
   state = drawSectionTitle(state, "Identité du dossier", fontBold)
   state = drawBullets(state, buildIdentityLines(data), font)
 
-  state = assureSpace(state, 190, makePage)
+  state = assureSpace(state, 190)
   state = drawSectionTitle(state, "Actif immobilier et contexte", fontBold)
   state = drawBullets(state, buildPropertyLines(data.config), font)
   state = drawBullets(state, buildRiskSummary(data.config), font)
 
-  state = assureSpace(state, 190, makePage)
+  state = assureSpace(state, 190)
   state = drawSectionTitle(state, "Garantie et conditions", fontBold)
   state = drawBullets(state, buildGuaranteeLines(data.config), font)
 
-  state = assureSpace(state, 170, makePage)
+  state = assureSpace(state, 170)
   state = drawSectionTitle(state, "Prime et règlement", fontBold)
   state = drawBullets(
     state,
@@ -233,7 +220,7 @@ export async function generateAssuranceTitrePolicyPdf(
     font
   )
 
-  state = assureSpace(state, 150, makePage)
+  state = assureSpace(state, 150)
   state = drawParagraph(
     state,
     `Devoir de conseil : ${DEVOIR_CONSEIL_TEXT_BY_PRODUCT.assurance_titre.contenu}`,
@@ -261,20 +248,17 @@ export async function generateAssuranceTitreCertificatePdf(
   const pdfDoc = await PDFDocument.create()
   const { font, fontBold } = await embedStandardFonts(pdfDoc)
   const accelerantLogo = await loadAccelerantLogoImage(pdfDoc)
-  const page = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
-
-  let state: DrawState = {
-    page,
-    y: drawOptimumHeader(
+  const makePage = (continuation = false): DrawPosition => {
+    const page = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
+    return {
       page,
-      font,
-      fontBold,
-      "ATTESTATION DE GARANTIE — Assurance titre",
-      "Document émis après signature et enregistrement du paiement",
-      accelerantLogo
-    ),
+      y: drawOptimumHeader(page, font, fontBold, "ATTESTATION DE GARANTIE — Assurance titre",
+        continuation ? "Suite de l’attestation" : "Document émis après signature et enregistrement du paiement",
+        accelerantLogo),
+    }
   }
 
+  let state: DrawState = { ...makePage(), nextPage: () => makePage(true) }
   state = drawParagraph(state, `Contrat : ${data.referenceContrat}`, fontBold, 10, 13)
   state = drawParagraph(state, `Souscripteur : ${data.clientName}`, font, 9, 12)
   state = drawParagraph(

@@ -75,6 +75,8 @@ export async function sendEmail(params: {
   replyTo?: string
   /** Désactive logo + pied de page (cas exceptionnels). */
   skipBranding?: boolean
+  /** Envoi rejouable : expéditeur .fr vérifié et fixe, même clé et contenu dans la fenêtre Resend. */
+  idempotencyKey?: string
 }): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) {
@@ -114,11 +116,13 @@ export async function sendEmail(params: {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        ...(params.idempotencyKey ? { "Idempotency-Key": params.idempotencyKey } : {}),
       },
       body: payloadFor(from),
+      ...(params.idempotencyKey ? { signal: AbortSignal.timeout(8000) } : {}),
     })
 
-  const from = resolveFromAddress()
+  const from = params.idempotencyKey ? FALLBACK_FROM : resolveFromAddress()
   let res = await post(from)
   if (!res.ok && from !== FALLBACK_FROM) {
     const text = await res.text()

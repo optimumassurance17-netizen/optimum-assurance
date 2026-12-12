@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
-import { renderToBuffer } from "@react-pdf/renderer"
-import React from "react"
 import { isAdmin } from "@/lib/admin"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import { DocumentsCombinedPDF } from "@/components/pdf/DocumentsCombinedPDF"
 import {
   LOCAL_SIGNED_DOCUMENT_TYPE,
   LOCAL_SIGNED_PDF_KEY,
@@ -16,8 +13,9 @@ import {
 import { pdfBytesResponse } from "@/lib/esign/pdf-bytes-response"
 import { qrCodePngDataUri } from "@/lib/qr-pdf"
 import { SITE_URL } from "@/lib/site-url"
-
-const QR_ENABLED_TYPES = new Set(["attestation", "attestation_nominative", "attestation_do"])
+import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
+import { prepareCheckedDecennaleCertificate, renderCheckedDocumentPdf } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 export async function GET(
   request: Request,
@@ -61,7 +59,16 @@ export async function GET(
 
     data = stripSignatureBinaries(data)
 
-    if (QR_ENABLED_TYPES.has(document.type) && document.verificationToken) {
+    if (document.type === "attestation" || document.type === "attestation_nominative") {
+      const pdf = await prepareCheckedDecennaleCertificate({
+        numero: document.numero, data, verificationToken: document.verificationToken,
+        nominative: document.type === "attestation_nominative",
+      })
+      const filename = `${document.numero.replace(/[^A-Za-z0-9._-]/g, "") || "attestation"}.pdf`
+      return pdfBytesResponse(pdf, filename, inline ? "inline" : "attachment")
+    }
+
+    if (document.type === "attestation_do" && document.verificationToken) {
       const verificationUrl = `${SITE_URL.replace(/\/+$/, "")}/v/${document.verificationToken}`
       data.verificationUrl = verificationUrl
       try {
@@ -71,11 +78,7 @@ export async function GET(
       }
     }
 
-    const pdfElement = React.createElement(DocumentsCombinedPDF, {
-      documents: [{ id: document.id, type: document.type, numero: document.numero, data }],
-    })
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- renderToBuffer attend un Document react-pdf
-    const pdfBuffer = await renderToBuffer(pdfElement as any)
+    const pdfBuffer = await renderCheckedDocumentPdf([{ id: document.id, type: document.type, numero: document.numero, data }])
     const filename = `${document.numero.replace(/[^A-Za-z0-9._-]/g, "") || "document"}.pdf`
     return new NextResponse(Buffer.from(pdfBuffer), {
       status: 200,
@@ -86,6 +89,10 @@ export async function GET(
       },
     })
   } catch (error) {
+    if (error instanceof CertificateLayoutError) {
+      await recordCertificateLayoutIncident(error, "téléchargement individuel", (await params).id)
+      return NextResponse.json({ error: error.message }, { status: 422 })
+    }
     console.error("[documents/:id/pdf] GET", error)
     return NextResponse.json({ error: "Erreur lors de la génération du PDF" }, { status: 500 })
   }

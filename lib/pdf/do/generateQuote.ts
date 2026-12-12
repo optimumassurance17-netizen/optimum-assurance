@@ -7,7 +7,8 @@ import { loadAccelerantLogoImage } from "../shared/accelerantLogo"
 import { finalizeWithFooters } from "../shared/finalizePdf"
 import { drawOptimumHeader } from "../shared/drawHeader"
 import { ANTI_FRAUD_LINE, PDF_COLORS, PDF_PAGE } from "../shared/pdfLayout"
-import { drawTextPdf, drawWrappedText, formatEuro, formatGeneratedAt } from "../shared/pdfUtils"
+import { drawTextPdf, formatEuro, formatGeneratedAt } from "../shared/pdfUtils"
+import { createPrintFlow } from "../shared/printFlow"
 import { doConstructionAddressLine, doGuaranteeAmountLine } from "@/lib/do-attestation-facts"
 import {
   DEVOIR_CONSEIL_TITLE,
@@ -26,179 +27,40 @@ export async function generateDOQuote(data: InsuranceData): Promise<Uint8Array> 
 
   const pdfDoc = await PDFDocument.create()
   const { font, fontBold } = await embedStandardFonts(pdfDoc)
-  const page = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
   const accelerantLogo = await loadAccelerantLogoImage(pdfDoc)
 
-  let y = drawOptimumHeader(
-    page,
-    font,
-    fontBold,
-    "DEVIS — Assurance dommages-ouvrage",
-    "Construction / maître d’ouvrage",
-    accelerantLogo
-  )
-
-  drawTextPdf(page, `N° ${data.contractNumber}`, {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 10,
-    font: fontBold,
-    color: PDF_COLORS.text,
+  const info = createPrintFlow({
+    pdf: pdfDoc, font, bold: fontBold, logo: accelerantLogo,
+    title: "DEVIS — Assurance dommages-ouvrage", reference: "Construction / maître d’ouvrage",
   })
-  y -= 14
-  drawTextPdf(page, `Émis le ${formatGeneratedAt(data.createdAt)}`, {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 9,
-    font,
-    color: PDF_COLORS.muted,
-  })
-  y -= 22
-
-  y = drawWrappedText(
-    page,
-    "Assureur : Accelerant Insurance — Distribution : Optimum Courtage (ORIAS LPS 28931947).",
-    PDF_PAGE.marginX,
-    y,
-    PDF_PAGE.contentWidth,
-    font,
-    9,
-    12,
-    PDF_COLORS.muted
-  )
-  y -= 16
-
-  drawTextPdf(page, "Maître d'ouvrage / client", {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 11,
-    font: fontBold,
-    color: PDF_COLORS.text,
-  })
-  y -= 14
-  y = drawWrappedText(page, data.clientName, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, fontBold, 10, 13)
-  y -= 8
-  y = drawWrappedText(page, data.address, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 10, 13)
-  y -= 18
-
-  drawTextPdf(page, "Opération de construction", {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 11,
-    font: fontBold,
-    color: PDF_COLORS.text,
-  })
-  y -= 14
-  y = drawWrappedText(page, data.projectName!, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, fontBold, 10, 13)
-  y -= 8
-  y = drawWrappedText(
-    page,
-    doConstructionAddressLine(data.projectAddress),
-    PDF_PAGE.marginX,
-    y,
-    PDF_PAGE.contentWidth,
-    font,
-    10,
-    13
-  )
-  y -= 8
-  y = drawWrappedText(
-    page,
-    doGuaranteeAmountLine(data.constructionCost, formatEuro),
-    PDF_PAGE.marginX,
-    y,
-    PDF_PAGE.contentWidth,
-    fontBold,
-    14,
-    18
-  )
+  const small = { size: 9, lineHeight: 12, color: PDF_COLORS.muted }
+  const legal = { size: 8, lineHeight: 11, color: PDF_COLORS.muted }
+  info.text(`N° ${data.contractNumber}`, { bold: true, gap: 0 })
+  info.text(`Émis le ${formatGeneratedAt(data.createdAt)}`, { ...small, gap: 10 })
+  info.text("Assureur : Accelerant Insurance — Distribution : Optimum Courtage (ORIAS LPS 28931947).", { ...small, gap: 16 })
+  info.heading("Maître d'ouvrage / client")
+  info.text(data.clientName, { bold: true, gap: 8 })
+  info.text(data.address, { gap: 18 })
+  info.heading("Opération de construction")
+  info.text(data.projectName!, { bold: true, gap: 8 })
+  info.text(doConstructionAddressLine(data.projectAddress), { gap: 8 })
+  info.text(doGuaranteeAmountLine(data.constructionCost, formatEuro), { size: 14, bold: true, gap: 8 })
   if (data.constructionNature) {
-    y -= 8
-    y = drawWrappedText(
-      page,
-      `Nature des travaux : ${data.constructionNature}`,
-      PDF_PAGE.marginX,
-      y,
-      PDF_PAGE.contentWidth,
-      font,
-      10,
-      13
-    )
+    info.text(`Nature des travaux : ${data.constructionNature}`, { gap: 18 })
   }
-  y -= 18
-
-  drawTextPdf(page, "Prime TTC (indicative)", {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 11,
-    font: fontBold,
-    color: PDF_COLORS.text,
-  })
-  y -= 14
-  drawTextPdf(page, formatEuro(data.premium), {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 12,
-    font: fontBold,
-    color: PDF_COLORS.primary,
-  })
-  y -= 16
-  drawTextPdf(page, "Franchise : aucune (garantie obligatoire DO).", {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 9,
-    font,
-    color: PDF_COLORS.muted,
-  })
-  y -= 14
-  drawTextPdf(
-    page,
-    "Protection juridique : défense/recours selon les conditions contractuelles applicables.",
-    {
-      x: PDF_PAGE.marginX,
-      y,
-      size: 9,
-      font,
-      color: PDF_COLORS.muted,
-    }
-  )
-  y -= 20
-
-  drawTextPdf(page, `Validité du devis : ${DO_QUOTE_VALIDITY_DAYS} jours à compter de la date d'émission.`, {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 9,
-    font: fontBold,
-    color: PDF_COLORS.text,
-  })
-  y -= 14
-  y = drawWrappedText(
-    page,
-    "Devis non contractuel soumis à validation assureur.",
-    PDF_PAGE.marginX,
-    y,
-    PDF_PAGE.contentWidth,
-    fontBold,
-    10,
-    13,
-    PDF_COLORS.primary
-  )
-  y -= 12
-  y = drawWrappedText(page, ANTI_FRAUD_LINE, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 9, 12, PDF_COLORS.muted)
-  y -= 14
-  y = drawWrappedText(
-    page,
+  info.heading("Prime TTC (indicative)")
+  info.text(formatEuro(data.premium), { size: 12, bold: true, color: PDF_COLORS.primary })
+  info.text("Franchise : aucune (garantie obligatoire DO).", small)
+  info.text("Protection juridique : défense/recours selon les conditions contractuelles applicables.", { ...small, gap: 8 })
+  info.text(`Validité du devis : ${DO_QUOTE_VALIDITY_DAYS} jours à compter de la date d'émission.`, { size: 9, bold: true })
+  info.text("Devis non contractuel soumis à validation assureur.", { bold: true, color: PDF_COLORS.primary, gap: 12 })
+  info.text(ANTI_FRAUD_LINE, { ...small, gap: 14 })
+  info.text(
     `CG dommage ouvrage : ${SITE_URL}/conditions-generales-dommage-ouvrage — CGV : ${SITE_URL}/cgv — attestations : ${SITE_URL}/conditions-attestations`,
-    PDF_PAGE.marginX,
-    y,
-    PDF_PAGE.contentWidth,
-    font,
-    8,
-    11,
-    PDF_COLORS.muted
+    legal
   )
 
-  // Page 2 : annexe informative détaillée
+  // L’annexe informative commence sur une nouvelle page.
   const page2 = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
   let y2 = drawOptimumHeader(
     page2,
@@ -228,46 +90,22 @@ export async function generateDOQuote(data: InsuranceData): Promise<Uint8Array> 
     clauses: doPropositionDetailLines({ activities: data.activities, mode: "proposition" }),
     continuationTitle: "DEVIS DO — opération (suite)",
   })
-  let detailPage = details.page
-  y2 = details.y
-  if (y2 < 180) {
-    detailPage = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
-    y2 = drawOptimumHeader(detailPage, font, fontBold, "DEVIS DO — opération (suite)", "", accelerantLogo)
-  }
-
-  y2 -= 2
-  y2 = drawWrappedText(detailPage, DEVOIR_CONSEIL_TITLE, PDF_PAGE.marginX, y2, PDF_PAGE.contentWidth, fontBold, 10, 13)
-  y2 -= 6
-  y2 = drawWrappedText(detailPage, DEVOIR_CONSEIL_DO_TEXT, PDF_PAGE.marginX, y2, PDF_PAGE.contentWidth, font, 9, 12)
-  y2 -= 6
-  y2 = drawWrappedText(detailPage, DEVOIR_CONSEIL_LINKS_LINE, PDF_PAGE.marginX, y2, PDF_PAGE.contentWidth, font, 8, 11, PDF_COLORS.muted)
-  y2 -= 10
-
-  y2 = drawWrappedText(
-    detailPage,
+  const tail = createPrintFlow({
+    pdf: pdfDoc, font, bold: fontBold, logo: accelerantLogo,
+    initial: details, title: "DEVIS DO — opération", reference: data.contractNumber,
+  })
+  tail.heading(DEVOIR_CONSEIL_TITLE)
+  tail.text(DEVOIR_CONSEIL_DO_TEXT, { size: 9, lineHeight: 12, gap: 6 })
+  tail.text(DEVOIR_CONSEIL_LINKS_LINE, { ...legal, gap: 10 })
+  tail.text(
     "Important : ce devis ne vaut pas contrat ni attestation. La couverture débute après validation du risque et émission des pièces contractuelles.",
-    PDF_PAGE.marginX,
-    y2,
-    PDF_PAGE.contentWidth,
-    fontBold,
-    9,
-    12,
-    PDF_COLORS.primary
+    { size: 9, lineHeight: 12, bold: true, color: PDF_COLORS.primary, gap: 10 }
   )
-  y2 -= 10
-  y2 = drawWrappedText(
-    detailPage,
+  tail.text(
     `Références : ${SITE_URL}/conditions-generales-dommage-ouvrage — ${SITE_URL}/cgv — ${SITE_URL}/conditions-attestations`,
-    PDF_PAGE.marginX,
-    y2,
-    PDF_PAGE.contentWidth,
-    font,
-    8,
-    11,
-    PDF_COLORS.muted
+    { ...legal, gap: 10 }
   )
-  y2 -= 10
-  drawWrappedText(detailPage, ANTI_FRAUD_LINE, PDF_PAGE.marginX, y2, PDF_PAGE.contentWidth, font, 8, 11, PDF_COLORS.muted)
+  tail.text(ANTI_FRAUD_LINE, legal)
 
   const cpPage = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
   const cpY = drawOptimumHeader(

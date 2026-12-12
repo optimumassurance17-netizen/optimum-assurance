@@ -4,6 +4,8 @@ import { authOptions } from "@/lib/auth"
 import { isAdmin } from "@/lib/admin"
 import { asJsonObject } from "@/lib/json-object"
 import { authorizeDecennaleReprisePasse } from "@/lib/decennale-reprise-passe-service"
+import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 
 export async function POST(
   request: NextRequest,
@@ -26,6 +28,10 @@ export async function POST(
     }
     return NextResponse.json(result)
   } catch (error) {
+    if (error instanceof CertificateLayoutError) {
+      await recordCertificateLayoutIncident(error, "création après reprise du passé")
+      return NextResponse.json({ error: error.message }, { status: 422 })
+    }
     console.error("[gestion/clients/:id/reprise-passe] POST", error)
     return NextResponse.json(
       { error: "Erreur lors de l'autorisation de la reprise du passé." },

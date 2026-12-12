@@ -4,6 +4,26 @@ import { PDF_COLORS, PDF_PAGE } from "./pdfLayout"
 import { wrapLines } from "./pdfUtils"
 import { sanitizeForPdfLib } from "./sanitizePdfText"
 
+type PrintPosition = { page: PDFPage; y: number }
+
+/** Un paragraphe variable utilise des pages de suite sans empiéter sur le pied. */
+export function drawPrintParagraph(
+  { page, y }: PrintPosition,
+  nextPage: () => PrintPosition,
+  value: string,
+  options: { font: PDFFont; size: number; lineHeight: number; gap?: number; color?: Color }
+): PrintPosition {
+  const { font, size, lineHeight, gap = 4, color = PDF_COLORS.text } = options
+  for (const paragraph of value.split(/\r?\n/)) {
+    for (const line of wrapLines(sanitizeForPdfLib(paragraph), PDF_PAGE.contentWidth, font, size)) {
+      if (y - lineHeight < PDF_PAGE.marginBottom) ({ page, y } = nextPage())
+      if (line) page.drawText(line, { x: PDF_PAGE.marginX, y, size, font, color })
+      y -= lineHeight
+    }
+  }
+  return { page, y: y - gap }
+}
+
 /** Flux A4 du corps, avec dégagement pour le pied de page et reprise de l'en-tête. */
 export function createPrintFlow(input: {
   pdf: PDFDocument
@@ -12,34 +32,37 @@ export function createPrintFlow(input: {
   title: string
   reference: string
   logo: PDFImage | null
+  initial?: PrintPosition
   firstPageIntro?: (page: PDFPage, y: number) => number
 }) {
   const { pdf, font, bold, logo, title, reference } = input
-  let page = pdf.addPage([PDF_PAGE.width, PDF_PAGE.height])
-  let y = drawOptimumHeader(page, font, bold, title, reference, logo)
+  let page = input.initial?.page ?? pdf.addPage([PDF_PAGE.width, PDF_PAGE.height])
+  let y = input.initial?.y ?? drawOptimumHeader(page, font, bold, title, reference, logo)
   if (input.firstPageIntro) y = input.firstPageIntro(page, y)
   const x = PDF_PAGE.marginX
   const right = x + PDF_PAGE.contentWidth
 
+  function nextPage() {
+    const page = pdf.addPage([PDF_PAGE.width, PDF_PAGE.height])
+    return { page, y: drawOptimumHeader(page, font, bold, `${title} (suite)`, reference, logo) }
+  }
+
   function ensureSpace(height: number) {
     if (y - height >= PDF_PAGE.marginBottom) return false
-    page = pdf.addPage([PDF_PAGE.width, PDF_PAGE.height])
-    y = drawOptimumHeader(page, font, bold, `${title} (suite)`, reference, logo)
+    const next = nextPage()
+    page = next.page
+    y = next.y
     return true
   }
 
-  function text(value: string, options: { size?: number; bold?: boolean; gap?: number; color?: Color } = {}) {
+  function text(value: string, options: { size?: number; lineHeight?: number; bold?: boolean; gap?: number; color?: Color } = {}) {
     const size = options.size ?? 10
-    const face = options.bold ? bold : font
-    const leading = size + 4
-    for (const paragraph of value.split(/\r?\n/)) {
-      for (const line of wrapLines(sanitizeForPdfLib(paragraph), PDF_PAGE.contentWidth, face, size)) {
-        ensureSpace(leading)
-        if (line) page.drawText(line, { x, y, size, font: face, color: options.color ?? PDF_COLORS.text })
-        y -= leading
-      }
-    }
-    y -= options.gap ?? 4
+    const next = drawPrintParagraph({ page, y }, nextPage, value, {
+      font: options.bold ? bold : font, size, lineHeight: options.lineHeight ?? size + 4,
+      gap: options.gap, color: options.color,
+    })
+    page = next.page
+    y = next.y
   }
 
   function heading(value: string) {

@@ -146,16 +146,13 @@ const brandStyles = StyleSheet.create({
   },
 })
 
-export function PdfBrandHeader({ tagline }: { tagline: string }) {
+export function PdfBrandHeader({ tagline, compact = false }: { tagline: string; compact?: boolean }) {
   const accelerantLogoUri = getAccelerantLogoDataUriSync()
+  // eslint-disable-next-line jsx-a11y/alt-text -- @react-pdf/Image : logo marque
+  const logo = accelerantLogoUri ? <Image src={accelerantLogoUri} style={brandStyles.logoImage} /> : null
   return (
-    <View style={brandStyles.header} wrap={false}>
-      {accelerantLogoUri ? (
-        <View style={brandStyles.logoWrap}>
-          {/* eslint-disable-next-line jsx-a11y/alt-text -- @react-pdf/Image : logo marque */}
-          <Image src={accelerantLogoUri} style={brandStyles.logoImage} />
-        </View>
-      ) : null}
+    <View style={[brandStyles.header, { marginBottom: compact ? 12 : 18 }]} wrap={false}>
+      {logo && !compact ? <View style={brandStyles.logoWrap}>{logo}</View> : null}
       <View style={brandStyles.brandRow}>
         <View style={brandStyles.monogram}>
           <Text style={brandStyles.monogramLetter}>O</Text>
@@ -164,6 +161,7 @@ export function PdfBrandHeader({ tagline }: { tagline: string }) {
           <Text style={brandStyles.brandName}>Optimum Assurance</Text>
           <Text style={brandStyles.brandMeta}>{LEGAL_ORIAS_LINE}</Text>
         </View>
+        {compact ? logo : null}
       </View>
       <View style={brandStyles.accentBar} />
       <Text style={brandStyles.tagline}>{tagline}</Text>
@@ -187,6 +185,10 @@ export function formatPdfAmount(value: number): string {
 export function hyphenatePdfField(word: string): string[] {
   // Les références et adresses peuvent contenir un bloc sans espace plus large que la page.
   return word.match(/.{1,24}/gu) ?? [word]
+}
+
+export function wrapLongPdfField(word: string): string[] {
+  return word.length > 45 ? hyphenatePdfField(word) : [word]
 }
 
 export function PdfInvoiceRecipient({ name, siret, email, address }: {

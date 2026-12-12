@@ -12,6 +12,7 @@ async function main() {
     localSignedPdfBase64: "ZXhlbXBsZQ==",
   }
   const contract = { id: "doc1", numero: "CTR-2026-1", data: JSON.stringify(terms) }
+  let invalidLayout = false
   const created: Array<{ numero: string; data: string; verificationToken: string }> = []
   let serialized: Promise<unknown> = Promise.resolve()
   let settled: { molliePaymentId: string; metadata: string } | null = null
@@ -20,7 +21,9 @@ async function main() {
     $queryRaw: async (sql: TemplateStringsArray, _pattern: string, _replacement: string, userId: string, numero: string) => {
       assert.match(sql.join("?"), /regexp_replace/)
       return userId === "owner" && numero === contract.numero
-        ? [{ ...contract, data: JSON.stringify({ ...terms, localSignedPdfBase64: "" }) }]
+        ? [{ ...contract, data: JSON.stringify({ ...terms, localSignedPdfBase64: "",
+          ...(invalidLayout ? { siret: "9".repeat(220) } : {}),
+        }) }]
         : []
     },
     document: {
@@ -68,6 +71,10 @@ async function main() {
     paidAt, amount: payment.amount, periodicite: payment.periodicite,
   }
   assert.equal(await finalizeDecennaleCardAttestation({ ...input, userId: "other" }), "review")
+  invalidLayout = true
+  await assert.rejects(() => finalizeDecennaleCardAttestation(input), /contrôle de mise en page/)
+  assert.equal(created.length, 0)
+  invalidLayout = false
   assert.deepEqual(await Promise.all([
     finalizeDecennaleCardAttestation(input),
     finalizeDecennaleCardAttestation(input),

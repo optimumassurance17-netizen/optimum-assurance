@@ -17,6 +17,9 @@ import {
 } from "@/lib/insurance-contract-activities"
 import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
 import { afficherValiditeDecennale } from "@/lib/decennale-validite"
+import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
+import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 function generateVerificationToken(): string {
   return randomBytes(16).toString("hex")
@@ -216,13 +219,15 @@ export async function POST(
       generatedAt: new Date().toISOString(),
     }
 
+    const verificationToken = generateVerificationToken()
+    await prepareCheckedDecennaleCertificate({ numero, data: payload, verificationToken })
     const document = await prisma.document.create({
       data: {
         userId: user.id,
         type: "attestation",
         numero,
         data: JSON.stringify(payload),
-        verificationToken: generateVerificationToken(),
+        verificationToken,
         status: "valide",
       },
       select: {
@@ -271,6 +276,10 @@ export async function POST(
       document,
     })
   } catch (error) {
+    if (error instanceof CertificateLayoutError) {
+      await recordCertificateLayoutIncident(error, "création depuis la fiche client")
+      return NextResponse.json({ error: error.message }, { status: 422 })
+    }
     console.error("[gestion/clients/:id/attestation-decennale] POST", error)
     return NextResponse.json(
       { error: "Erreur lors de la génération de l'attestation décennale." },

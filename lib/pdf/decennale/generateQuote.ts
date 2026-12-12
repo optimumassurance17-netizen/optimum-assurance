@@ -7,7 +7,8 @@ import { loadAccelerantLogoImage } from "../shared/accelerantLogo"
 import { finalizeWithFooters } from "../shared/finalizePdf"
 import { drawOptimumHeader } from "../shared/drawHeader"
 import { ANTI_FRAUD_LINE, PDF_COLORS, PDF_PAGE } from "../shared/pdfLayout"
-import { drawTextPdf, drawWrappedText, formatEuro, formatGeneratedAt } from "../shared/pdfUtils"
+import { drawTextPdf, formatEuro, formatGeneratedAt } from "../shared/pdfUtils"
+import { createPrintFlow } from "../shared/printFlow"
 import { DEVOIR_CONSEIL_USEFUL_LINKS_LINE, getDevoirConseilText } from "@/lib/devoir-conseil"
 import { DECENNALE_CLAUSE_BLOCS } from "@/lib/decennale-legal-clauses"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
@@ -30,145 +31,36 @@ export async function generateDecennaleQuote(data: InsuranceData): Promise<Uint8
 
   const pdfDoc = await PDFDocument.create()
   const { font, fontBold } = await embedStandardFonts(pdfDoc)
-  const page = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
   const accelerantLogo = await loadAccelerantLogoImage(pdfDoc)
-
-  let y = drawOptimumHeader(
-    page,
-    font,
-    fontBold,
-    "DEVIS — Assurance responsabilité civile décennale",
-    "Assurance décennale professionnelle",
-    accelerantLogo
-  )
-
-  drawTextPdf(page, `N° ${data.contractNumber}`, {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 10,
-    font: fontBold,
-    color: PDF_COLORS.text,
+  const info = createPrintFlow({
+    pdf: pdfDoc, font, bold: fontBold, logo: accelerantLogo,
+    title: "DEVIS — Assurance responsabilité civile décennale",
+    reference: "Assurance décennale professionnelle",
   })
-  y -= 14
-  drawTextPdf(page, `Émis le ${formatGeneratedAt(data.createdAt)}`, {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 9,
-    font,
-    color: PDF_COLORS.muted,
-  })
-  y -= 22
-
-  y = drawWrappedText(
-    page,
-    "Assureur : Accelerant Insurance — Distribution : Optimum Courtage (ORIAS LPS 28931947).",
-    PDF_PAGE.marginX,
-    y,
-    PDF_PAGE.contentWidth,
-    font,
-    9,
-    12,
-    PDF_COLORS.muted
-  )
-  y -= 16
-
-  drawTextPdf(page, "Client", { x: PDF_PAGE.marginX, y, size: 11, font: fontBold, color: PDF_COLORS.text })
-  y -= 14
-  y = drawWrappedText(page, data.clientName, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, fontBold, 10, 13)
-  if (data.siret) {
-    y -= 4
-    y = drawWrappedText(page, `SIRET : ${data.siret}`, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 10, 13)
-  }
-  y -= 8
-  y = drawWrappedText(page, data.address, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 10, 13)
-  y -= 18
-
-  drawTextPdf(page, "Activités déclarées", {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 11,
-    font: fontBold,
-    color: PDF_COLORS.text,
-  })
-  y -= 14
-  y = drawWrappedText(
-    page,
-    activities.join("\n"),
-    PDF_PAGE.marginX,
-    y,
-    PDF_PAGE.contentWidth,
-    font,
-    10,
-    13
-  )
-  y -= 18
-
-  drawTextPdf(page, "Prime TTC (indicative)", {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 11,
-    font: fontBold,
-    color: PDF_COLORS.text,
-  })
-  y -= 14
-  page.drawText(formatEuro(data.premium), {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 12,
-    font: fontBold,
-    color: PDF_COLORS.primary,
-  })
-  y -= 20
-
-  drawTextPdf(
-    page,
-    "Protection juridique : garantie défense/recours selon les conditions contractuelles.",
-    {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 9,
-    font,
-    color: PDF_COLORS.muted,
-    }
-  )
-  y -= 18
-
-  drawTextPdf(page, `Validité du devis : ${QUOTE_VALIDITY_DAYS} jours à compter de la date d'émission.`, {
-    x: PDF_PAGE.marginX,
-    y,
-    size: 9,
-    font: fontBold,
-    color: PDF_COLORS.text,
-  })
-  y -= 14
-  y = drawWrappedText(
-    page,
-    "Devis non contractuel soumis à validation assureur.",
-    PDF_PAGE.marginX,
-    y,
-    PDF_PAGE.contentWidth,
-    fontBold,
-    10,
-    13,
-    PDF_COLORS.primary
-  )
-  y -= 12
-  y = drawWrappedText(page, ANTI_FRAUD_LINE, PDF_PAGE.marginX, y, PDF_PAGE.contentWidth, font, 9, 12, PDF_COLORS.muted)
-  y -= 14
-  y = drawWrappedText(
-    page,
+  const small = { size: 9, lineHeight: 12, color: PDF_COLORS.muted }
+  const legal = { size: 8, lineHeight: 11, color: PDF_COLORS.muted }
+  info.text(`N° ${data.contractNumber}`, { bold: true, gap: 0 })
+  info.text(`Émis le ${formatGeneratedAt(data.createdAt)}`, { ...small, gap: 10 })
+  info.text("Assureur : Accelerant Insurance — Distribution : Optimum Courtage (ORIAS LPS 28931947).", { ...small, gap: 16 })
+  info.heading("Client")
+  info.text(data.clientName, { bold: true })
+  if (data.siret) info.text(`SIRET : ${data.siret}`, { gap: 8 })
+  info.text(data.address, { gap: 18 })
+  info.heading("Activités déclarées")
+  info.text(activities.join("\n"), { lineHeight: 13, gap: 18 })
+  info.heading("Prime TTC (indicative)")
+  info.text(formatEuro(data.premium), { size: 12, bold: true, color: PDF_COLORS.primary })
+  info.text("Protection juridique : garantie défense/recours selon les conditions contractuelles.", { ...small, gap: 6 })
+  info.text(`Validité du devis : ${QUOTE_VALIDITY_DAYS} jours à compter de la date d'émission.`, { size: 9, bold: true })
+  info.text("Devis non contractuel soumis à validation assureur.", { bold: true, color: PDF_COLORS.primary, gap: 12 })
+  info.text(ANTI_FRAUD_LINE, { ...small, gap: 14 })
+  info.text(
     `CGV et conditions d’émission des attestations : ${SITE_URL}/cgv — ${SITE_URL}/conditions-attestations`,
-    PDF_PAGE.marginX,
-    y,
-    PDF_PAGE.contentWidth,
-    font,
-    8,
-    11,
-    PDF_COLORS.muted
+    legal
   )
 
-  // Page 2 : annexe informative pour détailler le devis
-  let page2 = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
+  // L’annexe informative commence sur une nouvelle page.
+  const page2 = pdfDoc.addPage([PDF_PAGE.width, PDF_PAGE.height])
   let y2 = drawOptimumHeader(
     page2,
     font,
@@ -199,105 +91,34 @@ export async function generateDecennaleQuote(data: InsuranceData): Promise<Uint8
     "9) Protection juridique : garantie défense/recours incluse selon les conditions contractuelles applicables.",
   ]
 
-  {
-    const continued = drawClausesPaginated({
-      pdfDoc,
-      page: page2,
-      y: y2,
-      font,
-      fontBold,
-      logo: accelerantLogo,
-      clauses: [...details, ...decennaleConditionsParticulieresLines()],
-      continuationTitle: "DEVIS — Annexe (suite)",
-    })
-    page2 = continued.page
-    y2 = continued.y
-  }
-
-  y2 -= 2
-  y2 = drawWrappedText(
-    page2,
-    `Devoir de conseil : ${getDevoirConseilText("decennale")}`,
-    PDF_PAGE.marginX,
-    y2,
-    PDF_PAGE.contentWidth,
-    font,
-    9,
-    12
-  )
-  y2 -= 8
-  y2 = drawWrappedText(
-    page2,
+  const continued = drawClausesPaginated({
+    pdfDoc, page: page2, y: y2, font, fontBold, logo: accelerantLogo,
+    clauses: [...details, ...decennaleConditionsParticulieresLines()],
+    continuationTitle: "DEVIS — Annexe (suite)",
+  })
+  const tail = createPrintFlow({
+    pdf: pdfDoc, font, bold: fontBold, logo: accelerantLogo,
+    initial: continued, title: "DEVIS — Annexe", reference: data.contractNumber,
+  })
+  tail.text(`Devoir de conseil : ${getDevoirConseilText("decennale")}`, { size: 9, lineHeight: 12, gap: 8 })
+  tail.text(
     `${DECENNALE_CLAUSE_BLOCS.exclusionsResponsabiliteCivileDecennaleTitre} ${DECENNALE_CLAUSE_BLOCS.exclusionsResponsabiliteCivileDecennaleContenu}`,
-    PDF_PAGE.marginX,
-    y2,
-    PDF_PAGE.contentWidth,
-    font,
-    8,
-    11
+    { size: 8, lineHeight: 11, gap: 8 }
   )
-  y2 -= 8
-  y2 = drawWrappedText(
-    page2,
+  tail.text(
     `${DECENNALE_CLAUSE_BLOCS.decheanceGarantieTitre} ${DECENNALE_CLAUSE_BLOCS.decheanceGarantieContenu}`,
-    PDF_PAGE.marginX,
-    y2,
-    PDF_PAGE.contentWidth,
-    font,
-    8,
-    11
+    { size: 8, lineHeight: 11, gap: 8 }
   )
   if (optimizedExclusions.length > 0) {
-    y2 -= 8
-    y2 = drawWrappedText(
-      page2,
-      `Ne sont pas couverts : ${optimizedExclusions.join(" ; ")}`,
-      PDF_PAGE.marginX,
-      y2,
-      PDF_PAGE.contentWidth,
-      font,
-      8,
-      11
-    )
+    tail.text(`Ne sont pas couverts : ${optimizedExclusions.join(" ; ")}`, { size: 8, lineHeight: 11, gap: 8 })
   }
-  y2 -= 8
-  y2 = drawWrappedText(
-    page2,
-    DEVOIR_CONSEIL_USEFUL_LINKS_LINE,
-    PDF_PAGE.marginX,
-    y2,
-    PDF_PAGE.contentWidth,
-    font,
-    8,
-    11,
-    PDF_COLORS.muted
-  )
-  y2 -= 10
-  y2 = drawWrappedText(
-    page2,
+  tail.text(DEVOIR_CONSEIL_USEFUL_LINKS_LINE, { ...legal, gap: 10 })
+  tail.text(
     "Souscription : ce document ne vaut pas attestation. La couverture démarre uniquement après validation et émission des pièces contractuelles.",
-    PDF_PAGE.marginX,
-    y2,
-    PDF_PAGE.contentWidth,
-    fontBold,
-    9,
-    12,
-    PDF_COLORS.primary
+    { size: 9, lineHeight: 12, bold: true, color: PDF_COLORS.primary, gap: 10 }
   )
-  y2 -= 10
-  y2 = drawWrappedText(
-    page2,
-    `Références : ${SITE_URL}/cgv — ${SITE_URL}/conditions-attestations`,
-    PDF_PAGE.marginX,
-    y2,
-    PDF_PAGE.contentWidth,
-    font,
-    8,
-    11,
-    PDF_COLORS.muted
-  )
-  y2 -= 10
-  drawWrappedText(page2, ANTI_FRAUD_LINE, PDF_PAGE.marginX, y2, PDF_PAGE.contentWidth, font, 8, 11, PDF_COLORS.muted)
+  tail.text(`Références : ${SITE_URL}/cgv — ${SITE_URL}/conditions-attestations`, { ...legal, gap: 10 })
+  tail.text(ANTI_FRAUD_LINE, legal)
 
   appendDecennaleActivityDetailsAnnex({
     pdfDoc,

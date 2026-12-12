@@ -1,6 +1,6 @@
 import React from "react"
 import { Document, Page, Text, View } from "@react-pdf/renderer"
-import { formatPdfAmount, hyphenatePdfField, pdfHelveticaText, pdfTheme, PdfBrandHeader } from "@/lib/pdf/react-pdf-brand"
+import { formatPdfAmount, hyphenatePdfField, pdfHelveticaText, pdfTheme, PdfBrandHeader, wrapLongPdfField } from "@/lib/pdf/react-pdf-brand"
 import { pdfLegalLinksLine } from "@/lib/pdf-legal-links"
 import { DEVOIR_CONSEIL_TEXT_BY_PRODUCT } from "@/lib/devoir-conseil"
 import { DECENNALE_CUSTOM_LEGAL_CLAUSES } from "@/lib/decennale-legal-clauses"
@@ -58,14 +58,14 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
               {pdfHelveticaText([data.adresse, data.codePostal, data.ville].filter(Boolean).join(" "))}
             </Text>
           )}
-          <Text style={pdfTheme.p}>
+          <Text style={pdfTheme.p} hyphenationCallback={wrapLongPdfField}>
             Représenté par : {data.civilite || ""} {data.representantLegal || "—"}
           </Text>
         </View>
 
         <View style={pdfTheme.section}>
           <Text style={pdfTheme.h3}>Article 2 - Objet</Text>
-          <Text style={pdfTheme.p}>
+          <Text style={pdfTheme.p} hyphenationCallback={wrapLongPdfField}>
             Le présent contrat garantit la responsabilité civile décennale de l&apos;assuré pour les activités :{" "}
             {activities.length ? activities.join("\n") : "—"}.
           </Text>
@@ -165,7 +165,7 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
             d&apos;un défaut d&apos;entretien ou des exclusions prévues par les conditions générales.
           </Text>
           {optimizedExclusions.length > 0 && (
-            <Text style={pdfTheme.p}>
+            <Text style={pdfTheme.p} hyphenationCallback={wrapLongPdfField}>
               Ne sont pas couverts :{" "}
               {optimizedExclusions.join(" ; ")}
             </Text>
@@ -209,7 +209,7 @@ export function ContratPDF({ numero, data }: ContratPDFProps) {
             Les descriptifs et les exclusions des activités déclarées précèdent cette signature et en font partie.
           </Text>
           <Text style={[pdfTheme.p, { fontFamily: "Helvetica-Bold" }]}>Signature du représentant légal</Text>
-          <Text style={[pdfTheme.p, { fontSize: 9, color: "#475569", marginTop: 6 }]}>
+          <Text style={[pdfTheme.p, { fontSize: 9, color: "#475569", marginTop: 6 }]} hyphenationCallback={wrapLongPdfField}>
             {data.civilite || ""} {data.representantLegal || "—"}
           </Text>
         </View>

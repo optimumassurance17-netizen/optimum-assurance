@@ -27,6 +27,7 @@ const ACTION_LABELS: Record<string, string> = {
   status_change: "Statut de document modifié",
   resiliation: "Document résilié",
   attestation_decennale_generated_by_admin: "Attestation décennale générée",
+  attestation_decennale_layout_failed: "Attestation décennale bloquée : contrôle de mise en page",
   user_update: "Fiche client mise à jour",
   user_client_access_sent: "Accès client envoyé",
   user_create_from_lead: "Compte client créé",

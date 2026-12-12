@@ -1,4 +1,5 @@
 import { randomBytes } from "crypto"
+import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
 import { prisma } from "@/lib/prisma"
 import { getNextNumero } from "@/lib/documents"
 import { sendEmail, EMAIL_TEMPLATES } from "@/lib/email"
@@ -133,7 +134,7 @@ export async function authorizeDecennaleReprisePasse(input: {
     }),
     prisma.document.findMany({
       where: { userId: user.id, type: "attestation", status: { not: "resilie" } },
-      select: { id: true, numero: true, data: true, status: true, createdAt: true },
+      select: { id: true, numero: true, data: true, status: true, createdAt: true, verificationToken: true },
       orderBy: { createdAt: "desc" },
       take: 20,
     }),
@@ -265,15 +266,16 @@ export async function authorizeDecennaleReprisePasse(input: {
   const existingHonneur =
     honneurDocuments.find((document) => parseDocumentData(document.data).motif === "reprise_passe") ?? null
   const latestAttestation = attestations[0] ?? null
+  const numero = latestAttestation?.numero ?? await getNextNumero("attestation")
+  const verificationToken = latestAttestation ? latestAttestation.verificationToken : randomBytes(16).toString("hex")
+  const attestationData = { ...parseDocumentData(latestAttestation?.data), ...attestationPayload }
+  await prepareCheckedDecennaleCertificate({ numero, data: attestationData, verificationToken })
 
   const attestation = latestAttestation
     ? await prisma.document.update({
         where: { id: latestAttestation.id },
         data: {
-          data: JSON.stringify({
-            ...parseDocumentData(latestAttestation.data),
-            ...attestationPayload,
-          }),
+          data: JSON.stringify(attestationData),
           status: latestAttestation.status === "suspendu" ? "valide" : latestAttestation.status,
         },
         select: { id: true, type: true, numero: true, status: true, createdAt: true },
@@ -282,9 +284,9 @@ export async function authorizeDecennaleReprisePasse(input: {
         data: {
           userId: user.id,
           type: "attestation",
-          numero: await getNextNumero("attestation"),
-          data: JSON.stringify(attestationPayload),
-          verificationToken: randomBytes(16).toString("hex"),
+          numero,
+          data: JSON.stringify(attestationData),
+          verificationToken,
           status: "valide",
         },
         select: { id: true, type: true, numero: true, status: true, createdAt: true },

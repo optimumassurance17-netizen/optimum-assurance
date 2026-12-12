@@ -9,6 +9,9 @@ import { buildOptimizedExclusionSummary, extractOptimizedExclusionLines } from "
 import { resolveDecennaleFranchisePlafond } from "@/lib/decennale-garanties-affichage"
 import { afficherValiditeDecennale } from "@/lib/decennale-validite"
 import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
+import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
+import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
+import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
 
 type CreateNominativeBody = {
   beneficiaireNom?: string
@@ -200,13 +203,15 @@ export async function POST(request: NextRequest) {
       createdAt: new Date().toISOString(),
     }
 
+    const token = verificationToken()
+    await prepareCheckedDecennaleCertificate({ numero, data: payload, verificationToken: token, nominative: true })
     const document = await prisma.document.create({
       data: {
         userId: session.user.id,
         type: "attestation_nominative",
         numero,
         status: latestAttestation?.status || "valide",
-        verificationToken: verificationToken(),
+        verificationToken: token,
         data: JSON.stringify(payload),
       },
       select: { id: true, numero: true, verificationToken: true },
@@ -217,6 +222,10 @@ export async function POST(request: NextRequest) {
       pdfUrl: `/api/documents/${document.id}/pdf`,
     })
   } catch (error) {
+    if (error instanceof CertificateLayoutError) {
+      await recordCertificateLayoutIncident(error, "création nominative")
+      return NextResponse.json({ error: error.message }, { status: 422 })
+    }
     if (error instanceof Error && error.message === "PAYMENT_OUTDATED_SUSPENDED") {
       return NextResponse.json(
         {
