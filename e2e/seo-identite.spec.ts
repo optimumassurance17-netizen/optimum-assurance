@@ -126,3 +126,19 @@ test("la canonique ignore les paramètres de campagne et les Previews restent no
   })).status()).toBe(200)
   expect((await request.get("/assurance-decennale/route-inexistante-recette")).status()).toBe(404)
 })
+
+test("les liens de navigation et de pied de page pointent vers des routes accessibles", async ({ request, page }) => {
+  await page.goto("/")
+  const links = await page.locator('header a[href^="/"], footer a[href^="/"]').evaluateAll((anchors) => {
+    const destinations = anchors
+      .map((anchor) => new URL((anchor as HTMLAnchorElement).href))
+      .filter((url) => url.origin === location.origin && !url.pathname.startsWith("/api/"))
+    return [...new Set(destinations.map((url) => url.pathname))]
+  })
+  expect(links.length).toBeGreaterThan(15)
+  for (let offset = 0; offset < links.length; offset += 6) {
+    await Promise.all(links.slice(offset, offset + 6).map(async (path) => {
+      expect((await request.get(path)).status(), path).toBe(200)
+    }))
+  }
+})
