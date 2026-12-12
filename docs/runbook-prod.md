@@ -14,15 +14,11 @@ Ce document sert de procedure standard pour deployer, verifier et surveiller la 
   - paiement / signature
   - routes cron
 
-## 2) Deploiement standard
+## 2) Promotion contrôlée
 
-1. Push sur `main`.
-2. Attendre le run GitHub Actions.
-3. Verifier le statut Vercel du meme SHA.
-4. En cas d'echec Vercel:
-   - confirmer le SHA deploye
-   - comparer avec `origin/main`
-   - relancer un redeploy sans cache
+1. Sur la pull request, attendre **Contrôles obligatoires** et valider la Preview du même SHA dans un environnement isolé. Le suivi GitHub ne bloque pas, à lui seul, un déploiement Git automatique : appliquer les conditions dans [la recette de stabilisation](STABILISATION-RECETTE.md).
+2. Identifier le dernier déploiement stable. Pour un changement de schéma, répéter sur une restauration isolée, vérifier la sauvegarde et sa restauration, puis coordonner migration et promotion autorisée. Ni `db push` sur production ni réécriture du registre pour faire passer une vérification.
+3. Vérifier le SHA réellement promu et les sondes de lecture. En cas d’échec, ne pas rejouer le trafic financier. Après vérification de la compatibilité avec le schéma présent, revenir au déploiement stable Vercel ; les données et opérations externes se rapprochent séparément.
 
 ## 3) Verification post-release (5 minutes)
 
@@ -90,8 +86,7 @@ Ce document sert de procedure standard pour deployer, verifier et surveiller la 
 ### Validation
 
 - `npm run vercel-build`
-- push sur `main`
-- verifier CI + statut Vercel du SHA
+- vérifier les contrôles de la pull request et la Preview du SHA, puis suivre la promotion contrôlée ci-dessus
 
 ## 6) Methode performance reproductible (Lighthouse)
 
@@ -155,8 +150,7 @@ done
 ### Validation finale
 
 - `npm run vercel-build`
-- push `main`
-- attendre CI + Vercel success
+- suivre la promotion contrôlée après réussite de la CI et de la recette Preview
 - re-mesurer en production et archiver le resultat dans le suivi ops
 
 ## 7) Commandes utiles
