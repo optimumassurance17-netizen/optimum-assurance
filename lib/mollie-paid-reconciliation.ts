@@ -1,6 +1,6 @@
 import { createMollieClient } from "@mollie/api-client"
 import { applyEcheancePaidEffects } from "@/lib/client-echeance-service"
-import { stringRecordFromMetadata } from "@/lib/client-echeances"
+import { paymentPointageTarget, stringRecordFromMetadata } from "@/lib/client-echeances"
 import { sendEcheancePaidReceipt } from "@/lib/echeance-receipt"
 import { isPaymentLinkId } from "@/lib/card-link-lifetime"
 import { readRemoteCardLink } from "@/lib/gestion-card-link"
@@ -69,14 +69,22 @@ export async function reconcilePaidMolliePayments(userId: string): Promise<numbe
     const tracksEcheance = recordsEcheance(metadata)
     const echeanceId = metadata.echeanceId || metadata.cardLinkEcheanceId || metadata.attestationId || ""
     if (tracksEcheance && echeanceId) {
-      const alreadyRecorded = await prisma.payment.findFirst({
+      const candidates = await prisma.payment.findMany({
         where: {
           userId,
           status: "paid",
           id: { not: row.id },
           metadata: { contains: echeanceId },
         },
-        select: { id: true },
+        select: { metadata: true },
+      })
+      const target = paymentPointageTarget(row.metadata)
+      const alreadyRecorded = target !== null && candidates.some((candidate) => {
+        if (paymentPointageTarget(candidate.metadata) !== target) return false
+        const scope = stringRecordFromMetadata(candidate.metadata)
+        // Le filtre SQL sert à retenir des candidats, pas à prouver leur affectation.
+        return (["sepaSubscriptionId", "avenantFeeId", "attestationId"] as const)
+          .every((key) => (metadata[key] || "") === (scope[key] || ""))
       })
       if (alreadyRecorded) {
         const closed = await prisma.payment.updateMany({
