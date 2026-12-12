@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { ensureUserTitleQuestionnaireColumns } from "@/lib/ensure-user-title-columns"
+import { inspectUserTitleQuestionnaireColumns } from "@/lib/ensure-user-title-columns"
 import { getSireneEnvStatus } from "@/lib/sirene"
+import vercelConfig from "@/vercel.json"
 
 /** Toujours à jour (monitoring / Vercel), pas de cache edge statique. */
 export const dynamic = "force-dynamic"
@@ -21,15 +22,7 @@ function cronSecretConfigured(): boolean {
   return Boolean(s && s.trim().length > 0)
 }
 
-const CRON_ROUTES = [
-  "/api/cron/rappels-renouvellement",
-  "/api/cron/rappel-devis-abandonne",
-  "/api/cron/rappel-dossiers-incomplets",
-  "/api/cron/rappel-signatures-en-attente",
-  "/api/cron/rappel-paiements-contrats",
-  "/api/cron/sepa-trimestriel",
-  "/api/cron/relance-echeance-10-jours",
-] as const
+const CRON_ROUTES = vercelConfig.crons.map(({ path }) => path)
 
 /** Clés Supabase de la GED et des anciens PDF. La signature intégrée n’en dépend pas. */
 function gedEnv() {
@@ -49,7 +42,7 @@ function gedEnv() {
  * Les crons `/api/cron/*` refusent les appels en prod sans `CRON_SECRET` (503) ; Vercel envoie `Authorization: Bearer …` si la variable est définie.
  * `ged` : présence de NEXT_PUBLIC_SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (stockage des documents et anciens PDF). La signature est intégrée à l’application et n’utilise pas ces clés.
  * `sirene` : présence des clés INSEE pour `/api/siret` (préremplissage SIRET) — pas d’appel API ici.
- * `titleQuestionnaireColumns` : colonnes User du questionnaire assurance titre (`ok` déjà là, `added` créées à cet appel, `failed` si l'ALTER est refusé).
+ * `titleQuestionnaireColumns` : état des colonnes du questionnaire assurance titre, sans écriture.
  */
 export async function GET() {
   const crons = {
@@ -61,9 +54,10 @@ export async function GET() {
   const sirene = getSireneEnvStatus()
   try {
     await prisma.$queryRaw`SELECT 1`
-    const titleQuestionnaireColumns = await ensureUserTitleQuestionnaireColumns()
+    const titleQuestionnaireColumns = await inspectUserTitleQuestionnaireColumns()
+    const schemaReady = titleQuestionnaireColumns === "ok"
     return NextResponse.json({
-      status: "ok",
+      status: schemaReady ? "ok" : "error",
       timestamp: new Date().toISOString(),
       database: "connected",
       titleQuestionnaireColumns,
@@ -74,7 +68,7 @@ export async function GET() {
       crons,
       ged,
       sirene,
-    })
+    }, { status: schemaReady ? 200 : 503 })
   } catch (error) {
     console.error("Health check failed:", error)
     return NextResponse.json(
