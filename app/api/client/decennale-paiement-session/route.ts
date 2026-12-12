@@ -5,8 +5,9 @@ import {
   hasCurrentDecennaleFirstPayment,
   isSepaSubscriptionForCurrentDecennale,
 } from "@/lib/decennale-payment-progress"
-import { loadContratExcerpts } from "@/lib/client-dossier-excerpt"
+import { loadContratExcerpts, loadSignedContratPaymentData } from "@/lib/client-dossier-excerpt"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
+import { readSignedDecennalePaymentTerms } from "@/lib/decennale-paid-attestation"
 import { prisma } from "@/lib/prisma"
 import { buildSignatureSessionFromContrat } from "@/lib/decennale-session-from-contrat"
 
@@ -60,6 +61,11 @@ export async function GET() {
       isSepaSubscriptionForCurrentDecennale(sepa, currentContract)
     if (aPayePremierTrimestre) {
       return NextResponse.json({ available: false, reason: "deja_paye" })
+    }
+
+    const signedContract = await loadSignedContratPaymentData(userId, contrat.numero)
+    if (!signedContract || !readSignedDecennalePaymentTerms(signedContract.data)) {
+      return NextResponse.json({ available: false, reason: "signature_indisponible" })
     }
 
     const user = await prisma.user.findUnique({

@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
-import { loadContratExcerpts, loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
+import { loadContratExcerpts, loadPendingSignatureExcerpts, loadSignedContratPaymentData } from "@/lib/client-dossier-excerpt"
 import { decideDecennaleReprise } from "@/lib/decennale-reprise"
 import { isDecennaleContractData, isDecennalePendingSignatureData, parseJsonObject } from "@/lib/decennale-contract-data"
+import { readSignedDecennalePaymentTerms } from "@/lib/decennale-paid-attestation"
 import {
   hasCurrentDecennaleFirstPayment,
   isSepaSubscriptionForCurrentDecennale,
 } from "@/lib/decennale-payment-progress"
+import { resolveSignPreview } from "@/lib/esign/resolve-sign-preview"
 import { prisma } from "@/lib/prisma"
 import { quoteStillValidSince } from "@/lib/quote-validity"
 
@@ -25,9 +27,7 @@ function normalizeInternalPath(path: string | null | undefined, fallback: string
 
 function signatureHref(row: { signatureRequestId: string; contractData: string }): string {
   const parsed = parseJsonObject(row.contractData)
-  const custom = parsed.customUploadedDevisFlow === true
-  const fallback = custom ? "/espace-client" : "/mandat-sepa"
-  const nextPath = normalizeInternalPath(asTrimmedString(parsed.afterSignNextPath), fallback)
+  const nextPath = normalizeInternalPath(asTrimmedString(parsed.afterSignNextPath), "/mandat-sepa")
   return `/sign/${row.signatureRequestId}?next=${encodeURIComponent(nextPath)}`
 }
 
@@ -70,8 +70,16 @@ export async function GET() {
         : Promise.resolve(null),
     ])
 
-    const decennalePending = pendingRows.find((row) => isDecennalePendingSignatureData(row.contractData))
-    const pending = decennalePending ?? pendingRows[0] ?? null
+    let pendingSignatureHref: string | null = null
+    for (const row of pendingRows) {
+      if (!isDecennalePendingSignatureData(row.contractData)) continue
+      // L'extrait ne contient pas le PDF : réutiliser le contrôle de la page de signature.
+      if ((await resolveSignPreview(row.signatureRequestId)).kind === "local") {
+        pendingSignatureHref = signatureHref(row)
+        break
+      }
+    }
+
     const contrat = contrats.find((row) => isDecennaleContractData(row.data)) ?? null
     const contratData = contrat ? parseJsonObject(contrat.data) : {}
     const contractDataUsable = Boolean(contrat) && !(Object.keys(contratData).length === 0 && contrat?.data?.trim())
@@ -79,11 +87,16 @@ export async function GET() {
       ? hasCurrentDecennaleFirstPayment(payments, { numero: contrat.numero, createdAt: contrat.createdAt }) ||
         isSepaSubscriptionForCurrentDecennale(sepa, { numero: contrat.numero, createdAt: contrat.createdAt })
       : false
+    // Même preuve que le premier paiement, sans relire le PDF signé.
+    const signedContract = contrat && contractDataUsable && !pendingSignatureHref && !firstPaymentDone
+      ? await loadSignedContratPaymentData(userId, contrat.numero)
+      : null
 
     const decision = decideDecennaleReprise({
-      pendingSignatureHref: pending ? signatureHref(pending) : null,
+      pendingSignatureHref,
       hasContract: Boolean(contrat),
       contractDataUsable,
+      contractReadyForMandate: Boolean(signedContract && readSignedDecennalePaymentTerms(signedContract.data)),
       firstPaymentDone,
       draftResumeHref: drafts?.token ? `/devis/resume/${drafts.token}` : null,
       hasDoJourney: Boolean(user?.doInitialQuestionnaireJson?.trim() || doContract),

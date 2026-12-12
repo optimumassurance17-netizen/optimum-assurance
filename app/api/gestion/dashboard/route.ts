@@ -555,6 +555,7 @@ export async function GET() {
       withSchemaDriftFallback(
         () =>
           prisma.adminActivityLog.findMany({
+            where: { action: { not: { startsWith: "conversion_" } } },
             orderBy: { createdAt: "desc" },
             take: 100,
           }),
