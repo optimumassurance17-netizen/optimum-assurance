@@ -1,132 +1,46 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
+import { createMollieClient } from "@mollie/api-client"
 import { authOptions } from "@/lib/auth"
 import { isAdmin } from "@/lib/admin"
-import { logAdminActivity } from "@/lib/admin-activity"
 import { prisma } from "@/lib/prisma"
+import { isMolliePaymentReference, proveMolliePayment } from "@/lib/mollie-payment-proof"
 
-const PAYMENT_STATUSES = new Set(["paid", "pending", "failed"])
-
-function asOptionalDate(value: unknown): Date | null | undefined {
-  if (value === undefined) return undefined
-  if (value === null || value === "") return null
-  const parsed = new Date(String(value))
-  if (Number.isNaN(parsed.getTime())) return undefined
-  return parsed
-}
-
-/**
- * Rectification manuelle d'un paiement (admin).
- * Champs supportés: amount, status, paidAt
- */
-export async function PATCH(
-  request: NextRequest,
+export async function GET(
+  _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const json = (body: object, status = 200) =>
+    NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } })
   try {
     const session = await getServerSession(authOptions)
-    if (!session?.user?.email || !isAdmin(session)) {
-      return NextResponse.json({ error: "Accès refusé" }, { status: 403 })
-    }
-
+    if (!session?.user?.email || !isAdmin(session)) return json({ error: "Accès refusé" }, 403)
     const { id } = await params
     const existing = await prisma.payment.findUnique({
       where: { id },
-      select: { id: true, userId: true, amount: true, status: true, paidAt: true },
+      select: { molliePaymentId: true, userId: true, user: { select: { email: true } } },
     })
-    if (!existing) {
-      return NextResponse.json({ error: "Paiement introuvable" }, { status: 404 })
-    }
-
-    let body: unknown
-    try {
-      body = await request.json()
-    } catch {
-      return NextResponse.json({ error: "Corps JSON invalide" }, { status: 400 })
-    }
-    if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Objet JSON attendu" }, { status: 400 })
-    }
-    const payload = body as {
-      amount?: unknown
-      status?: unknown
-      paidAt?: unknown
-    }
-
-    const updates: {
-      amount?: number
-      status?: string
-      paidAt?: Date | null
-    } = {}
-    const changed: Record<string, unknown> = {}
-
-    if ("amount" in payload) {
-      const amount =
-        typeof payload.amount === "number"
-          ? payload.amount
-          : Number(String(payload.amount ?? "").replace(",", "."))
-      if (!Number.isFinite(amount) || amount <= 0) {
-        return NextResponse.json({ error: "Montant invalide (> 0 requis)" }, { status: 400 })
-      }
-      updates.amount = Math.round(amount * 100) / 100
-      changed.amount = { from: existing.amount, to: updates.amount }
-    }
-
-    if ("status" in payload) {
-      const status = String(payload.status ?? "").trim().toLowerCase()
-      if (!PAYMENT_STATUSES.has(status)) {
-        return NextResponse.json({ error: "Statut paiement invalide" }, { status: 400 })
-      }
-      updates.status = status
-      changed.status = { from: existing.status, to: status }
-    }
-
-    if ("paidAt" in payload) {
-      const paidAt = asOptionalDate(payload.paidAt)
-      if (paidAt === undefined) {
-        return NextResponse.json({ error: "paidAt invalide" }, { status: 400 })
-      }
-      updates.paidAt = paidAt
-      changed.paidAt = { from: existing.paidAt, to: paidAt }
-    }
-
-    if (updates.status === "paid" && !("paidAt" in payload)) {
-      updates.paidAt = existing.paidAt ?? new Date()
-      changed.paidAt = { from: existing.paidAt, to: updates.paidAt }
-    }
-    if (updates.status && updates.status !== "paid" && !("paidAt" in payload)) {
-      updates.paidAt = null
-      changed.paidAt = { from: existing.paidAt, to: null }
-    }
-
-    if (Object.keys(updates).length === 0) {
-      return NextResponse.json({ error: "Aucune rectification fournie" }, { status: 400 })
-    }
-
-    const updated = await prisma.payment.update({
-      where: { id },
-      data: updates,
-      select: {
-        id: true,
-        amount: true,
-        status: true,
-        paidAt: true,
-        createdAt: true,
-        userId: true,
-      },
+    if (!existing) return json({ error: "Paiement introuvable" }, 404)
+    if (!isMolliePaymentReference(existing.molliePaymentId)) return json({ status: "unlinked" })
+    const apiKey = process.env.MOLLIE_API_KEY
+    if (!apiKey) return json({ status: "unavailable" })
+    const proof = await proveMolliePayment(createMollieClient({ apiKey }), existing.molliePaymentId, {
+      id: existing.userId, email: existing.user.email,
     })
-
-    await logAdminActivity({
-      adminEmail: session.user.email,
-      action: "payment_rectified",
-      targetType: "payment",
-      targetId: id,
-      details: changed,
+    if (proof.kind !== "verified") return json({ status: "unavailable" })
+    return json({
+      status: proof.payment.status, amount: proof.payment.amount, paidAt: proof.paidAt,
+      reference: proof.payment.paymentId ?? proof.payment.id,
     })
-
-    return NextResponse.json({ ok: true, payment: updated })
   } catch (error) {
-    console.error("[gestion/payments PATCH]", error)
-    return NextResponse.json({ error: "Erreur serveur" }, { status: 500 })
+    console.error("[gestion/payments GET]", error)
+    return json({ error: "Vérification indisponible" }, 503)
   }
+}
+
+/** Une écriture historique se corrige depuis sa dette, pas par l’édition de ses champs. */
+export async function PATCH() {
+  const session = await getServerSession(authOptions)
+  if (!session?.user?.email || !isAdmin(session)) return NextResponse.json({ error: "Accès refusé" }, { status: 403 })
+  return NextResponse.json({ error: "Utilisez le rapprochement de la fiche client pour corriger ce pointage sans réécrire l’historique." }, { status: 409 })
 }
