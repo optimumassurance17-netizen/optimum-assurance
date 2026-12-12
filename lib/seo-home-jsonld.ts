@@ -1,6 +1,6 @@
-import { EQ_MENSUEL_MIN } from "@/lib/decennale-affichage-tarif"
 import { getPublicContactEmail } from "@/lib/public-contact-email"
-import { seoOrgId, seoWebsiteId } from "@/lib/seo-jsonld-helpers"
+import { seoOrgId, seoWebPageNode, seoWebsiteId } from "@/lib/seo-jsonld-helpers"
+import { insuranceLinks, verificationLink } from "@/lib/seo-priority-links"
 import { SITE_URL as baseUrl } from "@/lib/site-url"
 
 const publicContactEmail = getPublicContactEmail()
@@ -12,8 +12,15 @@ function sameAsFromEnv(): string[] | undefined {
   const list = raw
     .split(/[,;\s]+/)
     .map((s) => s.trim())
-    .filter((s) => s.startsWith("http"))
-  return list.length ? list : undefined
+    .filter((s) => {
+      try {
+        const url = new URL(s)
+        return url.protocol === "https:" && !url.username && !url.password
+      } catch {
+        return false
+      }
+    })
+  return list.length ? [...new Set(list)] : undefined
 }
 
 /** Un seul script JSON-LD @graph — évite les SearchAction invalides sans moteur de recherche interne. */
@@ -24,18 +31,19 @@ export function buildHomePageJsonLdGraph() {
     "@type": "InsuranceAgency",
     "@id": seoOrgId,
     name: "Optimum Assurance",
-    description: `Assurance décennale BTP et dommage ouvrage en ligne. Devis en quelques minutes, attestation pour artisans et entreprises. Plombier, électricien, peintre, maçon… Dès ${EQ_MENSUEL_MIN} €/mois (min. 600 €/an), prélèvement mensuel.`,
+    legalName: "Optimum Courtage",
+    description: "Courtier en assurances construction pour professionnels du bâtiment, maîtres d’ouvrage et acteurs de l’immobilier.",
     url: baseUrl,
-    logo: `${baseUrl}/icon-512.png`,
+    logo: { "@type": "ImageObject", url: `${baseUrl}/icon-512.png`, width: 512, height: 512 },
     image: `${baseUrl}/opengraph-image`,
     areaServed: { "@type": "Country", name: "FR" },
-    priceRange: "€€",
-    inLanguage: "fr-FR",
-    serviceType: [
-      "Assurance décennale professionnelle",
-      "Assurance dommage ouvrage",
-      "Assurance titre immobilière",
-    ],
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: "14 rue d’Amboise",
+      postalCode: "49300",
+      addressLocality: "Cholet",
+      addressCountry: "FR",
+    },
     knowsAbout: [
       "Assurance décennale",
       "Assurance dommage ouvrage",
@@ -67,21 +75,22 @@ export function buildHomePageJsonLdGraph() {
   }
 
   const serviceRoutes: { name: string; path: string }[] = [
+    ...insuranceLinks,
     { name: "Devis assurance décennale BTP", path: "/devis" },
-    { name: "Activités assurance décennale", path: "/assurance-decennale" },
     { name: "Devis assurance dommage ouvrage", path: "/devis-dommage-ouvrage" },
-    { name: "Profils dommage ouvrage", path: "/dommage-ouvrage" },
     { name: "Dommage ouvrage particulier", path: "/dommage-ouvrage/particulier" },
     { name: "Dommage ouvrage auto-construction", path: "/dommage-ouvrage/auto-construction" },
     { name: "Dommage ouvrage formule clos et couvert", path: "/dommage-ouvrage/clos-et-couvert" },
-    { name: "Assurance titre immobilière", path: "/assurance-titre" },
-    { name: "Souscription dommage ouvrage en ligne", path: "/souscription-dommage-ouvrage" },
+    verificationLink,
+    { name: "Contact Optimum Assurance", path: "/contact" },
     { name: "FAQ assurance décennale et dommage ouvrage", path: "/faq" },
     { name: "Guides assurance construction", path: "/guides" },
     { name: "Fonctionnement de l'assurance décennale", path: "/guides/fonctionnement-assurance-decennale" },
     { name: "Fonctionnement de la dommage ouvrage", path: "/guides/fonctionnement-dommage-ouvrage" },
     { name: "Guide obligation dommage ouvrage", path: "/guides/obligation-dommage-ouvrage" },
     { name: "Assurance décennale plombier", path: "/assurance-decennale/plombier" },
+    { name: "Assurance décennale électricien", path: "/assurance-decennale/electricien" },
+    { name: "Assurance décennale maçon", path: "/assurance-decennale/macon" },
     { name: "Avis clients Optimum Assurance", path: "/avis" },
   ]
 
@@ -100,6 +109,11 @@ export function buildHomePageJsonLdGraph() {
 
   return {
     "@context": "https://schema.org",
-    "@graph": [organization, website, itemList],
+    "@graph": [
+      organization,
+      website,
+      seoWebPageNode({ path: "/", name: "Optimum Assurance — assurances construction" }),
+      itemList,
+    ],
   }
 }

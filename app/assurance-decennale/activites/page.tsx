@@ -23,6 +23,8 @@ const description = truncateForDescription(
   "Liste des activités du devis décennale : descriptif de chaque métier du menu et exclusions usuelles du marché, alignées sur la nomenclature France Assureurs.",
   158
 )
+const title = absoluteBrandTitle("Assurance décennale : activités et exclusions")
+const canonical = `${seoBaseUrl}/assurance-decennale/activites`
 
 const groups = Array.from(
   ACTIVITES_AVEC_TARIFS.reduce((map, item) => {
@@ -63,16 +65,23 @@ const jsonLd = seoJsonLdGraph([
 ])
 
 export const metadata = {
-  title: absoluteBrandTitle("Activités décennale : descriptifs et exclusions"),
+  title,
   description,
-  alternates: { canonical: `${seoBaseUrl}/assurance-decennale/activites` },
+  alternates: { canonical },
   openGraph: {
-    url: `${seoBaseUrl}/assurance-decennale/activites`,
-    title: "Activités décennale : descriptifs et exclusions | Optimum Assurance",
+    url: canonical,
+    title: title.absolute,
     description,
     locale: "fr_FR",
     siteName: "Optimum Assurance",
     type: "website",
+    images: [{ url: `${seoBaseUrl}/opengraph-image`, width: 1200, height: 630, alt: "Optimum Assurance" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: title.absolute,
+    description,
+    images: [`${seoBaseUrl}/opengraph-image`],
   },
 }
 
@@ -90,7 +99,7 @@ export default function ActivitesDecennalePage() {
           ]}
         />
         <h1 className="text-3xl md:text-4xl font-bold text-[#0a0a0a] mb-4">
-          Activités du devis décennale : descriptifs et exclusions
+          Assurance décennale : descriptifs des activités et exclusions
         </h1>
         <p className="text-lg text-[#171717] leading-relaxed mb-6">
           Les {ACTIVITES_AVEC_TARIFS.length} activités ci-dessous sont celles du menu du devis. Le descriptif

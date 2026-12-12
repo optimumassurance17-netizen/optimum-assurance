@@ -1,7 +1,6 @@
 "use client"
 
 import { JsonLd } from "@/components/JsonLd"
-import { EQ_MENSUEL_MIN } from "@/lib/decennale-affichage-tarif"
 import { faqDevis } from "@/lib/garanties-data"
 import {
   seoBreadcrumbListNode,
@@ -17,8 +16,8 @@ const devisJsonLd = seoJsonLdGraph([
   ]),
   seoWebPageNode({
     path: "/devis",
-    name: "Devis assurance décennale BTP",
-    description: `Simulateur en ligne — tarif selon chiffre d'affaires et activités BTP. Dès ${EQ_MENSUEL_MIN} €/mois (équivalent).`,
+    name: "Simulateur de devis décennale BTP",
+    description: "Simulation en ligne selon le chiffre d’affaires et les activités BTP déclarées.",
   }),
   seoFaqPageNode(faqDevis),
 ])

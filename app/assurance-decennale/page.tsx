@@ -3,16 +3,15 @@ import { JsonLd } from "@/components/JsonLd"
 import { Header } from "@/components/Header"
 import { Breadcrumb } from "@/components/Breadcrumb"
 import { METIERS_SEO } from "@/lib/metiers-seo"
-import { EQ_MENSUEL_MIN } from "@/lib/decennale-affichage-tarif"
 import {
   seoBreadcrumbListNode,
   seoFaqPageNode,
+  seoInsuranceBrokerageServiceNode,
   seoJsonLdGraph,
   seoWebPageNode,
   seoBaseUrl,
 } from "@/lib/seo-jsonld-helpers"
 import { absoluteBrandTitle } from "@/lib/seo-title"
-import { truncateForDescription } from "@/lib/seo-metadata-utils"
 import { buildTrackedHref } from "@/lib/conversion-tracking"
 
 const decennaleHubFaq = [
@@ -26,7 +25,7 @@ const decennaleHubFaq = [
   },
   {
     q: "Combien coûte une assurance décennale ?",
-    r: `Le tarif dépend de l'activité, du chiffre d'affaires et des antécédents. Pour un profil éligible, l'estimation affichée part de ${EQ_MENSUEL_MIN} € par mois, avec un minimum de 600 € par an. Le devis en ligne donne le montant du dossier.`,
+    r: "Le tarif dépend des activités déclarées, du chiffre d'affaires et des antécédents. Le devis en ligne permet d'obtenir une estimation adaptée à votre entreprise si votre profil est éligible.",
   },
   {
     q: "Quels documents faut-il pour un devis décennale ?",
@@ -38,19 +37,27 @@ const decennaleHubFaq = [
   },
 ] as const
 
-const pageDescription = truncateForDescription(
-  "Assurance décennale par activité : plomberie, électricité, maçonnerie, couverture, menuiserie, BET, rénovation énergétique et plus de 100 activités du BTP. Accédez à la page adaptée à votre métier et demandez votre devis en ligne.",
-  158
-)
+const path = "/assurance-decennale"
+const canonical = `${seoBaseUrl}${path}`
+const pageName = "Assurance décennale BTP par métier"
+const title = absoluteBrandTitle(pageName)
+const pageDescription =
+  "Explorez l’assurance décennale pour plus de 100 activités du BTP : maçonnerie, plomberie, électricité, couverture et autres métiers. Préparez votre devis."
 
 const decennaleIndexJsonLd = seoJsonLdGraph([
   seoBreadcrumbListNode([
     { name: "Accueil", path: "/" },
-    { name: "Assurance décennale", path: "/assurance-decennale" },
+    { name: "Assurance décennale", path },
   ]),
   seoWebPageNode({
-    path: "/assurance-decennale",
-    name: "Assurance décennale BTP par métier",
+    path,
+    name: pageName,
+    description: pageDescription,
+  }),
+  seoInsuranceBrokerageServiceNode({
+    path,
+    name: "Assurance décennale BTP",
+    serviceType: "Courtage en assurance décennale BTP",
     description: pageDescription,
   }),
   seoFaqPageNode(decennaleHubFaq),
@@ -75,12 +82,12 @@ const DECENNALE_HUB_QUOTE_HREF = buildTrackedHref("/devis", {
 })
 
 export const metadata = {
-  title: absoluteBrandTitle("Assurance décennale BTP par métier"),
+  title,
   description: pageDescription,
-  alternates: { canonical: `${seoBaseUrl}/assurance-decennale` },
+  alternates: { canonical },
   openGraph: {
-    url: `${seoBaseUrl}/assurance-decennale`,
-    title: "Assurance décennale BTP par métier | Optimum Assurance",
+    url: canonical,
+    title: title.absolute,
     description: pageDescription,
     locale: "fr_FR",
     siteName: "Optimum Assurance",
@@ -89,8 +96,8 @@ export const metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Assurance décennale BTP par métier | Optimum Assurance",
-    description: "Plus de 100 activités BTP couvertes : trouvez la page adaptée à votre métier.",
+    title: title.absolute,
+    description: pageDescription,
     images: [`${seoBaseUrl}/opengraph-image`],
   },
 }
@@ -115,7 +122,7 @@ export default function AssuranceDecennaleIndexPage() {
       <div className="max-w-5xl mx-auto px-6 py-14">
         <Breadcrumb items={[{ label: "Accueil", href: "/" }, { label: "Assurance décennale" }]} />
         <h1 className="text-3xl md:text-4xl font-bold text-[#0a0a0a] mb-4">
-          Assurance décennale BTP par métier
+          {pageName}
         </h1>
         <p className="text-lg text-[#171717] mb-8 leading-relaxed">
           Optimum Assurance couvre plus de 100 activités du BTP : second œuvre, gros œuvre, structure, toiture,

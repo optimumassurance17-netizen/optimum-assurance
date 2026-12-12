@@ -62,9 +62,8 @@ export function HeaderClient() {
       <div className="max-w-7xl mx-auto flex flex-col gap-0">
         <div className="flex justify-between items-center gap-3 min-w-0">
           <Link href="/" className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 shadow-md shadow-blue-600/25 sm:h-10 sm:w-10">
-              <span className="font-bold text-white">O</span>
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element -- SVG local, sans réencodage ni layout shift. */}
+            <img src="/branding/optimum-mark.svg" width={40} height={40} alt="" className="h-9 w-9 shrink-0 sm:h-10 sm:w-10" />
             <span className="truncate text-lg font-bold tracking-tight text-slate-900 sm:text-xl md:text-2xl">
               Optimum
             </span>
@@ -128,7 +127,15 @@ export function HeaderClient() {
                 onClick={() => setDevisOpen(false)}
                 className="block px-4 py-3.5 text-[#0a0a0a] hover:bg-[#eff6ff] font-medium active:bg-[#eff6ff] min-h-[44px] flex items-center whitespace-nowrap"
               >
-                Devis décennale — 3 min
+                Devis décennale en ligne
+              </Link>
+              <Link
+                href="/devis/rcpro"
+                role="menuitem"
+                onClick={() => setDevisOpen(false)}
+                className="flex min-h-[44px] items-center px-4 py-3.5 font-medium text-slate-900 hover:bg-blue-50"
+              >
+                Responsabilité civile professionnelle
               </Link>
               <div className="border-b border-slate-200 px-4 py-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">RC fabricant</p>
@@ -161,7 +168,7 @@ export function HeaderClient() {
                 onClick={() => setDevisOpen(false)}
                 className="flex min-h-[44px] items-center whitespace-nowrap px-4 py-3.5 font-medium text-slate-900 hover:bg-blue-50 active:bg-blue-50"
               >
-                Devis dommage ouvrage — 24 h
+                Devis dommages-ouvrage
               </Link>
               <Link
                 href="/dommage-ouvrage"
@@ -207,6 +214,13 @@ export function HeaderClient() {
               onClick={() => setMobileOpen(false)}
             >
               Devis décennale
+            </Link>
+            <Link
+              href="/devis/rcpro"
+              className="rounded-xl px-4 py-3.5 text-base font-medium text-slate-800 active:bg-slate-50"
+              onClick={() => setMobileOpen(false)}
+            >
+              Responsabilité civile professionnelle
             </Link>
             <Link
               href="/devis-rc-fabriquant"

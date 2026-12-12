@@ -3,7 +3,6 @@ import Link from "next/link"
 import { JsonLd } from "@/components/JsonLd"
 import { Header } from "@/components/Header"
 import { Breadcrumb } from "@/components/Breadcrumb"
-import { EQ_MENSUEL_MIN } from "@/lib/decennale-affichage-tarif"
 import {
   seoBreadcrumbListNode,
   seoFaqPageNode,
@@ -12,9 +11,13 @@ import {
 } from "@/lib/seo-jsonld-helpers"
 import { absoluteBrandTitle } from "@/lib/seo-title"
 import { SITE_URL } from "@/lib/site-url"
-import { truncateForDescription } from "@/lib/seo-metadata-utils"
 
-const canonical = `${SITE_URL}/devis-assurance-decennale-en-ligne`
+const path = "/devis-assurance-decennale-en-ligne"
+const canonical = `${SITE_URL}${path}`
+const pageName = "Préparer un devis d’assurance décennale en ligne"
+const title = absoluteBrandTitle("Devis décennale en ligne : préparer sa demande")
+const description =
+  "Préparez votre devis décennale en ligne : SIRET, chiffre d’affaires, activités du BTP et historique de sinistralité. Découvrez les étapes avant de commencer."
 
 const faqEntries = [
   {
@@ -38,39 +41,34 @@ const faqEntries = [
 const pageJsonLd = seoJsonLdGraph([
   seoBreadcrumbListNode([
     { name: "Accueil", path: "/" },
-    { name: "Devis décennale", path: "/devis" },
-    { name: "Devis assurance décennale en ligne", path: "/devis-assurance-decennale-en-ligne" },
+    { name: "Assurance décennale", path: "/assurance-decennale" },
+    { name: "Préparer son devis", path },
   ]),
   seoWebPageNode({
-    path: "/devis-assurance-decennale-en-ligne",
-    name: "Devis assurance décennale en ligne",
-    description:
-      "Page d'information et conversion pour obtenir un devis assurance décennale en ligne, sans engagement.",
+    path,
+    name: pageName,
+    description,
   }),
   seoFaqPageNode(faqEntries),
 ])
 
 export const metadata: Metadata = {
-  title: absoluteBrandTitle("Devis assurance décennale en ligne | Sans engagement"),
-  description: truncateForDescription(
-    `Obtenez un devis assurance décennale en ligne pour artisans et entreprises du BTP. Tarif immédiat pour profils éligibles, sans engagement. Dès ${EQ_MENSUEL_MIN} €/mois équivalent.`,
-    158
-  ),
+  title,
+  description,
   alternates: { canonical },
   openGraph: {
     type: "website",
     url: canonical,
-    title: "Devis assurance décennale en ligne | Optimum Assurance",
-    description:
-      "Demande de devis décennale en ligne : parcours rapide, cas jamais assuré/résilié traités, accompagnement jusqu'à la souscription.",
+    title: title.absolute,
+    description,
     locale: "fr_FR",
     siteName: "Optimum Assurance",
     images: [{ url: `${SITE_URL}/opengraph-image`, width: 1200, height: 630, alt: "Optimum Assurance" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Devis assurance décennale en ligne | Optimum Assurance",
-    description: "Tarification décennale en ligne, sans engagement, pensée pour les pros du BTP.",
+    title: title.absolute,
+    description,
     images: [`${SITE_URL}/opengraph-image`],
   },
 }
@@ -85,13 +83,13 @@ export default function DevisAssuranceDecennaleEnLignePage() {
         <Breadcrumb
           items={[
             { label: "Accueil", href: "/" },
-            { label: "Devis décennale", href: "/devis" },
-            { label: "Devis assurance décennale en ligne" },
+            { label: "Assurance décennale", href: "/assurance-decennale" },
+            { label: "Préparer son devis" },
           ]}
         />
 
         <h1 className="text-3xl md:text-4xl font-bold mb-3 text-slate-900">
-          Devis assurance décennale en ligne
+          {pageName}
         </h1>
         <p className="text-[#171717] text-lg leading-relaxed mb-6">
           Vous êtes artisan, auto-entrepreneur ou dirigeant d&apos;une entreprise du bâtiment et vous souhaitez
