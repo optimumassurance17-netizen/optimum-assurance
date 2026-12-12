@@ -1,6 +1,6 @@
 export type SitemapEntry = {
   url: string
-  lastModified: Date
+  lastModified?: Date
   changeFrequency?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never"
   priority?: number
 }
@@ -19,13 +19,12 @@ function escapeXml(unsafe: string): string {
 }
 
 function entryToXml(e: SitemapEntry): string {
-  const lastmod = e.lastModified.toISOString().split("T")[0]
+  const lastmod = e.lastModified ? `\n    <lastmod>${e.lastModified.toISOString().split("T")[0]}</lastmod>` : ""
   const cf = e.changeFrequency ? `\n    <changefreq>${e.changeFrequency}</changefreq>` : ""
   const pr =
     e.priority != null && Number.isFinite(e.priority) ? `\n    <priority>${e.priority}</priority>` : ""
   return `  <url>
-    <loc>${escapeXml(e.url)}</loc>
-    <lastmod>${lastmod}</lastmod>${cf}${pr}
+    <loc>${escapeXml(e.url)}</loc>${lastmod}${cf}${pr}
   </url>`
 }
 

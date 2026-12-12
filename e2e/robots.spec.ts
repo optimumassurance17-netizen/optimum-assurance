@@ -17,7 +17,7 @@ test("robots.txt refuse l’entraînement IA sans bloquer les robots de recherch
       .toEqual(["Disallow: /"])
   }
 
-  for (const agent of ["Googlebot", "bingbot", "OAI-SearchBot", "Claude-SearchBot", "Applebot"]) {
+  for (const agent of ["Googlebot", "Googlebot-Image", "bingbot", "OAI-SearchBot", "Claude-SearchBot", "Applebot"]) {
     expect(groupFor(agent), agent).toHaveLength(0)
   }
 
@@ -27,6 +27,7 @@ test("robots.txt refuse l’entraînement IA sans bloquer les robots de recherch
     .toEqual(["Allow: /", "Allow: /api/auth/", "Disallow: /api/"])
 
   expect(robots).toMatch(/^Sitemap: https?:\/\/\S+\/sitemap\.xml\r?$/m)
-  expect(robots).toMatch(/^Sitemap: https?:\/\/\S+\/gsc-sitemap\.xml\r?$/m)
+  expect(robots.match(/^Sitemap:/gm)).toHaveLength(1)
+  expect((await request.get("/gsc-sitemap.xml")).ok()).toBe(true)
   expect((await request.get("/llms.txt")).ok()).toBe(true)
 })
