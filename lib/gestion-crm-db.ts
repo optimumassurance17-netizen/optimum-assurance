@@ -86,7 +86,9 @@ function platformSource(product: CrmProduct, validSince: Date, due: Date) {
       c."contractNumber", c.status,
       CASE WHEN nullif(trim(c."signedQuoteStorageKey"), '') IS NOT NULL THEN 'signée'
         WHEN pending.active THEN 'en attente' END signature,
-      CASE WHEN payments.pending AND payments.failed THEN 'en attente / échec'
+      CASE WHEN payments.paid AND payments.pending THEN 'encaissement et attente (interne)'
+        WHEN payments.paid AND payments.failed THEN 'encaissement et échec (interne)'
+        WHEN payments.pending AND payments.failed THEN 'en attente / échec'
         WHEN payments.pending THEN 'en attente' WHEN payments.failed THEN 'échec'
         WHEN payments.paid THEN 'encaissé (interne)' END payment,
       c.premium amount, coalesce(lead."createdAt", c."createdAt") "createdAt",
@@ -119,7 +121,8 @@ function platformSource(product: CrmProduct, validSince: Date, due: Date) {
     ) pending ON true
     LEFT JOIN LATERAL (
       SELECT max(greatest(p."createdAt", p."paidAt")) AS latest, bool_or(p.status = 'pending') AS pending,
-        bool_or(p.status IN ('failed','canceled','expired')) AS failed, bool_or(p.status = 'paid') AS paid
+        bool_or(p.status IN ('failed','canceled','expired')) AS failed,
+        bool_or(p.status = 'paid' AND p."paidAt" IS NOT NULL) AS paid
       FROM "ContractLifecyclePayment" p WHERE p."contractId" = c.id
     ) payments ON true
     WHERE ${owningProduct === "autres"
@@ -193,7 +196,9 @@ function documentSource(product: CrmProduct, validSince: Date, due: Date) {
       CASE WHEN d.type = 'contrat' THEN d.numero END "contractNumber", d.status,
       CASE WHEN nullif(attrs.data->>'decennaleSignatureRequestId', '') IS NOT NULL OR signed.found THEN 'signée'
         WHEN pending.active AND d.status <> 'remplace' THEN 'en attente' END signature,
-      CASE WHEN payments.pending AND payments.failed THEN 'en attente / échec'
+      CASE WHEN payments.paid AND payments.pending THEN 'encaissement et attente (interne)'
+        WHEN payments.paid AND payments.failed THEN 'encaissement et échec (interne)'
+        WHEN payments.pending AND payments.failed THEN 'en attente / échec'
         WHEN payments.pending THEN 'en attente' WHEN payments.failed THEN 'échec'
         WHEN payments.paid THEN 'encaissé (interne)' END payment,
       CASE WHEN ${numericAmount} ~ '^[0-9]{1,9}([.,][0-9]{1,4})?$' THEN replace(${numericAmount}, ',', '.')::float8 END amount,
@@ -207,11 +212,15 @@ function documentSource(product: CrmProduct, validSince: Date, due: Date) {
           AND pending.active IS NOT TRUE AND signed.found IS NOT TRUE THEN 'a_relancer' END,
         CASE WHEN pending.active AND d.status <> 'remplace' AND signed.found IS NOT TRUE THEN 'signatures' END,
         CASE WHEN nullif(attrs.data->>'decennaleSignatureRequestId', '') IS NOT NULL THEN 'signes' END,
-        CASE WHEN d.type = 'contrat' AND d.status = 'valide' AND payments.paid AND period.start > ${due}::date THEN 'futur' END,
-        CASE WHEN d.type = 'contrat' AND d.status = 'valide' AND payments.paid AND period.start <= ${due}::date THEN 'actifs' END,
+        CASE WHEN d.type = 'contrat' AND d.status = 'valide' AND payments.paid
+          AND nullif(attrs.data->>'decennaleSignatureRequestId', '') IS NOT NULL AND period.start > ${due}::date THEN 'futur' END,
+        CASE WHEN d.type = 'contrat' AND d.status = 'valide' AND payments.paid
+          AND nullif(attrs.data->>'decennaleSignatureRequestId', '') IS NOT NULL
+          AND ${due}::date BETWEEN period.start AND period.finish THEN 'actifs' END,
         CASE WHEN d.type = 'contrat' AND d.status = 'suspendu' THEN 'suspendus' END,
         CASE WHEN d.type = 'contrat' AND d.status = 'resilie' THEN 'resilies' END,
-        CASE WHEN d.type = 'contrat' AND d.status = 'valide' AND payments.paid AND period.start <= ${due}::date
+        CASE WHEN d.type = 'contrat' AND d.status = 'valide' AND payments.paid
+          AND nullif(attrs.data->>'decennaleSignatureRequestId', '') IS NOT NULL AND period.start <= ${due}::date
           AND period.finish BETWEEN ${due}::date AND ${due}::date + 30 THEN 'echeance' END,
         CASE WHEN payments.pending THEN 'paiements' END,
         CASE WHEN payments.failed THEN 'echecs' END,
@@ -222,7 +231,8 @@ function documentSource(product: CrmProduct, validSince: Date, due: Date) {
     CROSS JOIN LATERAL (SELECT
       coalesce(CASE WHEN attrs.data->>'reprisePasse' = 'true' THEN public.gestion_crm_date(attrs.data->>'dateReprisePasse') END,
         public.gestion_crm_date(attrs.data->>'dateEffetIso'), public.gestion_crm_date(attrs.data->>'dateEffet')) start,
-      public.gestion_crm_date(attrs.data->>'dateEcheance') finish
+      coalesce(public.gestion_crm_date(attrs.data->>'dateEcheanceIso'),
+        public.gestion_crm_date(attrs.data->>'dateEcheance')) finish
     ) period
     LEFT JOIN LATERAL (
       SELECT max(p."createdAt") latest, bool_or(p."createdAt" > ${validSince}) active
@@ -234,7 +244,9 @@ function documentSource(product: CrmProduct, validSince: Date, due: Date) {
       SELECT true found FROM "Document" other
       CROSS JOIN LATERAL (SELECT ${excerpt(Prisma.sql`other.data`)} AS data) proof
       WHERE d.type = 'devis' AND other."userId" = d."userId" AND other.type = 'contrat'
-        AND proof.data->>'sourceDevisId' = d.id AND nullif(proof.data->>'decennaleSignatureRequestId','') IS NOT NULL
+        AND (proof.data->>'sourceDevisId' = d.id OR
+          (nullif(proof.data->>'sourceDevisId', '') IS NULL AND proof.data->>'sourceDevisNumero' = d.numero))
+        AND nullif(proof.data->>'decennaleSignatureRequestId','') IS NOT NULL
       LIMIT 1
     ) signed ON true
     LEFT JOIN LATERAL (

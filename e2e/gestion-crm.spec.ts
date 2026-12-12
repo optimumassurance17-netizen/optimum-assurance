@@ -44,18 +44,23 @@ test("CRM : permissions, chantiers séparés, entreprise SIREN, pagination et ex
       { userId: user.id, numero: `${ref}-ancien`, type: "devis", data: "{}", status: "remplace", createdAt: age(75) },
       { userId: user.id, numero: `${ref}-expire`, type: "devis", data: "{}", status: "valide", createdAt: age(75) },
       { userId: other.id, numero: `${ref}-autre-siret`, type: "contrat", status: "valide", createdAt: age(10),
-        data: JSON.stringify({ dateEffet: age(9).toISOString().slice(0, 10), decennaleSignatureRequestId: randomUUID() }) },
+        data: JSON.stringify({ dateEffet: age(9).toISOString().slice(0, 10), dateEcheanceIso: age(-90).toISOString().slice(0, 10),
+          decennaleSignatureRequestId: randomUUID() }) },
       { userId: other.id, numero: `${ref}-signe-non-regle`, type: "contrat", status: "valide", createdAt: age(10),
-        data: JSON.stringify({ dateEffet: age(9).toISOString().slice(0, 10), decennaleSignatureRequestId: randomUUID() }) },
+        data: JSON.stringify({ dateEffet: age(9).toISOString().slice(0, 10), dateEcheanceIso: age(-90).toISOString().slice(0, 10),
+          decennaleSignatureRequestId: randomUUID(), sourceDevisNumero: `${ref}-pagination-0` }) },
+      { userId: other.id, numero: `${ref}-contrat-echu`, type: "contrat", status: "valide", createdAt: age(400),
+        data: JSON.stringify({ dateEffet: age(399).toISOString().slice(0, 10), dateEcheance: age(30).toISOString().slice(0, 10),
+          decennaleSignatureRequestId: randomUUID() }) },
       { userId: user.id, numero: `${ref}-historique-brise`, type: "devis", data: "{", status: "valide" },
       ...Array.from({ length: 26 }, (_, n) => ({
         userId: user.id, numero: `${ref}-pagination-${n}`, type: "devis", data: JSON.stringify({ montantTTC: n + 100 }),
       })),
     ] })
-    await db.payment.create({ data: {
-      userId: other.id, molliePaymentId: `${ref}-premiere-cotisation-fictive`, amount: 150, status: "paid", paidAt: age(8),
-      metadata: JSON.stringify({ type: "decennale_premier_trimestre", contractNumero: `${ref}-autre-siret` }),
-    } })
+    await db.payment.createMany({ data: ["autre-siret", "contrat-echu"].map((suffix) => ({
+      userId: other.id, molliePaymentId: `${ref}-premiere-cotisation-${suffix}`, amount: 150, status: "paid", paidAt: age(8),
+      metadata: JSON.stringify({ type: "decennale_premier_trimestre", contractNumero: `${ref}-${suffix}` }),
+    })) })
     const [chantierA, chantierB] = await Promise.all([
       db.devisDommageOuvrageLead.create({ data: { userId: user.id, email, coutTotal: 260000, estimationNumber: `${ref}-estimation`,
         data: JSON.stringify({ adresseConstruction: `${ref} rue A`, garanties: ["trc"] }), etudeJson: "{}" } }),
@@ -75,6 +80,14 @@ test("CRM : permissions, chantiers séparés, entreprise SIREN, pagination et ex
       contractData: JSON.stringify({ doQuoteFlow: true, insuranceContractId: contract.id }),
     } })
     await db.devisRcFabriquantLead.create({ data: { email, data: JSON.stringify({ raisonSociale: organization }), statut: "en_cours" } })
+    const rcContract = await db.insuranceContract.create({ data: {
+      userId: user.id, productType: "rc_fabriquant", contractNumber: `${ref}-RC-encaissé`, clientName: organization,
+      address: "Adresse administrative", premium: 1800, status: "active",
+    } })
+    await db.contractLifecyclePayment.createMany({ data: [
+      { contractId: rcContract.id, molliePaymentId: `${ref}-RC-1`, amount: 1800, status: "failed" },
+      { contractId: rcContract.id, molliePaymentId: `${ref}-RC-2`, amount: 1800, status: "paid", paidAt: age(1) },
+    ] })
     await db.devisAssuranceTitreLead.create({ data: { email, data: JSON.stringify({ raisonSociale: organization }) } })
 
     async function read(product: string, query: Record<string, string> = {}) {
@@ -92,16 +105,21 @@ test("CRM : permissions, chantiers séparés, entreprise SIREN, pagination et ex
     })
     expect((await read("trc")).rows).toMatchObject([{ id: chantierA.id }])
     expect((await read("rc_fabriquant", { vue: "etude" })).rows).toHaveLength(1)
+    expect((await read("rc_fabriquant", { vue: "echecs" })).rows)
+      .toMatchObject([{ id: rcContract.id, payment: "encaissement et échec (interne)" }])
+    expect((await read("rc_fabriquant", { vue: "aujourd_hui" })).rows).toMatchObject([{ id: rcContract.id }])
     expect((await read("assurance_titre", { vue: "nouvelles" })).rows).toHaveLength(1)
     expect((await read("autres")).rows).toMatchObject([{ quoteNumber: `${ref}-historique-brise` }])
 
     const first = await read("decennale", { siren })
     const second = await read("decennale", { siren, page: "2" })
-    expect(first.counts).toMatchObject({ tous: 30, expires: 1, archives: 1, actifs: 1, signes: 2 })
+    expect(first.counts).toMatchObject({ tous: 31, expires: 1, archives: 1, actifs: 1, signes: 3 })
     expect(first.rows).toHaveLength(25)
-    expect(second.rows).toHaveLength(5)
-    expect(new Set([...first.rows, ...second.rows].map(({ id }) => id)).size).toBe(30)
+    expect(second.rows).toHaveLength(6)
+    expect(new Set([...first.rows, ...second.rows].map(({ id }) => id)).size).toBe(31)
     expect((await read("decennale", { siren, q: "", vue: "actifs" })).rows).toMatchObject([{ contractNumber: `${ref}-autre-siret` }])
+    expect((await read("decennale", { q: `${ref}-pagination-0` })).rows).toMatchObject([{ signature: "signée" }])
+    expect((await read("decennale", { q: `${ref}-pagination-0`, vue: "a_relancer" })).rows).toHaveLength(0)
     expect((await read("decennale", { siren, min: "124", max: "125", tri: "montant" })).rows)
       .toMatchObject([{ amount: 125 }, { amount: 124 }])
 
