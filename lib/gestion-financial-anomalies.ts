@@ -23,6 +23,7 @@ export const ANOMALY_SCOPE = [
   "Factures : pièces valides DO du même devis ou factures de première échéance décennale aux mêmes date inscrite, périodicité et montants, pour une même fiche. Deux règlements distincts restent possibles. Pas de comparaison avec les PDF de la plateforme ni de détection par montant seul.",
   "Contrats : même fiche et même chantier (adresse) pour la DO ; plusieurs contrats décennaux en cours de traitement ou actifs côté plateforme, ou plusieurs documents signés décennaux valides. Une pièce signée et sa contrepartie plateforme ne sont pas un doublon. Les autres produits et les dossiers sans fiche ne sont pas comparés.",
   "La collecte privilégie les écritures et pièces récentes dans chaque source. Le CSV relance le même contrôle au moment du téléchargement.",
+  "Décennale : vérification distincte des chevauchements par SIREN, y compris entre plusieurs comptes. Une échéance annuelle n’est pas assimilée à la fin d’un contrat signé reconductible.",
   `Les pièces non identifiables (données absentes, illisibles ou hors des ${ANOMALY_DOCUMENT_EXCERPT_LIMIT.toLocaleString("fr-FR")} premiers caractères utiles) ne sont pas rapprochées. Les pointages, incidents SEPA et dossiers reprennent les critères de la revue Gestion ; une écriture hors périmètre peut modifier le diagnostic.`,
 ]
 
@@ -125,13 +126,14 @@ const paymentReasons = {
   attestation: "Transaction enregistrée localement ; attestation non trouvée dans les pièces du contrat plateforme.",
 } as const
 
-export function buildGestionFinancialAnomalies({ invoices, signedContracts, contracts, payments, subscriptions, scans }: {
+export function buildGestionFinancialAnomalies({ invoices, signedContracts, contracts, payments, subscriptions, scans, companyConflicts = [] }: {
   invoices: AnomalyDocument[]
   signedContracts: AnomalyDocument[]
   contracts: PlatformContract[]
   payments: PaymentReviewInput["payments"]
   subscriptions: PaymentReviewInput["subscriptions"]
   scans: AnomalyScan[]
+  companyConflicts?: AnomalyRow[]
 }): AnomalyReport {
   const invoiceMatches = invoices.flatMap((doc): Match[] => {
     const match = invoiceMatch(doc)
@@ -164,7 +166,7 @@ export function buildGestionFinancialAnomalies({ invoices, signedContracts, cont
     })
   }
   const duplicateInvoices = duplicateRows("factures", invoiceMatches)
-  const duplicateContracts = duplicateRows("contrats", contractMatches)
+  const duplicateContracts = [...companyConflicts, ...duplicateRows("contrats", contractMatches)]
   const review = buildGestionPaymentReview({ payments, subscriptions, contracts, scanLimited: scans.some((scan) => scan.limited) })
   const paymentRows = review.rows.map((row): AnomalyRow => ({
     id: row.id,

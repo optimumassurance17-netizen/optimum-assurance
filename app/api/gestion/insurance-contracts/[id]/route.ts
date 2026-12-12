@@ -7,6 +7,7 @@ import { ERRONEOUS_CONTRACT_DELETE_ACTION } from "@/lib/erroneous-contract-delet
 import { prisma } from "@/lib/prisma"
 import { Prisma } from "@/lib/prisma-client"
 import { canRectifyContractStatus, CONTRACT_STATUS, isContractStatus } from "@/lib/insurance-contract-status"
+import { companySiren } from "@/lib/decennale-company-rules"
 import { logContractAction, regenerateContractPdfs } from "@/lib/insurance-contract-service"
 import {
   alignUserAttestationsWithContract,
@@ -77,6 +78,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (!identity.ok) {
         return NextResponse.json({ error: identity.error }, { status: identity.status })
       }
+      if (existing.productType === "decennale" && existing.status === CONTRACT_STATUS.active &&
+          companySiren(existing.siret) !== companySiren(identity.patch.siret)) {
+        return NextResponse.json({ error: "Le changement de SIREN d’un contrat décennale actif nécessite une vérification du contrat." }, { status: 409 })
+      }
       updates.clientName = identity.patch.clientName
       updates.siret = identity.patch.siret
       updates.address = identity.patch.address
@@ -140,7 +145,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
 
     const updated = await prisma.insuranceContract.update({
-      where: { id, ...(updates.status ? { status: existing.status, paidAt: existing.paidAt } : {}) },
+      where: {
+        id,
+        ...(updates.status || (existing.productType === "decennale" && "siret" in updates)
+          ? { status: existing.status, paidAt: existing.paidAt, siret: existing.siret }
+          : {}),
+      },
       data: updates,
       select: {
         id: true,

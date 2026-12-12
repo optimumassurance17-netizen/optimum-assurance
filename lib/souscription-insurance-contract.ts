@@ -250,7 +250,7 @@ export async function createInsuranceContractFromSouscription(
 }
 
 export async function startMollieInsurancePayment(contractId: string): Promise<
-  { ok: true; checkoutUrl: string; paymentId: string } | { ok: false; error: string }
+  { ok: true; checkoutUrl: string; paymentId: string } | { ok: false; error: string; actionUrl?: string }
 > {
   const res = await fetch("/api/contracts/pay", {
     method: "POST",
@@ -260,10 +260,15 @@ export async function startMollieInsurancePayment(contractId: string): Promise<
   const json = (await res.json().catch(() => ({}))) as {
     error?: string
     checkoutUrl?: string
+    actionUrl?: string
     id?: string
   }
   if (!res.ok) {
-    return { ok: false, error: typeof json.error === "string" ? json.error : "Erreur paiement" }
+    return {
+      ok: false,
+      error: typeof json.error === "string" ? json.error : "Erreur paiement",
+      actionUrl: json.actionUrl === "/contact#sujet" ? json.actionUrl : undefined,
+    }
   }
   const checkoutUrl = json.checkoutUrl
   const paymentId = json.id

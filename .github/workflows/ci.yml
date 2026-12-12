@@ -204,6 +204,11 @@ jobs:
       - name: Préparer le compte administrateur de test
         run: E2E_ADMIN_PASSWORD="$(openssl rand -hex 24)" npm run e2e:seed-admin
 
+      - name: Vérifier l’unicité des contrats et le remplacement des devis décennale sur PostgreSQL
+        run: |
+          npx tsx --conditions=react-server scripts/verify-decennale-company-postgres.ts
+          npx tsx --conditions=react-server scripts/verify-decennale-quote-replacement.ts
+
       - name: Prisma generate + Next build
         run: npm run build
 

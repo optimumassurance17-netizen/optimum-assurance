@@ -10,7 +10,6 @@ import { syncContratAvenantDocumentsFromUser } from "@/lib/sync-user-document-id
 import { asJsonObject } from "@/lib/json-object"
 import { fetchUserDocumentReviews } from "@/lib/user-document-review"
 import { loadContratExcerpts, loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
-import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
 import { LOCAL_SIGNED_DOCUMENT_TYPE } from "@/lib/esign/local-signature-fallback"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
@@ -149,7 +148,6 @@ export async function GET(
       return NextResponse.json({ error: "Client introuvable" }, { status: 404 })
     }
 
-    await collapseDecennaleContractDuplicates({ userId: id })
     try {
       await reconcilePaidMolliePayments(id)
     } catch (error) {

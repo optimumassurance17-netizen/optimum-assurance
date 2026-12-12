@@ -150,6 +150,7 @@ import {
 } from "@/lib/client-echeances"
 import { periodiciteDecennale, primeEcheanceDecennale } from "@/lib/premium"
 import { isDisplayedQuoteExpired } from "@/lib/quote-validity"
+import { isReplacedDecennaleQuote } from "@/lib/decennale-quote-replacement-rules"
 import { selectNewDevisInbox } from "@/lib/new-devis-inbox"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 
@@ -1622,7 +1623,7 @@ export default function GestionPage() {
   const issuedQuotes = useMemo(() => {
     if (!data) return []
     return sortBySubscriptionOrder(
-      data.documents.filter((d) => d.type === "devis" || d.type === "devis_do")
+      data.documents.filter((d) => (d.type === "devis" || d.type === "devis_do") && !isReplacedDecennaleQuote(d))
     )
   }, [data])
   const filteredUsers = useMemo(() => (data ? filterUsersBySearch(data.users, searchQuery) : []), [data, searchQuery])
@@ -1956,7 +1957,7 @@ export default function GestionPage() {
       rcFabriquantLeads.filter((lead) => normalizeRcFabriquantLeadStatut(lead.statut) === "a_traiter").length +
       doEtudeLeads.filter((lead) => lead.statut === "pending").length
 
-    const issuedQuotes = data.documents.filter((d) => d.type === "devis" || d.type === "devis_do")
+    const issuedQuotes = data.documents.filter((d) => (d.type === "devis" || d.type === "devis_do") && !isReplacedDecennaleQuote(d))
     const devisEmis = issuedQuotes.length
     const expiredQuotes = issuedQuotes.filter((d) => isDisplayedQuoteExpired(d.createdAt)).length
     const expiredPendingSignatures = pendingSignatures.filter((row) => isDisplayedQuoteExpired(row.createdAt)).length

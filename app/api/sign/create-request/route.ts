@@ -5,7 +5,7 @@ import { renderToBuffer } from "@react-pdf/renderer"
 import React from "react"
 import { ContratPDF } from "@/components/pdf/ContratPDF"
 import { getNextNumero } from "@/lib/documents"
-import { prisma } from "@/lib/prisma"
+import type { Prisma } from "@/lib/prisma-client"
 import { PLAFOND_DECENNALE_MINIMUM_EUR } from "@/lib/garanties-data"
 import { FRANCHISE_DECENNALE_EUR } from "@/lib/tarification"
 import { createSignRequestWithFallback } from "@/lib/esign/create-sign-request-with-fallback"
@@ -17,13 +17,14 @@ import {
   stripSignatureBinaries,
 } from "@/lib/esign/local-signature-fallback"
 import { loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
-import { isDecennalePendingSignatureData } from "@/lib/decennale-contract-data"
+import { isDecennalePendingSignatureData, parseJsonObject } from "@/lib/decennale-contract-data"
 import { signatureResumePath } from "@/lib/signature-reminder"
 import { isQuoteExpired, quoteStillValidSince } from "@/lib/quote-validity"
 import { resolveUserActivitiesHierarchy } from "@/lib/activity-hierarchy"
 import { generateOptimizedExclusions } from "@/lib/optimized-exclusions"
 import { assertRecentDdaConsent } from "@/lib/dda-compliance"
 import { periodeDecennale } from "@/lib/decennale-validite"
+import { assertSignableDecennaleQuote, DecennaleQuoteError, withDecennaleQuoteLock } from "@/lib/decennale-quote-replacement.server"
 
 export const runtime = "nodejs"
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -79,6 +80,8 @@ export async function POST(request: NextRequest) {
       )
     }
     const rawSouscription = souscription as Record<string, unknown>
+    const sourceDevisId = asTrimmedString(rawSouscription.sourceDevisId)
+    const userId = session.user.id
     const insuranceProductRaw = asTrimmedString(rawSouscription.insuranceProduct)?.toLowerCase()
     if (insuranceProductRaw === "do" || insuranceProductRaw === "dommage-ouvrage") {
       return NextResponse.json(
@@ -163,38 +166,42 @@ export async function POST(request: NextRequest) {
         { status: 412 }
       )
     }
-    const existingRows = await loadPendingSignatureExcerpts(session.user.id, {
-      since: quoteStillValidSince(),
-      limit: 20,
-    })
-    const activeRows = existingRows.filter((row) =>
-      !isQuoteExpired(row.createdAt) && isDecennalePendingSignatureData(row.contractData)
-    )
-    const reusable = activeRows.find((row) => {
-      const data = readContractObject(row.contractData)
-      return isLocalSignableContract(data) || isRebuildableDecennaleContract(data)
-    })
-    if (reusable) {
-      const baseUrlEarly = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
-      return NextResponse.json({
-        signatureRequestId: reusable.signatureRequestId,
-        signatureLink: `${baseUrlEarly}${signatureResumePath(reusable)}`,
-        contractNumero: reusable.contractNumero,
-        resumed: true,
-        signatureMode: "local",
-      })
-    }
-    if (activeRows.length > 0) {
-      return NextResponse.json(
-        {
-          error:
-            "Une demande de signature est déjà en attente pour ce dossier. Finalisez-la ou annulez-la avant d'en créer une nouvelle.",
-        },
-        { status: 409 }
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
+    const checkExisting = async (tx: Prisma.TransactionClient) => {
+      const source = sourceDevisId ? await assertSignableDecennaleQuote(tx, userId, sourceDevisId) : null
+      if (source && Math.round(Number(parseJsonObject(source.data).primeAnnuelle) * 100) !== Math.round(primeAnnuelle * 100)) {
+        throw new DecennaleQuoteError("La prime a changé. Reprenez le devis dans votre espace client.", 409)
+      }
+      const existingRows = await loadPendingSignatureExcerpts(userId, { since: quoteStillValidSince() }, tx)
+      const activeRows = existingRows.filter((row) =>
+        !isQuoteExpired(row.createdAt) && isDecennalePendingSignatureData(row.contractData)
       )
+      const reusable = activeRows.find((row) => {
+        const data = readContractObject(row.contractData)
+        if (source && (data?.sourceDevisId ? data.sourceDevisId !== source.id : data?.sourceDevisNumero !== source.numero)) return false
+        return isLocalSignableContract(data) || isRebuildableDecennaleContract(data)
+      })
+      if (reusable) {
+        const data = readContractObject(reusable.contractData)
+        if (typeof data?.sourceDevisId === "string") {
+          await assertSignableDecennaleQuote(tx, userId, data.sourceDevisId)
+        }
+        return { source, reusable: NextResponse.json({
+          signatureRequestId: reusable.signatureRequestId,
+          signatureLink: `${baseUrl}${signatureResumePath(reusable)}`,
+          contractNumero: reusable.contractNumero,
+          resumed: true,
+          signatureMode: "local",
+        }) }
+      }
+      if (activeRows.length > 0) {
+        throw new DecennaleQuoteError("Une demande de signature est déjà en attente pour ce dossier. Finalisez-la ou annulez-la avant d'en créer une nouvelle.", 409)
+      }
+      return { source, reusable: null }
     }
 
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
+    const existing = await withDecennaleQuoteLock(userId, checkExisting)
+    if (existing.reusable) return existing.reusable
     const { dateEffet, dateEffetIso, dateEcheance } = periodeDecennale()
 
     const baseContract = {
@@ -248,18 +255,28 @@ export async function POST(request: NextRequest) {
     const created = await createSignRequestWithFallback(pdfBuffer)
     const contractData = {
       ...baseContract,
+      ...(existing.source ? { sourceDevisId: existing.source.id, sourceDevisNumero: existing.source.numero } : {}),
       signatureProvider: created.signatureProvider,
       ...(created.fallbackPdfBase64 ? { fallbackPdfBase64: created.fallbackPdfBase64 } : {}),
     }
 
-    await prisma.pendingSignature.create({
-      data: {
-        signatureRequestId: created.id,
-        userId: session.user.id,
-        contractData: JSON.stringify(contractData),
-        contractNumero: baseContract.numero,
-      },
+    const reused = await withDecennaleQuoteLock(userId, async (tx) => {
+      const current = await checkExisting(tx)
+      if (current.reusable) return current.reusable
+      if (current.source?.data !== existing.source?.data) {
+        throw new DecennaleQuoteError("Le devis a été modifié. Reprenez-le dans votre espace client.", 409)
+      }
+      await tx.pendingSignature.create({
+        data: {
+          signatureRequestId: created.id,
+          userId,
+          contractData: JSON.stringify(contractData),
+          contractNumero: baseContract.numero,
+        },
+      })
+      return null
     })
+    if (reused) return reused
 
     const nextPath = "/mandat-sepa"
     const signatureLink = `${baseUrl}/sign/${created.id}?next=${encodeURIComponent(nextPath)}`
@@ -272,6 +289,7 @@ export async function POST(request: NextRequest) {
       signatureMode: created.signatureProvider,
     })
   } catch (error) {
+    if (error instanceof DecennaleQuoteError) return NextResponse.json({ error: error.message }, { status: error.status })
     console.error("[api/sign/create-request]", safeLogMessage(error))
     return NextResponse.json(
       {

@@ -64,7 +64,7 @@ test("La campagne conserve le numéro, contrôle les règlements et ne renvoie p
   try {
     const paidAt = new Date("2026-12-05T10:00:00Z")
     const data = {
-      insuranceProduct: "decennale", activites: ["Maçonnerie"], raisonSociale: "Entreprise E2E",
+      insuranceProduct: "decennale", activites: ["Maçonnerie"], raisonSociale: "Entreprise E2E", siret: "49180627300018",
       primeAnnuelle: 1200, dateEffet: "05/12/2026", dateEcheance: "31/12/2026",
       periodicitePrelevement: "mensuel", reprisePasse: true, dateReprisePasse: "01/11/2026",
     }

@@ -5,10 +5,10 @@ import { loadContratExcerpts } from "@/lib/client-dossier-excerpt"
 import { clientDocumentTypeForStoredPdf } from "@/lib/contract-client-documents"
 import { isDecennaleContractData } from "@/lib/decennale-contract-data"
 import { insuranceContractScheduleDownloadable } from "@/lib/insurance-product"
-import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
 import { prisma } from "@/lib/prisma"
 import { LOCAL_SIGNED_DOCUMENT_TYPE } from "@/lib/esign/local-signature-fallback"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
+import { REPLACED_DECENNALE_QUOTE_STATUS } from "@/lib/decennale-quote-replacement-rules"
 
 export async function GET() {
   try {
@@ -17,11 +17,14 @@ export async function GET() {
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
     }
 
-    await collapseDecennaleContractDuplicates({ userId: session.user.id })
 
     const [documents, contrats, contracts] = await Promise.all([
       prisma.document.findMany({
-        where: { userId: session.user.id, type: { not: LOCAL_SIGNED_DOCUMENT_TYPE } },
+        where: {
+          userId: session.user.id,
+          type: { not: LOCAL_SIGNED_DOCUMENT_TYPE },
+          NOT: { type: "devis", status: REPLACED_DECENNALE_QUOTE_STATUS },
+        },
         select: { id: true, type: true, numero: true, status: true, createdAt: true },
         orderBy: { createdAt: "desc" },
       }),

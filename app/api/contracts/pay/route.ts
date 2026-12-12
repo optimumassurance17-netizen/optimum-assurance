@@ -8,12 +8,17 @@ import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import { mollieExpectedAmountForInsuranceContract } from "@/lib/insurance-contract-service"
 import { insuranceContractPayLockKeys } from "@/lib/insurance-contract-pay-lock"
 import { inspectContractPaymentAttempts } from "@/lib/insurance-contract-payment-review"
+import { assertDecennaleCompanyCoverage, companySiren, DecennaleCompanyConflict } from "@/lib/decennale-company-contracts"
+import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
+import { finValiditeDecennale } from "@/lib/decennale-validite"
 import { getMolliePublicBaseUrl } from "@/lib/mollie-public-base-url"
 import { getInsuranceProductLabel } from "@/lib/insurance-product"
 import {
   DO_QUOTE_SIGNATURE_REQUIRED_ERROR,
   doQuotePaymentAllowed,
 } from "@/lib/do-quote-signature-rules"
+import { lockDecennaleQuoteDossier, platformDecennalePaymentHasReplacedQuote } from "@/lib/decennale-quote-replacement.server"
+import { REPLACED_DECENNALE_QUOTE_ERROR } from "@/lib/decennale-quote-replacement-rules"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const CONTRACT_ID_RE = /^[a-z0-9]{10,64}$/i
@@ -85,6 +90,7 @@ export async function POST(request: NextRequest) {
     const contractIdLocked = contractPreview.id
 
     const payload = await prisma.$transaction(async (tx) => {
+      if (contractPreview.productType === "decennale") await lockDecennaleQuoteDossier(tx, userId)
       const [k1, k2] = insuranceContractPayLockKeys(contractIdLocked)
       await tx.$executeRawUnsafe(
         "SELECT pg_advisory_xact_lock($1::integer, $2::integer)",
@@ -106,9 +112,19 @@ export async function POST(request: NextRequest) {
       if (!contract) {
         return { type: "gone" as const }
       }
+      if (contract.productType === "decennale" && await platformDecennalePaymentHasReplacedQuote(tx, userId, contract)) {
+        return { type: "quote-replaced" as const }
+      }
       if (!doQuotePaymentAllowed(contract.productType, contract.signedQuoteStorageKey)) return { type: "unsigned" as const }
       const recurrent = contract.status === CONTRACT_STATUS.active && contract.productType === "rc_fabriquant"
       if (!recurrent && contract.paidAt) return { type: "review" as const }
+      if (contract.productType === "decennale") {
+        const now = new Date()
+        await assertDecennaleCompanyCoverage(tx, {
+          siren: companySiren(contract.siret), exceptId: contract.id,
+          start: calendarDateInParis(now), end: calendarDateInParis(finValiditeDecennale(now)),
+        })
+      }
       const amount = mollieExpectedAmountForInsuranceContract(contract.productType, contract.premium)
       if (!Number.isFinite(amount) || amount <= 0) return { type: "invalid" as const }
 
@@ -165,6 +181,7 @@ export async function POST(request: NextRequest) {
     if (payload.type === "gone") {
       return NextResponse.json({ error: "Contrat introuvable ou non payable" }, { status: 404 })
     }
+    if (payload.type === "quote-replaced") return NextResponse.json({ error: REPLACED_DECENNALE_QUOTE_ERROR }, { status: 409 })
     if (payload.type === "unsigned") return NextResponse.json({ error: DO_QUOTE_SIGNATURE_REQUIRED_ERROR }, { status: 409 })
     if (payload.type === "invalid") return NextResponse.json({ error: "Montant invalide" }, { status: 400 })
     if (payload.type === "review") {
@@ -182,6 +199,9 @@ export async function POST(request: NextRequest) {
       reused: payload.type === "reuse",
     })
   } catch (e) {
+    if (e instanceof DecennaleCompanyConflict) {
+      return NextResponse.json(e.forClient(userId), { status: 409 })
+    }
     console.error(e)
     return NextResponse.json({ error: "Erreur paiement" }, { status: 500 })
   }

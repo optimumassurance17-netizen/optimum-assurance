@@ -46,6 +46,7 @@ import { EditDoDecennaleContractButton } from "@/components/gestion/EditDoDecenn
 import { isPerDocumentDevisEditionType } from "@/lib/devis-edition"
 import { frenchStatusLabel } from "@/lib/status-labels"
 import { QUOTE_EXPIRED_ERROR, isDisplayedQuoteExpired } from "@/lib/quote-validity"
+import { isReplacedDecennaleQuote } from "@/lib/decennale-quote-replacement-rules"
 
 function prettyQuestionnaireJson(raw: string | null | undefined): string {
   if (!raw?.trim()) return ""
@@ -2352,7 +2353,8 @@ export default function ClientDetailPage() {
                 </thead>
                 <tbody>
                   {documents.map((d) => {
-                    const quoteExpired =
+                    const quoteReplaced = isReplacedDecennaleQuote(d)
+                    const quoteExpired = !quoteReplaced &&
                       (d.type === "devis" || d.type === "devis_do") && isDisplayedQuoteExpired(d.createdAt)
                     return (
                     <tr key={d.id} className="border-b border-gray-700/50">
@@ -2372,11 +2374,11 @@ export default function ClientDetailPage() {
                       <td className="p-4">{new Date(d.createdAt).toLocaleDateString("fr-FR")}</td>
                       <td className="p-4">
                         <div className="flex flex-wrap items-center gap-3">
-                          <DocumentRequestButton
+                          {!quoteReplaced && <DocumentRequestButton
                             documentId={d.id}
                             onResult={rememberDocumentRequest}
-                          />
-                          {isPerDocumentDevisEditionType(d.type) ? (
+                          />}
+                          {!quoteReplaced && isPerDocumentDevisEditionType(d.type) ? (
                             <>
                               {d.allowDevisEdition ? (
                                 d.devisEditionSource === "fiche" ? (
@@ -2413,7 +2415,7 @@ export default function ClientDetailPage() {
                               />
                             </>
                           ) : null}
-                          {(d.type === "devis" || d.type === "devis_do") ? (
+                          {!quoteReplaced && (d.type === "devis" || d.type === "devis_do") ? (
                             <ModifierDevisButton
                               documentId={d.id}
                               documentType={d.type}

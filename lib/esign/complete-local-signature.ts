@@ -17,6 +17,7 @@ import { renderPendingDecennalePdf } from "@/lib/esign/render-pending-decennale-
 import { LocalSignatureError } from "@/lib/esign/local-signature-error"
 import { completeDoQuoteSignature } from "@/lib/esign/complete-do-quote-signature"
 import { isDoQuoteSignatureData } from "@/lib/do-quote-signature-rules"
+import { DecennaleQuoteError } from "@/lib/decennale-quote-replacement.server"
 
 export { LocalSignatureError } from "@/lib/esign/local-signature-error"
 
@@ -142,6 +143,9 @@ export async function completeDecennaleSignatureFromPdf(input: {
   const finalized = await applyPendingFinalize({
     ...input.pending,
     contractData: JSON.stringify(nextData),
+  }).catch((error: unknown) => {
+    if (error instanceof DecennaleQuoteError) throw new LocalSignatureError(error.message, error.status)
+    throw error
   })
 
   return {

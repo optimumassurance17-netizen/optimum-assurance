@@ -19,7 +19,6 @@ import { isDecennaleContractData } from "@/lib/decennale-contract-data"
 import { adminActivityClientHref, adminActivityLabel } from "@/lib/admin-activity-label"
 import { DDA_AUDIT_ACTIONS } from "@/lib/dda-labels"
 import { latestSignatureReminderByRequest } from "@/lib/signature-reminder"
-import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
 import {
   leadHasIssuedDoQuote,
   readDoLeadCompanyName,
@@ -458,7 +457,6 @@ export async function GET() {
     if (!session?.user?.id || !isAdmin(session)) {
       return NextResponse.json({ error: "Accès refusé" }, { status: 403 })
     }
-    await collapseDecennaleContractDuplicates()
     const now = new Date()
     const ddaConsentWindowStart = new Date(now.getTime() - 72 * 60 * 60 * 1000)
     const ddaEventWindowStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)

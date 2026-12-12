@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
-import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
 import { prisma } from "@/lib/prisma"
 import type { InsuranceContractListItem } from "@/lib/insurance-contract-types"
 import { doQuotePaymentAllowed } from "@/lib/do-quote-signature-rules"
@@ -17,7 +16,6 @@ export async function GET() {
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
     }
 
-    await collapseDecennaleContractDuplicates({ userId: session.user.id })
 
     const rows = await prisma.insuranceContract.findMany({
       where: { userId: session.user.id },

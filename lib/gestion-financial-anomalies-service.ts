@@ -1,12 +1,14 @@
 import { prisma } from "@/lib/prisma"
 import { Prisma } from "@/lib/prisma-client"
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
+import { listDecennaleCoverage, overlappingDecennaleCompanies } from "@/lib/decennale-company-contracts"
 import {
   ANOMALY_DOCUMENT_EXCERPT_LIMIT,
   ANOMALY_SCAN_LIMITS as limits,
   REVIEWABLE_CONTRACT_STATUSES,
   buildGestionFinancialAnomalies,
   type AnomalyDocument,
+  type AnomalyRow,
   type AnomalyScan,
 } from "@/lib/gestion-financial-anomalies"
 
@@ -106,6 +108,17 @@ export async function loadGestionFinancialAnomalies() {
     label: "Écritures plateforme par contrat (maximum observé)", examined: Math.min(maxEntries, limits.paiementsParContrat),
     limit: limits.paiementsParContrat, limited: maxEntries > limits.paiementsParContrat,
   })
+  const companyConflicts = overlappingDecennaleCompanies(await listDecennaleCoverage()).map((group): AnomalyRow => ({
+    id: `decennale-siren:${group[0].siren}`,
+    category: "contrats",
+    client: `SIREN ${group[0].siren}`,
+    item: "Périodes décennales qui se chevauchent",
+    reason: "Plusieurs contrats rattachés au même SIREN sur une période commune. Aucun contrat n’a été modifié.",
+    at: new Date(Math.max(...group.map(({ createdAt }) => createdAt.getTime()))).toISOString(),
+    links: group.flatMap(({ id, userId, reference, source }) => source === "document"
+      ? [{ label: reference, href: `/gestion/documents/${encodeURIComponent(id)}` }]
+      : userId ? [{ label: reference, href: `/gestion/clients/${encodeURIComponent(userId)}#assurance-client-${encodeURIComponent(id)}` }] : []),
+  }))
   return buildGestionFinancialAnomalies({
     invoices: invoiceRows,
     signedContracts: signedRows,
@@ -115,5 +128,6 @@ export async function loadGestionFinancialAnomalies() {
     payments: paymentRows,
     subscriptions: subscriptionRows,
     scans,
+    companyConflicts,
   })
 }
