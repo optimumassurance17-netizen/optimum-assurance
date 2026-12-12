@@ -45,8 +45,8 @@ test("CRM : permissions, chantiers séparés, entreprise SIREN, pagination et ex
       { userId: user.id, numero: `${ref}-expire`, type: "devis", data: "{}", status: "valide", createdAt: age(75) },
       { userId: other.id, numero: `${ref}-autre-siret`, type: "contrat", status: "valide", createdAt: age(10),
         data: JSON.stringify({ dateEffet: age(9).toISOString().slice(0, 10), dateEcheanceIso: age(-90).toISOString().slice(0, 10),
-          decennaleSignatureRequestId: randomUUID() }) },
-      { userId: other.id, numero: `${ref}-signe-non-regle`, type: "contrat", status: "valide", createdAt: age(10),
+          decennaleSignatureRequestId: randomUUID(), sourceDevisNumero: `${ref}-pagination-1` }) },
+      { userId: user.id, numero: `${ref}-signe-non-regle`, type: "contrat", status: "valide", createdAt: age(10),
         data: JSON.stringify({ dateEffet: age(9).toISOString().slice(0, 10), dateEcheanceIso: age(-90).toISOString().slice(0, 10),
           decennaleSignatureRequestId: randomUUID(), sourceDevisNumero: `${ref}-pagination-0` }) },
       { userId: other.id, numero: `${ref}-contrat-echu`, type: "contrat", status: "valide", createdAt: age(400),
@@ -120,6 +120,8 @@ test("CRM : permissions, chantiers séparés, entreprise SIREN, pagination et ex
     expect((await read("decennale", { siren, q: "", vue: "actifs" })).rows).toMatchObject([{ contractNumber: `${ref}-autre-siret` }])
     expect((await read("decennale", { q: `${ref}-pagination-0` })).rows).toMatchObject([{ signature: "signée" }])
     expect((await read("decennale", { q: `${ref}-pagination-0`, vue: "a_relancer" })).rows).toHaveLength(0)
+    expect((await read("decennale", { q: `${ref}-pagination-1`, vue: "a_relancer" })).rows)
+      .toContainEqual(expect.objectContaining({ quoteNumber: `${ref}-pagination-1`, signature: null }))
     expect((await read("decennale", { siren, min: "124", max: "125", tri: "montant" })).rows)
       .toMatchObject([{ amount: 125 }, { amount: 124 }])
 
