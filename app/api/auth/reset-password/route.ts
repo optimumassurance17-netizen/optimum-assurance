@@ -25,21 +25,28 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Le mot de passe doit contenir au moins 8 caractères" }, { status: 400 })
     }
 
+    const invalidLink = () => NextResponse.json({ error: "Lien invalide ou expiré" }, { status: 400 })
     const resetRecord = await prisma.passwordResetToken.findUnique({
       where: { token },
+      select: { id: true, expiresAt: true, userId: true },
     })
-
-    if (!resetRecord || resetRecord.expiresAt < new Date()) {
-      return NextResponse.json({ error: "Lien invalide ou expiré" }, { status: 400 })
-    }
+    if (!resetRecord || resetRecord.expiresAt <= new Date()) return invalidLink()
 
     const passwordHash = await bcrypt.hash(password, 10)
-    await prisma.user.update({
-      where: { id: resetRecord.userId },
-      data: { passwordHash },
-      select: { id: true },
+    const updated = await prisma.$transaction(async (tx) => {
+      // Une seule requête peut consommer ce lien. Une erreur d’écriture annule aussi sa consommation.
+      const { count } = await tx.passwordResetToken.deleteMany({
+        where: { id: resetRecord.id, expiresAt: { gt: new Date() } },
+      })
+      if (count !== 1) return false
+      await tx.user.update({
+        where: { id: resetRecord.userId },
+        data: { passwordHash },
+        select: { id: true },
+      })
+      return true
     })
-    await prisma.passwordResetToken.delete({ where: { id: resetRecord.id } })
+    if (!updated) return invalidLink()
 
     return NextResponse.json({ ok: true })
   } catch (error) {
