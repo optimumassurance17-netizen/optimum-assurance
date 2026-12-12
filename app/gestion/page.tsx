@@ -2993,6 +2993,12 @@ export default function GestionPage() {
                 {outilsOuverts ? "Revenir au travail du jour" : "Graphiques et créations"}
               </button>
               <Link
+                href="/gestion/crm"
+                className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-sky-950 text-sky-100 border border-sky-600 hover:bg-sky-900"
+              >
+                CRM par produit
+              </Link>
+              <Link
                 href="/gestion/publicite"
                 className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#222] text-gray-200 border border-gray-600 hover:bg-[#333]"
               >
