@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Parse only CRM excerpts; invalid historical payloads must not break the list.
 CREATE FUNCTION public.gestion_crm_json(value text) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE STRICT SET search_path = pg_catalog AS $$
@@ -30,3 +32,5 @@ CREATE INDEX "PendingSignature_userId_contractNumero_createdAt_idx" ON "PendingS
 CREATE INDEX "ContractLifecyclePayment_contractId_status_idx" ON "ContractLifecyclePayment" ("contractId", "status");
 CREATE INDEX "Payment_userId_status_idx" ON "Payment" ("userId", "status");
 CREATE INDEX "DevisDraft_produit_expiresAt_idx" ON "DevisDraft" ("produit", "expiresAt");
+
+COMMIT;
