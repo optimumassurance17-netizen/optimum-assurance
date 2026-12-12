@@ -13,7 +13,7 @@ alwaysApply: true
 - **Resend** : API REST `https://api.resend.com/emails`, champ **`reply_to`** (snake_case), pas `replyTo`. Emails centralisés dans `lib/email.ts` (`sendEmail`).
 - **Health** : `GET /api/health` — DB + `RESEND_API_KEY` / `EMAIL_FROM` + **`crons.secret`** (présence `CRON_SECRET`, sans invoquer les crons) + **`ged`** (clés Supabase du stockage des documents, pas de la signature) + **`sirene`** (présence clés INSEE / Pappers pour `/api/siret`, sans appel API).
 - **Crons** : `vercel.json` → `npm run print:crons` ; routes `/api/cron/*` protégées par `CRON_SECRET` (`lib/cron-auth.ts`, doc Vercel Bearer automatique).
-- **PWA** : `npm run icons:pwa` régénère `public/icon-192.png` et `icon-512.png`.
+- **Identité / PWA** : `npm run icons:pwa` régénère le favicon ICO, les variantes PNG et Apple Touch, et les icônes PWA depuis `public/branding/optimum-mark.svg`.
 
 ## Hors périmètre assistant (à faire humain / dashboard)
 

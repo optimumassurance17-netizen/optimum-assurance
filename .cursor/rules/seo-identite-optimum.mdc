@@ -1,0 +1,12 @@
+---
+description: Identité visuelle officielle, indexation et promesses commerciales Optimum Assurance
+alwaysApply: true
+---
+
+# SEO et identité Optimum Assurance
+
+- Utiliser le « O » blanc sur bleu `#2563eb` de `public/branding/optimum-mark.svg`. Régénérer les variantes avec `npm run icons:pwa` et versionner les sorties. Le favicon principal est `/favicon.ico`, déclaré dans `app/layout.tsx` ; ne pas remettre de `app/favicon.ico`, de fichier de convention `app/icon.*` ou de logo Next.js/Vercel comme identité du site. Garder les URL d’icônes stables, y compris les versions Apple et PWA maskable.
+- Le domaine public canonique est `https://www.optimum-assurance.fr`. Conserver les URL publiques existantes et leurs redirections permanentes ; inclure uniquement les URL canoniques indexables dans le sitemap. Ne jamais indexer les Previews ni les routes individuelles de dossiers ou d’attestations. Les autorisations serveur sont indispensables : `noindex` et `robots.txt` ne protègent pas des données.
+- Sur les pages importantes : titre et description propres, un H1 utile, liens HTML et fil d’Ariane quand la hiérarchie le justifie. Ne pas dupliquer une page, créer de page porte d’entrée ou garantir que Google affichera des sitelinks.
+- Ne pas publier de notation non sourcée, de délai absolu, de tarif ambigu ou de garantie non vérifiée. Un équivalent mensuel ne suffit pas à promettre une mensualité : distinguer prime, frais et échéances. Réutiliser les identifiants `#organization` et `#website` et ne déclarer des `Offer` / `sameAs` que sur des preuves actuelles.
+- Avant livraison, exécuter `npm run test:seo-indexation`, les tests Playwright SEO et de parcours, et vérifier les en-têtes HTTP et les métadonnées sur une Preview. Mesurer les Core Web Vitals de terrain séparément de Lighthouse, qui utilise un scénario de laboratoire.
