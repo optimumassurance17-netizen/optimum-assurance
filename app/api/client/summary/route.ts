@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
-import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
 import { prisma } from "@/lib/prisma"
 import { isDecennaleAttestationType } from "@/lib/decennale-impaye"
 import { collapseSettledCardLinkPayments } from "@/lib/client-echeances"
 import { LOCAL_SIGNED_DOCUMENT_TYPE } from "@/lib/esign/local-signature-fallback"
+import { REPLACED_DECENNALE_QUOTE_STATUS } from "@/lib/decennale-quote-replacement-rules"
 
 export async function GET() {
   try {
@@ -14,7 +14,6 @@ export async function GET() {
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
     }
 
-    await collapseDecennaleContractDuplicates({ userId: session.user.id })
 
     const [
       documents,
@@ -25,7 +24,11 @@ export async function GET() {
       doContractsForVirtualDocs,
     ] = await Promise.all([
       prisma.document.findMany({
-        where: { userId: session.user.id, type: { not: LOCAL_SIGNED_DOCUMENT_TYPE } },
+        where: {
+          userId: session.user.id,
+          type: { not: LOCAL_SIGNED_DOCUMENT_TYPE },
+          NOT: { type: "devis", status: REPLACED_DECENNALE_QUOTE_STATUS },
+        },
         select: { type: true, status: true },
         orderBy: { createdAt: "desc" },
       }),

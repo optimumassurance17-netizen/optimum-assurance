@@ -15,7 +15,7 @@ import {
 } from "@/lib/esign/local-signature-fallback"
 import { LocalSignatureError } from "@/lib/esign/local-signature-error"
 import {
-  DO_QUOTE_AFTER_SIGN_PATH,
+  doQuoteAfterSignPath,
   isDoQuoteSignatureData,
 } from "@/lib/do-quote-signature-rules"
 
@@ -74,7 +74,7 @@ export async function completeDoQuoteSignature(
   const signedKey = `${LOCAL_DOCUMENT_KEY_PREFIX}${archive.id}`
 
   const updated = await prisma.insuranceContract.updateMany({
-    where: { id: contractId, productType: "do" },
+    where: { id: contractId, productType: "do", userId: input.pending.userId },
     data: { signedQuoteStorageKey: signedKey },
   })
   if (updated.count !== 1) {
@@ -98,5 +98,5 @@ export async function completeDoQuoteSignature(
     console.warn("[complete-do-quote-signature] journal non écrit:", error)
   }
 
-  return { documentHash, signedDocumentUrl: DO_QUOTE_AFTER_SIGN_PATH }
+  return { documentHash, signedDocumentUrl: doQuoteAfterSignPath(typeof raw.doProjectId === "string" ? raw.doProjectId : null) }
 }

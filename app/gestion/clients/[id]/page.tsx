@@ -32,7 +32,9 @@ import {
 import { ValidateRcPaymentButton } from "@/components/gestion/ValidateRcPaymentButton"
 import { ClientPaymentPanel, type ClientPaymentHistoryRow } from "@/components/gestion/ClientPaymentPanel"
 import { ClientEcheancePanel, type EcheanceAction, type GestionEcheance } from "@/components/gestion/ClientEcheancePanel"
+import { GestionClientSepaPanel } from "@/components/gestion/GestionClientSepaPanel"
 import type { GestionPaymentLink } from "@/lib/gestion-payment-history"
+import type { PaymentReconciliation } from "@/lib/gestion-payment-reconciliation"
 import { rcManualPaymentAction } from "@/lib/rc-manual-payment"
 import { readResponseJson } from "@/lib/read-response-json"
 import { fetchClientSireneLookup, normalizeSiretForLookup } from "@/lib/client-sirene"
@@ -44,6 +46,7 @@ import { EditDoDecennaleContractButton } from "@/components/gestion/EditDoDecenn
 import { isPerDocumentDevisEditionType } from "@/lib/devis-edition"
 import { frenchStatusLabel } from "@/lib/status-labels"
 import { QUOTE_EXPIRED_ERROR, isDisplayedQuoteExpired } from "@/lib/quote-validity"
+import { isReplacedDecennaleQuote } from "@/lib/decennale-quote-replacement-rules"
 
 function prettyQuestionnaireJson(raw: string | null | undefined): string {
   if (!raw?.trim()) return ""
@@ -221,6 +224,7 @@ interface ClientData {
     id: string
     contractNumber: string
     productType: string
+    doProjectId?: string | null
     createdAt: string
     status?: string
     premium?: number
@@ -254,7 +258,7 @@ interface ClientData {
   }
   notes?: { id: string; content: string; adminEmail: string; createdAt: string }[]
   sinistres?: { id: string; dateSinistre: string; montantIndemnisation: number | null; description: string | null; userDocument: { id: string; filename: string; type: string } | null }[]
-  userDocuments?: { id: string; type: string; filename: string; size?: number; createdAt?: string }[]
+  userDocuments?: { id: string; type: string; filename: string; size?: number; createdAt?: string; doProjectScope?: string }[]
   userDocumentReviews?: Record<
     string,
     { status: "valid" | "invalid"; reason: string | null; updatedAt: string }
@@ -367,7 +371,7 @@ export default function ClientDetailPage() {
     description: string | null
     userDocument: { id: string; filename: string; type: string } | null
   }[]>([])
-  const [userDocuments, setUserDocuments] = useState<{ id: string; type: string; filename: string; size?: number; createdAt?: string }[]>([])
+  const [userDocuments, setUserDocuments] = useState<NonNullable<ClientData["userDocuments"]>>([])
   const [userDocumentReviews, setUserDocumentReviews] = useState<
     Record<string, { status: "valid" | "invalid"; reason: string | null; updatedAt: string }>
   >({})
@@ -411,11 +415,13 @@ export default function ClientDetailPage() {
   const [clientAccessLoading, setClientAccessLoading] = useState(false)
   const [toast, setToast] = useState<{ message: string; type?: "success" | "warning" | "error" } | null>(null)
   const [echeanceBusy, setEcheanceBusy] = useState<string | null>(null)
-  const [virementModal, setVirementModal] = useState<{ echeanceId: string; label: string; amountLabel: string } | null>(null)
+  const [virementModal, setVirementModal] = useState<{ echeanceId: string; label: string; amountLabel: string; action: "virement" | "regler" } | null>(null)
   const [virementReference, setVirementReference] = useState("")
   const [virementError, setVirementError] = useState<string | null>(null)
   const [revisionPointage, setRevisionPointage] = useState<{ row: GestionEcheance; action: "corriger" | "relancer" } | null>(null)
   const [correctionMotif, setCorrectionMotif] = useState("")
+  const [reconciliation, setReconciliation] = useState<PaymentReconciliation | null>(null)
+  const [reconciliationLoading, setReconciliationLoading] = useState(false)
   const [correctionError, setCorrectionError] = useState<string | null>(null)
   const [deleteModal, setDeleteModal] = useState(false)
   const [deleteConfirmEmail, setDeleteConfirmEmail] = useState("")
@@ -460,7 +466,7 @@ export default function ClientDetailPage() {
         setUserDocumentReviews(json.userDocumentReviews ?? {})
         setDevisAutonomyForm(toDevisAutonomyForm(json.devisAutonomy))
         const pendingQuote = describePendingDoQuote({
-          hasDoContract: (json.insuranceContracts ?? []).some((contract) => contract.productType === "do"),
+          hasDoContract: (json.insuranceContracts ?? []).some((contract) => contract.productType === "do" && !contract.doProjectId),
           initialJson: json.user.doInitialQuestionnaireJson,
           etudeJson: json.user.doEtudeQuestionnaireJson,
         })
@@ -531,7 +537,7 @@ export default function ClientDetailPage() {
   const documentRequests = data.documentRequests ?? []
   const insuranceContracts = data.insuranceContracts ?? []
   const pendingDoQuote = describePendingDoQuote({
-    hasDoContract: insuranceContracts.some((contract) => contract.productType === "do"),
+    hasDoContract: insuranceContracts.some((contract) => contract.productType === "do" && !contract.doProjectId),
     initialJson: user.doInitialQuestionnaireJson,
     etudeJson: user.doEtudeQuestionnaireJson,
   })
@@ -725,8 +731,10 @@ export default function ClientDetailPage() {
         body: JSON.stringify({
           echeanceId,
           action,
-          ...(action === "virement" ? { virementReference: reference } : {}),
-          ...(action === "corriger" ? { motif: reference, paymentId: revisionPointage?.row.manualPointageId } : {}),
+          ...(action === "virement" ? { virementReference: reference } : action === "regler" ? { justificatif: reference } : {}),
+          ...(revising ? {
+            motif: reference, paymentId: revisionPointage?.row.manualPointageId, rapprochement: reconciliation?.snapshot,
+          } : {}),
           ...(revising && !sendEmail ? { sendEmail: false } : {}),
         }),
       })
@@ -739,9 +747,11 @@ export default function ClientDetailPage() {
         checkoutUrl?: string
         emailSent?: boolean
         warning?: string
+        reconciliation?: PaymentReconciliation
         echeances?: ClientData["echeances"]
       }>(res)
       if (!res.ok && !body.checkoutUrl) {
+        if (body.reconciliation) setReconciliation(body.reconciliation)
         throw new Error(body.error || "Action impossible")
       }
       if (body.echeances) {
@@ -789,11 +799,9 @@ export default function ClientDetailPage() {
         return
       }
       if (action === "regler" || action === "virement") {
-        if (action === "virement") {
-          setVirementModal(null)
-          setVirementReference("")
-          setVirementError(null)
-        }
+        setVirementModal(null)
+        setVirementReference("")
+        setVirementError(null)
         if (body.alreadyPaid) {
           setToast({ message: "Cette échéance est déjà réglée.", type: "success" })
           return
@@ -820,7 +828,7 @@ export default function ClientDetailPage() {
       })
     } catch (err) {
       const message = err instanceof Error ? err.message : "Erreur sur l'échéance"
-      if (action === "virement") setVirementError(message)
+      if (action === "virement" || action === "regler") setVirementError(message)
       if (revising) setCorrectionError(message)
       setToast({
         message,
@@ -830,7 +838,23 @@ export default function ClientDetailPage() {
       setEcheanceBusy(null)
     }
   }
-  const caTotal = payments.filter((p) => p.status === "paid").reduce((a, p) => a + p.amount, 0)
+  const totalPointe = payments.filter((p) => p.status === "paid").reduce((a, p) => a + p.amount, 0)
+  const verifierRapprochement = async (row: GestionEcheance, action: "corriger" | "relancer") => {
+    setReconciliationLoading(true)
+    setReconciliation(null)
+    setCorrectionError(null)
+    try {
+      const query = new URLSearchParams({ echeanceId: row.id, rapprochement: action })
+      const response = await fetch(`/api/gestion/clients/${clientId}/echeances?${query}`, { cache: "no-store" })
+      const result = await readResponseJson<PaymentReconciliation & { error?: string }>(response)
+      if (!response.ok || !result.snapshot) throw new Error(result.error || "Le rapprochement n’a pas pu être vérifié.")
+      setReconciliation(result)
+    } catch (error) {
+      setCorrectionError(error instanceof Error ? error.message : "Le rapprochement n’a pas pu être vérifié.")
+    } finally {
+      setReconciliationLoading(false)
+    }
+  }
   const isOwnAdminAccount = authSession?.user?.id === clientId
   const ddaConsents = data.dda?.consents ?? []
   const ddaEvents = data.dda?.events ?? []
@@ -1180,6 +1204,7 @@ export default function ClientDetailPage() {
               if (prochaineEcheanceImpayee) void handleEcheance(prochaineEcheanceImpayee.id, "carte")
             }}
           />
+          <GestionClientSepaPanel key={`sepa-${clientId}`} clientId={clientId} />
           <ClientEcheancePanel
             clientId={clientId}
             rows={echeances}
@@ -1190,14 +1215,16 @@ export default function ClientDetailPage() {
               setCorrectionMotif("")
               setCorrectionError(null)
               setRevisionPointage({ row, action })
+              void verifierRapprochement(row, action)
             }}
-            onVirement={(row) => {
+            onVirement={(row, action) => {
               setVirementReference("")
               setVirementError(null)
               setVirementModal({
                 echeanceId: row.id,
                 label: row.label,
                 amountLabel: `${row.amount.toLocaleString("fr-FR")} €`,
+                action,
               })
             }}
           />
@@ -2027,8 +2054,9 @@ export default function ClientDetailPage() {
             <p className="text-2xl font-bold text-white">{payments.length}</p>
           </div>
           <div className="bg-[#252525] rounded-xl p-4 border border-gray-700">
-            <p className="text-gray-200 text-sm">CA total</p>
-            <p className="text-2xl font-bold text-green-400">{caTotal.toLocaleString("fr-FR")} €</p>
+            <p className="text-gray-200 text-sm">Paiements pointés en interne</p>
+            <p className="text-2xl font-bold text-green-400">{totalPointe.toLocaleString("fr-FR")} €</p>
+            <p className="text-xs text-gray-400">Montant local non rapproché, distinct du chiffre d’affaires.</p>
           </div>
           <div className="bg-[#252525] rounded-xl p-4 border border-gray-700">
             <p className="text-gray-200 text-sm">Frais avenant en attente</p>
@@ -2326,7 +2354,8 @@ export default function ClientDetailPage() {
                 </thead>
                 <tbody>
                   {documents.map((d) => {
-                    const quoteExpired =
+                    const quoteReplaced = isReplacedDecennaleQuote(d)
+                    const quoteExpired = !quoteReplaced &&
                       (d.type === "devis" || d.type === "devis_do") && isDisplayedQuoteExpired(d.createdAt)
                     return (
                     <tr key={d.id} className="border-b border-gray-700/50">
@@ -2346,11 +2375,11 @@ export default function ClientDetailPage() {
                       <td className="p-4">{new Date(d.createdAt).toLocaleDateString("fr-FR")}</td>
                       <td className="p-4">
                         <div className="flex flex-wrap items-center gap-3">
-                          <DocumentRequestButton
+                          {!quoteReplaced && <DocumentRequestButton
                             documentId={d.id}
                             onResult={rememberDocumentRequest}
-                          />
-                          {isPerDocumentDevisEditionType(d.type) ? (
+                          />}
+                          {!quoteReplaced && isPerDocumentDevisEditionType(d.type) ? (
                             <>
                               {d.allowDevisEdition ? (
                                 d.devisEditionSource === "fiche" ? (
@@ -2387,7 +2416,7 @@ export default function ClientDetailPage() {
                               />
                             </>
                           ) : null}
-                          {(d.type === "devis" || d.type === "devis_do") ? (
+                          {!quoteReplaced && (d.type === "devis" || d.type === "devis_do") ? (
                             <ModifierDevisButton
                               documentId={d.id}
                               documentType={d.type}
@@ -2485,6 +2514,11 @@ export default function ClientDetailPage() {
                     <tr key={doc.id} className="border-b border-gray-700/50">
                       <td className="p-4">
                         {labelGedDocument(doc.type, documentRequests)}
+                        {doc.doProjectScope && (
+                          <Link href={`/gestion#${doDevisLeadRowId(doc.doProjectScope)}`} className="block text-xs text-[#93c5fd] hover:underline">
+                            Demande DO {doc.doProjectScope}
+                          </Link>
+                        )}
                       </td>
                       <td className="p-4">{doc.filename}</td>
                       <td className="p-4">
@@ -3212,7 +3246,7 @@ export default function ClientDetailPage() {
         <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/60">
           <div role="dialog" aria-modal="true" aria-labelledby="titre-correction-pointage" className="mx-4 w-full max-w-xl rounded-xl border border-gray-600 bg-[#252525] p-6">
             <h3 id="titre-correction-pointage" className="mb-2 text-lg font-semibold text-white">
-              {revisionPointage.action === "corriger" ? "Corriger le paiement validé" : "Préparer une relance"}
+              Corriger le statut et relancer le paiement
             </h3>
             <p className="mb-4 text-sm text-gray-200">
               {revisionPointage.row.label} · {revisionPointage.row.amount.toLocaleString("fr-FR")} €.{" "}
@@ -3220,28 +3254,51 @@ export default function ClientDetailPage() {
                 ? "Vérifiez sur le relevé bancaire que le règlement n’a pas été reçu. Le pointage erroné sera annulé lorsque le lien sera disponible."
                 : "Le statut est vérifié auprès de Mollie avant de préparer ou d’envoyer un lien. Aucun lien n’est envoyé si un encaissement est confirmé ou si un débit est encore en cours."}
             </p>
+            {reconciliationLoading && <p role="status" className="mb-3 text-sm text-gray-200">Rapprochement Mollie et règlements locaux en cours…</p>}
+            {reconciliation && (
+              <div className="mb-4 rounded-lg border border-gray-600 p-3 text-sm text-gray-200" aria-label="Résultat du rapprochement">
+                <p>{({
+                  ready: "Aucun règlement concurrent confirmé. Vous pouvez préparer un lien après validation.",
+                  reuse: "Un lien est toujours ouvert. Seul ce lien peut être réutilisé.",
+                  paid: "Un règlement a été confirmé : aucune nouvelle demande possible.",
+                  partial: "Un règlement partiel est confirmé. Affectez le solde avant toute nouvelle demande.",
+                  pending: "Une demande ou un prélèvement est encore en cours.",
+                  uncertain: "Impossible de confirmer tous les règlements. La relance est bloquée.",
+                  duplicate: "Plusieurs règlements possibles : vérification administrative nécessaire.",
+                })[reconciliation.status]}</p>
+                <p>Règlements retenus : {reconciliation.confirmed.toLocaleString("fr-FR")} € · Solde : {reconciliation.remaining === null ? "à confirmer" : `${reconciliation.remaining.toLocaleString("fr-FR")} €`}</p>
+                <ul className="mt-2 max-h-32 overflow-auto text-xs">
+                  {reconciliation.entries.map((entry, index) => (
+                    <li key={`${entry.reference}:${index}`} className="break-all">
+                      {entry.reference} · {entry.amount.toLocaleString("fr-FR")} € · {({
+                        closed: "clos sans encaissement", paid: "encaissé chez Mollie", open: "en cours",
+                        unknown: "à vérifier", manual: "règlement externe enregistré", "manual-to-correct": "pointage manuel à corriger",
+                      })[entry.status]}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <form onSubmit={(event) => {
               event.preventDefault()
+              if (!reconciliation || !["ready", "reuse"].includes(reconciliation.status) || !correctionMotif.trim()) return
               const submitter = (event.nativeEvent as SubmitEvent).submitter
               const sendEmail = submitter instanceof HTMLButtonElement && submitter.value === "envoyer"
               void handleEcheance(revisionPointage.row.id, revisionPointage.action, correctionMotif, sendEmail)
             }}>
-              {revisionPointage.action === "corriger" && (
-                <>
-                  <label htmlFor="motif-correction-pointage" className="mb-2 block text-sm text-gray-200">Motif de la correction</label>
-                  <textarea id="motif-correction-pointage" autoFocus required maxLength={300} value={correctionMotif}
-                    onChange={(event) => setCorrectionMotif(event.target.value)} className="w-full rounded-lg border border-gray-600 bg-[#1a1a1a] p-2 text-white" />
-                </>
-              )}
+              <label htmlFor="motif-correction-pointage" className="mb-2 block text-sm text-gray-200">Motif de la correction</label>
+              <textarea id="motif-correction-pointage" required maxLength={300} value={correctionMotif}
+                onChange={(event) => setCorrectionMotif(event.target.value)} className="w-full rounded-lg border border-gray-600 bg-[#1a1a1a] p-2 text-white" />
               {correctionError ? <p role="alert" className="mt-2 text-sm text-red-200">{correctionError}</p> : null}
               {echeanceBusy ? <p role="status" className="mt-2 text-sm text-gray-200">Vérification en cours…</p> : null}
               <div className="mt-4 flex flex-wrap justify-end gap-2">
-                <button type="button" disabled={echeanceBusy !== null} onClick={() => setRevisionPointage(null)} className="rounded-lg border border-gray-500 px-4 py-2 text-white">Annuler</button>
-                <button type="submit" value="preparer" disabled={echeanceBusy !== null || (revisionPointage.action === "corriger" && !correctionMotif.trim())}
+                <button type="button" disabled={echeanceBusy !== null || reconciliationLoading} onClick={() => setRevisionPointage(null)} className="rounded-lg border border-gray-500 px-4 py-2 text-white">Annuler</button>
+                <button type="button" disabled={echeanceBusy !== null || reconciliationLoading} onClick={() => void verifierRapprochement(revisionPointage.row, revisionPointage.action)} className="rounded-lg border border-gray-500 px-4 py-2 text-white">Revérifier</button>
+                <button type="submit" value="preparer" disabled={echeanceBusy !== null || reconciliationLoading || !["ready", "reuse"].includes(reconciliation?.status ?? "") || !correctionMotif.trim()}
                   className="rounded-lg border border-gray-500 px-4 py-2 text-white disabled:opacity-50">
                   Préparer le lien sans e-mail
                 </button>
-                <button type="submit" value="envoyer" disabled={echeanceBusy !== null || (revisionPointage.action === "corriger" && !correctionMotif.trim())}
+                <button type="submit" value="envoyer" disabled={echeanceBusy !== null || reconciliationLoading || !["ready", "reuse"].includes(reconciliation?.status ?? "") || !correctionMotif.trim()}
                   className="rounded-lg bg-[#2563eb] px-4 py-2 text-white disabled:opacity-50">
                   Confirmer et envoyer le lien
                 </button>
@@ -3253,19 +3310,20 @@ export default function ClientDetailPage() {
 
       {virementModal && (
         <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/60" onClick={() => setVirementModal(null)}>
-          <div className="bg-[#252525] border border-gray-600 rounded-xl p-6 max-w-md w-full mx-4" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-semibold text-white mb-2">Virement reçu</h3>
+          <div role="dialog" aria-modal="true" aria-labelledby="pointage-manuel-titre" className="bg-[#252525] border border-gray-600 rounded-xl p-6 max-w-md w-full mx-4" onClick={(e) => e.stopPropagation()}>
+            <h3 id="pointage-manuel-titre" className="text-lg font-semibold text-white mb-2">{virementModal.action === "virement" ? "Virement reçu" : "Règlement manuel reçu"}</h3>
             <p className="text-sm text-gray-300 mb-4">
               {virementModal.label} · {virementModal.amountLabel}. Aucun paiement Mollie ne sera créé.
+              Confirmez uniquement si vous avez réellement reçu le règlement ; le client recevra un reçu.
             </p>
             <form
               onSubmit={(event) => {
                 event.preventDefault()
-                void handleEcheance(virementModal.echeanceId, "virement", virementReference)
+                void handleEcheance(virementModal.echeanceId, virementModal.action, virementReference)
               }}
             >
               <label className="block text-sm text-gray-200 mb-2" htmlFor="virement-reference">
-                Libellé ou date de la banque
+                {virementModal.action === "virement" ? "Libellé ou date de la banque" : "Motif et référence du justificatif"}
               </label>
               <input
                 id="virement-reference"
@@ -3276,7 +3334,7 @@ export default function ClientDetailPage() {
                   setVirementReference(event.target.value)
                   setVirementError(null)
                 }}
-                placeholder="Ex. VIR SEPA 08/10/2026"
+                placeholder={virementModal.action === "virement" ? "Ex. VIR SEPA 08/10/2026" : "Ex. Chèque encaissé, référence du reçu"}
                 className="w-full bg-[#1a1a1a] border border-gray-600 rounded-lg px-4 py-2 text-white placeholder-gray-500"
                 autoFocus
               />
@@ -3294,7 +3352,7 @@ export default function ClientDetailPage() {
                   disabled={echeanceBusy !== null || !virementReference.trim()}
                   className="px-4 py-2 rounded-lg bg-emerald-700 text-white hover:bg-emerald-600 disabled:opacity-50"
                 >
-                  {echeanceBusy === `${virementModal.echeanceId}:virement` ? "…" : "Valider le virement"}
+                  {echeanceBusy === `${virementModal.echeanceId}:${virementModal.action}` ? "…" : virementModal.action === "virement" ? "Valider le virement" : "Valider le règlement"}
                 </button>
               </div>
             </form>

@@ -12,12 +12,14 @@ import { applyEcheancePaidEffects, loadClientEcheances } from "@/lib/client-eche
 import { findClientEcheance, legacyCardPointageId, manualPointageTarget, matchesPointageScope, normalizeVirementReference, paymentPointageTarget, readOpenCardTarget, stringRecordFromMetadata, validatedMolliePointageTarget, type ClientEcheance } from "@/lib/client-echeances"
 import { createStoredCardPayment, readRemoteCardLink, readRemotePaymentLock, retireRemoteCardLink } from "@/lib/gestion-card-link"
 import { findMollieEcheanceReference, type MollieEcheanceReading } from "@/lib/gestion-echeance-mollie"
+import { inspectEcheanceReconciliation } from "@/lib/gestion-echeance-reconciliation"
+import type { PaymentReconciliation } from "@/lib/gestion-payment-reconciliation"
 import { sendEcheancePaidReceipt, sendSepaFailureNotice } from "@/lib/echeance-receipt"
 import { SITE_URL } from "@/lib/site-url"
 
 const ECHEANCE_ID_RE = /^(decennale:\d+|avenant:[a-z0-9]+|attestation:[a-z0-9]+)$/i
 
-const readOnlyResponse = (body: { error: string } | MollieEcheanceReading, status = 200) =>
+const readOnlyResponse = (body: { error: string } | MollieEcheanceReading | PaymentReconciliation, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } })
 
 /** Consultation indépendante des actions de pointage et de relance. */
@@ -30,6 +32,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!ECHEANCE_ID_RE.test(echeanceId)) return readOnlyResponse({ error: "Échéance invalide." }, 400)
     const echeance = findClientEcheance(await loadClientEcheances(userId), echeanceId)
     if (!echeance) return readOnlyResponse({ error: "Échéance introuvable." }, 404)
+    const revision = request.nextUrl.searchParams.get("rapprochement")
+    if (revision === "corriger" || revision === "relancer") {
+      const apiKey = process.env.MOLLIE_API_KEY
+      return readOnlyResponse(await inspectEcheanceReconciliation(
+        prisma, apiKey ? createMollieClient({ apiKey }) : null, userId, echeance, revision,
+      ))
+    }
     const [payments, subscription] = await Promise.all([
       prisma.payment.findMany({ where: { userId }, select: { molliePaymentId: true, metadata: true, amount: true } }),
       echeance.kind === "decennale" ? prisma.sepaSubscription.findUnique({
@@ -171,13 +180,13 @@ async function cancelValidatedPointage(
       data: { status: "pending", paidAt: null },
     })
   }
-  await logAdminActivity({
-    adminEmail,
-    action: "echeance_pointage_annule",
-    targetType: "user",
-    targetId: userId,
-    details: { echeanceId: echeance.id, paymentId: row.molliePaymentId, amount: row.amount, reason },
-  }, db)
+  await db.adminActivityLog.create({ data: {
+    adminEmail, action: "echeance_pointage_annule", targetType: "user", targetId: userId,
+    details: JSON.stringify({
+      echeanceId: echeance.id, paymentId: row.molliePaymentId, amount: row.amount, reason,
+      before: row.status, after: "pointage_annule",
+    }),
+  } })
 }
 
 async function refreshPendingCardPayment(
@@ -377,12 +386,29 @@ async function pointEcheance(db: Prisma.TransactionClient, {
     }
     const recheckValidated = recheckPointage && echeance.canRecheckValidatedPointage === true && !echeance.unverifiedCardPointage
     let manualPointage: LegacyPointage | null = null
-    let correctionReason = ""
-    if (correctManualPointage) {
-      correctionReason = typeof raw.motif === "string" ? raw.motif.trim() : ""
-      if (!correctionReason || correctionReason.length > 300) {
-        return NextResponse.json({ error: "Indiquez le motif de correction (300 caractères maximum)." }, { status: 400 })
+    const correctionReason = typeof raw.motif === "string" ? raw.motif.trim() : ""
+    const apiKey = process.env.MOLLIE_API_KEY
+    const mollie = apiKey ? createMollieClient({ apiKey }) : null
+    let reuseOnly = false
+    if (correctManualPointage || recheckPointage) {
+      if (!correctionReason || correctionReason.length > 300 || typeof raw.rapprochement !== "string") {
+        return NextResponse.json({ error: "Vérifiez le rapprochement et indiquez le motif de correction (300 caractères maximum)." }, { status: 400 })
       }
+      if (!correctManualPointage && !recheckValidated && !echeance.unverifiedCardPointage) {
+        return NextResponse.json({ error: "Ce pointage a changé. Rechargez la fiche et vérifiez le paiement." }, { status: 409 })
+      }
+      const reconciliation = await inspectEcheanceReconciliation(
+        db, mollie, userId, echeance, correctManualPointage ? "corriger" : "relancer",
+      )
+      reuseOnly = reconciliation.status === "reuse"
+      if (reconciliation.snapshot !== raw.rapprochement || (!reuseOnly && reconciliation.status !== "ready")) {
+        return NextResponse.json({
+          error: "Le rapprochement n’autorise pas cette relance ou a changé. Aucune nouvelle demande n’a été créée.",
+          reconciliation,
+        }, { status: 409 })
+      }
+    }
+    if (correctManualPointage) {
       if (!echeance.manualPointageId || raw.paymentId !== echeance.manualPointageId) {
         return NextResponse.json({ error: "Le pointage manuel a changé ou un autre paiement est enregistré. Actualisez la fiche." }, { status: 409 })
       }
@@ -460,9 +486,14 @@ async function pointEcheance(db: Prisma.TransactionClient, {
       }
       metadata.virementReference = virementReference
     }
+    if (action === "regler") {
+      const justificatif = normalizeVirementReference(raw.justificatif)
+      if (!justificatif) {
+        return NextResponse.json({ error: "Indiquez le motif et la référence du justificatif du règlement." }, { status: 400 })
+      }
+      metadata.justificatif = justificatif
+    }
 
-    const apiKey = process.env.MOLLIE_API_KEY
-    const mollie = apiKey ? createMollieClient({ apiKey }) : null
     const needsMollieCheck = echeance.unverifiedCardPointage || recheckValidated
     const pointage = needsMollieCheck && mollie
       ? await checkLegacyPointage(db, mollie, userId, echeance, recheckValidated)
@@ -471,6 +502,9 @@ async function pointEcheance(db: Prisma.TransactionClient, {
       return NextResponse.json({ error: "Mollie n'est pas joignable. Le pointage reste à vérifier." }, { status: 409 })
     }
     if (pointage?.error) return NextResponse.json({ error: pointage.error }, { status: 409 })
+    if (reuseOnly && !pointage?.open) {
+      return NextResponse.json({ error: "Le lien à réutiliser a changé. Vérifiez à nouveau le paiement." }, { status: 409 })
+    }
     if (pointage?.alreadyPaid) {
       return NextResponse.json({ ok: true, alreadyPaid: true, echeances: await loadClientEcheances(userId, db) })
     }
@@ -584,39 +618,42 @@ async function pointEcheance(db: Prisma.TransactionClient, {
         },
       })
       await applyEcheancePaidEffects(metadata, db)
-      const emailSent = await sendEcheancePaidReceipt({
-        email,
-        raisonSociale,
-        metadata,
-        amount: echeance.amount,
-      })
-      await logAdminActivity({
+      await db.adminActivityLog.create({ data: {
         adminEmail,
         action: action === "virement" ? "echeance_virement_externe" : "echeance_marquee_reglee",
         targetType: "user",
         targetId: user.id,
-        details: {
+        details: JSON.stringify({
           echeanceId: echeance.id,
           amount: echeance.amount,
           paymentId,
-          emailSent,
           mode: action,
+          before: "due",
+          after: "paid",
           ...(metadata.virementReference ? { virementReference: metadata.virementReference } : {}),
-        },
-      }, db)
+          ...(metadata.justificatif ? { justificatif: metadata.justificatif } : {}),
+        }),
+      } })
       const echeances = await loadClientEcheances(userId, db)
-      if (!emailSent) {
-        return NextResponse.json({
-          ok: true,
-          emailSent: false,
-          warning:
-            action === "virement"
-              ? "Virement direct enregistré, mais le reçu n'a pas pu être envoyé."
-              : "Règlement manuel enregistré, mais le reçu n'a pas pu être envoyé.",
-          echeances,
+      return async () => {
+        const emailSent = await sendEcheancePaidReceipt({
+          email, raisonSociale, metadata, amount: echeance.amount,
+        }).catch(() => false)
+        await logAdminActivity({
+          adminEmail,
+          action: "echeance_recu_reglement",
+          targetType: "user",
+          targetId: user.id,
+          details: { echeanceId: echeance.id, paymentId, emailSent },
         })
+        if (!emailSent) {
+          return NextResponse.json({
+            ok: true, emailSent, echeances,
+            warning: `${action === "virement" ? "Virement direct enregistré" : "Règlement manuel enregistré"}, mais le reçu n'a pas pu être envoyé.`,
+          })
+        }
+        return NextResponse.json({ ok: true, emailSent, sentTo: email, echeances })
       }
-      return NextResponse.json({ ok: true, emailSent: true, sentTo: email, echeances })
     }
 
     let checkoutUrl: string
@@ -660,22 +697,30 @@ async function pointEcheance(db: Prisma.TransactionClient, {
     // Garder le pointage provisoire jusqu'à l'enregistrement du lien : le cron ne doit
     // pas reprendre la main entre la correction du statut et la création du lien.
     for (const row of pointage?.closed ?? []) {
-      if (recheckValidated) {
-        await cancelValidatedPointage(db, row, echeance, userId, adminEmail, "Mollie confirme la clôture sans encaissement.")
+      if (row.status === "paid" && recheckPointage) {
+        await cancelValidatedPointage(db, row, echeance, userId, adminEmail, correctionReason)
         continue
       }
       if (!await updateLegacyPointage(db, row, "failed")) {
-        return NextResponse.json({ error: "Le pointage a changé. Aucun lien n'a été envoyé." }, { status: 409 })
+        throw new PointageConflict("Le pointage a changé. Aucun lien n'a été envoyé.")
       }
+      await db.adminActivityLog.create({ data: {
+        adminEmail, action: "echeance_pointage_annule", targetType: "user", targetId: userId,
+        details: JSON.stringify({
+          echeanceId: echeance.id, paymentId: row.molliePaymentId, amount: row.amount, reason: correctionReason,
+          before: row.status, after: "failed",
+        }),
+      } })
     }
     if (manualPointage) await cancelValidatedPointage(db, manualPointage, echeance, userId, adminEmail, correctionReason)
     // L'URL n'est envoyée qu'après la validation du pointage et du lien en base.
     return async () => finalizeCardLink({ userId, adminEmail, echeance, email, raisonSociale, checkoutUrl, paymentId,
-      shouldSendCardEmail, reused: refreshed.kind === "open" || Boolean(pointage?.open), pointageReverifie: Boolean(pointage) })
+      shouldSendCardEmail, reused: refreshed.kind === "open" || Boolean(pointage?.open), pointageReverifie: Boolean(pointage),
+      correction: correctManualPointage || recheckPointage })
 }
 
 async function finalizeCardLink({
-  userId, adminEmail, echeance, email, raisonSociale, checkoutUrl, paymentId, shouldSendCardEmail, reused, pointageReverifie,
+  userId, adminEmail, echeance, email, raisonSociale, checkoutUrl, paymentId, shouldSendCardEmail, reused, pointageReverifie, correction,
 }: {
   userId: string
   adminEmail: string
@@ -687,11 +732,15 @@ async function finalizeCardLink({
   shouldSendCardEmail: boolean
   reused: boolean
   pointageReverifie: boolean
+  correction: boolean
 }) {
     let sent = false
     if (shouldSendCardEmail) {
       const template = EMAIL_TEMPLATES.paiementEcheanceCarte(raisonSociale, echeance.label, echeance.amount, checkoutUrl, email)
-      sent = await sendEmail({ to: email, subject: template.subject, text: template.text, html: template.html })
+      sent = await sendEmail({
+        to: email, subject: template.subject, text: template.text, html: template.html,
+        ...(correction ? { idempotencyKey: `gestion-correction/${paymentId}` } : {}),
+      })
       if (sent) {
         const row = await prisma.payment.findUnique({
           where: { molliePaymentId: paymentId },

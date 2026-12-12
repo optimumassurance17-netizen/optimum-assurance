@@ -158,6 +158,7 @@ export async function POST(request: NextRequest) {
           const noRetry =
             result.error === "NOT_FOUND" ||
             result.error === "INVALID_STATE_FOR_PAYMENT" ||
+            result.error === "DECENNALE_COMPANY_CONFLICT" ||
             result.error === "AMOUNT_MISMATCH"
           if (noRetry) {
             console.warn("[webhook] insurance_contract (ack, pas de retry utile):", result.error)

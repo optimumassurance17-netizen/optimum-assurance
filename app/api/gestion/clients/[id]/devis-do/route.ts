@@ -84,7 +84,7 @@ export async function PATCH(
     const contracts = await withSchemaDriftFallback(
       () =>
         prisma.insuranceContract.findMany({
-          where: { userId: id },
+          where: { userId: id, doProjectId: null },
           select: { productType: true },
         }),
       []
@@ -116,7 +116,7 @@ export async function PATCH(
     const lead = await withSchemaDriftFallback(
       () =>
         prisma.devisDommageOuvrageLead.findFirst({
-          where: { email: { equals: user.email.trim(), mode: "insensitive" } },
+          where: { email: { equals: user.email.trim(), mode: "insensitive" }, submissionKey: null },
           orderBy: { createdAt: "desc" },
           select: { id: true, data: true },
         }),

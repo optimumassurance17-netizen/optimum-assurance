@@ -16,6 +16,7 @@ import { SITE_URL } from "@/lib/site-url"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
 import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { prepareCheckedDecennaleCertificate, renderCheckedDocumentPdf } from "@/lib/pdf/decennale/renderCheckedCertificate"
+import { isReplacedDecennaleQuote, REPLACED_DECENNALE_QUOTE_ERROR } from "@/lib/decennale-quote-replacement-rules"
 
 export async function GET(
   request: Request,
@@ -37,6 +38,9 @@ export async function GET(
     })
     if (!document || (document.userId !== session.user.id && !isAdmin(session))) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
+    }
+    if (isReplacedDecennaleQuote(document) && !isAdmin(session)) {
+      return NextResponse.json({ error: REPLACED_DECENNALE_QUOTE_ERROR }, { status: 410 })
     }
 
     let data: Record<string, unknown>

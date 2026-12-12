@@ -12,6 +12,8 @@ import {
   coutTotalFromDoData,
 } from "@/lib/build-do-souscription-payload"
 import { loadDoSouscriptionPayloadForUser } from "@/lib/do-souscription-resume"
+import { findOwnedDoProject, doProjectPayload } from "@/lib/do-project-server"
+import { parseDoProjectJson } from "@/lib/do-project"
 
 async function getInitialForUser(
   userId: string,
@@ -32,7 +34,7 @@ async function getInitialForUser(
     }
   }
   const lead = await prisma.devisDommageOuvrageLead.findFirst({
-    where: { email: { equals: emailNorm, mode: "insensitive" } },
+    where: { email: { equals: emailNorm, mode: "insensitive" }, submissionKey: null },
     orderBy: { createdAt: "desc" },
   })
   if (lead?.data) {
@@ -70,11 +72,25 @@ function saveErrorMessage(error: unknown): string {
  * GET : formulaire d’étude fusionné (préremplissage 1er devis + brouillon sauvegardé).
  * `useEspaceClientOnly` : connecté et 1ère demande déjà enregistrée → ne plus repasser par le questionnaire public.
  */
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id || !session.user.email) {
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
+    }
+    const projectId = new URL(request.url).searchParams.get("projet")
+    if (projectId !== null) {
+      const project = await findOwnedDoProject(session.user.id, projectId)
+      if (!project) return NextResponse.json({ error: "Dossier introuvable" }, { status: 404 })
+      const initial = parseDoProjectJson<DevisDommageOuvrageData>(project.data)
+      const saved = parseDoProjectJson<DoEtudeQuestionnaireV1>(project.etudeJson)
+      const prefilled = initial ? prefillDoEtudeFromInitial(initial) : emptyDoEtudeQuestionnaire()
+      return NextResponse.json({
+        hasInitial: Boolean(initial),
+        canContinueOnline: Boolean(doProjectPayload(project)),
+        hasEtudeSaved: Boolean(saved),
+        form: sanitizeDoEtudeForm(mergeDoEtudeForm(prefilled, saved)),
+      })
     }
     const emailNorm = session.user.email.trim()
     const storedInitial = await getInitialForUser(session.user.id, emailNorm)
@@ -141,17 +157,29 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "Email de session manquant" }, { status: 400 })
     }
 
-    const avant = await prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: { doEtudeQuestionnaireJson: true },
-    })
-    const isUpdate = Boolean(avant?.doEtudeQuestionnaireJson?.trim())
+    const projectId = new URL(request.url).searchParams.get("projet")
+    let isUpdate: boolean
 
-    await prisma.user.update({
-      where: { id: session.user.id },
-      data: { doEtudeQuestionnaireJson: JSON.stringify(form) },
-      select: { id: true },
-    })
+    if (projectId !== null) {
+      const project = await findOwnedDoProject(session.user.id, projectId)
+      if (!project) return NextResponse.json({ error: "Dossier introuvable" }, { status: 404 })
+      isUpdate = Boolean(project.etudeJson?.trim())
+      await prisma.devisDommageOuvrageLead.update({
+        where: { id: project.id, userId: session.user.id },
+        data: { etudeJson: JSON.stringify(form) },
+      })
+    } else {
+      const avant = await prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: { doEtudeQuestionnaireJson: true },
+      })
+      isUpdate = Boolean(avant?.doEtudeQuestionnaireJson?.trim())
+      await prisma.user.update({
+        where: { id: session.user.id },
+        data: { doEtudeQuestionnaireJson: JSON.stringify(form) },
+        select: { id: true },
+      })
+    }
 
     const nom = form.souscripteur.nomRaisonSociale.trim()
     const villeChantier = form.operation.ville.trim()

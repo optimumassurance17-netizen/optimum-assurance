@@ -9,8 +9,8 @@ const finalize = readFileSync("lib/pending-signature-finalize.ts", "utf8")
 assert(!finalize.includes("pendingSignature.delete({"), "la demande déjà supprimée par un autre envoi ne fait pas échouer la signature")
 assert(finalize.includes("pendingSignature.deleteMany"), "la demande en attente est retirée sans erreur si elle a déjà disparu")
 assert(
-  /try \{\s*await collapseDecennaleContractDuplicates[\s\S]*?catch/.test(finalize),
-  "le retrait des anciens contrats ne bloque pas la signature"
+  finalize.includes("assertDecennaleCompanyCoverage(tx") && !finalize.includes("collapseDecennaleContractDuplicates"),
+  "le contrôle de couverture est transactionnel et la signature ne supprime pas d’ancien contrat"
 )
 
 const doQuote = readFileSync("lib/esign/complete-do-quote-signature.ts", "utf8")

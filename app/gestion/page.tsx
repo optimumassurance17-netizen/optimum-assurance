@@ -150,6 +150,7 @@ import {
 } from "@/lib/client-echeances"
 import { periodiciteDecennale, primeEcheanceDecennale } from "@/lib/premium"
 import { isDisplayedQuoteExpired } from "@/lib/quote-validity"
+import { isReplacedDecennaleQuote } from "@/lib/decennale-quote-replacement-rules"
 import { selectNewDevisInbox } from "@/lib/new-devis-inbox"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 
@@ -323,6 +324,8 @@ interface DashboardData {
     createdAt: string
     raisonSociale?: string | null
     hasDevis?: boolean
+    userId?: string | null
+    scoped?: boolean
   }[]
   devisRcFabriquantLeads?: {
     id: string
@@ -942,8 +945,8 @@ export default function GestionPage() {
     const source = snapshot ?? data
     const lead = source?.devisDoLeads?.find((item) => item.id === leadId)
     if (!lead) return
-    const matchingUser = source?.users.find((user) => user.email.toLowerCase() === lead.email.toLowerCase())
-    if (!matchingUser) {
+    const matchingUserId = lead.userId ?? source?.users.find((user) => user.email.toLowerCase() === lead.email.toLowerCase())?.id
+    if (!matchingUserId) {
       setToast({
         message: "Créez d'abord la fiche client. Le formulaire DO reste bloqué sans fiche.",
         type: "error",
@@ -993,7 +996,7 @@ export default function GestionPage() {
       return {
         ...current,
         leadId,
-        userId: matchingUser.id,
+        userId: matchingUserId,
         coutConstruction: lead.coutTotal ? String(lead.coutTotal) : "",
         primeAnnuelle: tarif ? String(tarif.primeAnnuelle) : current.primeAnnuelle,
         adresseOperation: adresseOp || current.adresseOperation,
@@ -1622,7 +1625,7 @@ export default function GestionPage() {
   const issuedQuotes = useMemo(() => {
     if (!data) return []
     return sortBySubscriptionOrder(
-      data.documents.filter((d) => d.type === "devis" || d.type === "devis_do")
+      data.documents.filter((d) => (d.type === "devis" || d.type === "devis_do") && !isReplacedDecennaleQuote(d))
     )
   }, [data])
   const filteredUsers = useMemo(() => (data ? filterUsersBySearch(data.users, searchQuery) : []), [data, searchQuery])
@@ -1956,7 +1959,7 @@ export default function GestionPage() {
       rcFabriquantLeads.filter((lead) => normalizeRcFabriquantLeadStatut(lead.statut) === "a_traiter").length +
       doEtudeLeads.filter((lead) => lead.statut === "pending").length
 
-    const issuedQuotes = data.documents.filter((d) => d.type === "devis" || d.type === "devis_do")
+    const issuedQuotes = data.documents.filter((d) => (d.type === "devis" || d.type === "devis_do") && !isReplacedDecennaleQuote(d))
     const devisEmis = issuedQuotes.length
     const expiredQuotes = issuedQuotes.filter((d) => isDisplayedQuoteExpired(d.createdAt)).length
     const expiredPendingSignatures = pendingSignatures.filter((row) => isDisplayedQuoteExpired(row.createdAt)).length
@@ -2600,6 +2603,7 @@ export default function GestionPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId: devisDoForm.userId,
+          leadId: devisDoForm.leadId || undefined,
           primeAnnuelle: Number(devisDoForm.primeAnnuelle),
           coutConstruction: Number(devisDoForm.coutConstruction) || undefined,
           telephone: devisDoForm.telephone || undefined,
@@ -2622,7 +2626,7 @@ export default function GestionPage() {
       if (!res.ok) throw new Error(result.error || "Erreur")
       if (result.reused) {
         setToast({
-          message: `Le devis DO ${result.contract?.contractNumber ?? ""} existe déjà pour cette adresse.`,
+          message: `Le devis DO ${result.contract?.contractNumber ?? ""} existe déjà pour ce chantier.`,
           type: "warning",
         })
         const dashRes = await fetch("/api/gestion/dashboard")
@@ -3091,7 +3095,13 @@ export default function GestionPage() {
                 href="/gestion/rectification"
                 className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#1f2937] text-cyan-100 border border-cyan-700/70 hover:bg-[#273547]"
               >
-                Rectification 100%
+                Rectification des dossiers
+              </Link>
+              <Link
+                href="/gestion/anomalies"
+                className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-amber-950 text-amber-100 border border-amber-700 hover:bg-amber-900"
+              >
+                Anomalies et régularisations
               </Link>
               {(data.devisLeads?.length ?? 0) > 0 && (
                 <a
@@ -3628,7 +3638,7 @@ export default function GestionPage() {
                 <p className="text-2xl font-bold text-white">{filteredPayments.length}</p>
               </div>
               <div className="bg-[#252525] rounded-xl p-4 border border-gray-700">
-                <p className="text-gray-200 text-sm">CA (paiements)</p>
+                <p className="text-gray-200 text-sm">Paiements pointés en interne</p>
                 <p className="text-2xl font-bold text-green-400">{filteredPayments.filter((p) => p.status === "paid").reduce((a, p) => a + p.amount, 0).toLocaleString("fr-FR")} €</p>
               </div>
               <div className="bg-[#252525] rounded-xl p-4 border border-gray-700">
@@ -3689,7 +3699,7 @@ export default function GestionPage() {
                     <p className="text-xs text-gray-200 mt-1">Clos/couv. {data.doStats.closCouvertCount} — DO complète {data.doStats.doCompletCount}</p>
                   </div>
                   <div className="bg-[#252525] rounded-xl p-4 border border-gray-700">
-                    <p className="text-gray-200 text-sm">CA DO (primes)</p>
+                    <p className="text-gray-200 text-sm">Primes des attestations DO</p>
                     <p className="text-2xl font-bold text-emerald-400">{data.doStats.primesTotal.toLocaleString("fr-FR")} €</p>
                   </div>
                 </>
@@ -3824,7 +3834,7 @@ export default function GestionPage() {
                     <p className="text-xl font-semibold text-white">{pilotageV2.signedContracts}</p>
                   </div>
                   <div className="rounded-lg border border-emerald-700/60 bg-emerald-950/20 px-3 py-2">
-                    <p className="text-[11px] text-emerald-200">Contrats payés</p>
+                    <p className="text-[11px] text-emerald-200">Contrats pointés payés</p>
                     <p className="text-xl font-semibold text-emerald-100">{pilotageV2.paidContracts}</p>
                   </div>
                   <div className="rounded-lg border border-amber-700/50 bg-amber-950/20 px-3 py-2">
@@ -3832,7 +3842,7 @@ export default function GestionPage() {
                     <p className="text-xl font-semibold text-amber-100">{pilotageV2.unpaidSignedContracts}</p>
                   </div>
                   <div className="rounded-lg border border-sky-700/60 bg-sky-950/20 px-3 py-2">
-                    <p className="text-[11px] text-sky-200">CA encaissé</p>
+                    <p className="text-[11px] text-sky-200">Paiements pointés en interne</p>
                     <p className="text-xl font-semibold text-sky-100">
                       {pilotageV2.paidRevenue.toLocaleString("fr-FR")} €
                     </p>
@@ -3920,19 +3930,20 @@ export default function GestionPage() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                   <div>
-                    <h2 className="text-lg font-semibold text-white">Comptabilité & impayés V2</h2>
+                    <h2 className="text-lg font-semibold text-white">Suivi interne des paiements et impayés</h2>
                     <p className="text-xs text-indigo-200/90">
-                      Balance âgée, recouvrement et échéancier SEPA en vue opérationnelle.
+                      Indicateurs opérationnels calculés sur la liste chargée. Les tentatives peuvent se rapporter à la même dette.
+                      Ces chiffres ne sont ni un rapprochement bancaire ni le chiffre d’affaires du courtier.
                     </p>
                   </div>
                   <span className="text-xs px-2 py-1 rounded border border-indigo-700/70 bg-indigo-950/40 text-indigo-200">
-                    Temps réel
+                    Non rapproché
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
                   <div className="rounded-lg border border-indigo-700/40 bg-indigo-950/20 px-3 py-2">
-                    <p className="text-[11px] text-indigo-200">CA encaissé</p>
+                    <p className="text-[11px] text-indigo-200">Paiements pointés en interne</p>
                     <p className="text-xl font-semibold text-white">
                       {comptabiliteV2.paidAmount.toLocaleString("fr-FR")} €
                     </p>
@@ -4487,7 +4498,8 @@ export default function GestionPage() {
                           </a>
                         )}
                         <div className="shrink-0 flex flex-col sm:flex-row items-stretch gap-2">
-                          {a.kind === "do_devis_pending" && a.leadId ? (
+                          {a.kind === "do_devis_pending" && a.leadId &&
+                          !data.devisDoLeads?.some((lead) => lead.id === a.leadId && lead.scoped) ? (
                             <button
                               type="button"
                               disabled={creatingLeadAccountId === a.leadId}
@@ -6949,7 +6961,7 @@ export default function GestionPage() {
                 </thead>
                 <tbody>
                   {visibleDevisDoLeads.map((d) => {
-                    const matchingUser = data.users.find((u) => u.email.toLowerCase() === d.email.toLowerCase())
+                    const matchingUserId = d.userId ?? data.users.find((u) => u.email.toLowerCase() === d.email.toLowerCase())?.id
                     const company = d.raisonSociale ?? readDoLeadCompanyName(d.data)
                     const chantier = d.chantier ?? readDoLeadChantier(d.data)
                     const chantierLine = [chantier.typeOuvrage, chantier.destination].filter(Boolean).join(" · ")
@@ -6985,7 +6997,7 @@ export default function GestionPage() {
                         </td>
                         <td className="p-3 sm:p-4 hidden sm:table-cell">{new Date(d.createdAt).toLocaleDateString("fr-FR")}</td>
                         <td className="p-3 sm:p-4">
-                          {matchingUser ? (
+                          {matchingUserId ? (
                             <span className="text-green-400">✓ Compte existant</span>
                           ) : (
                             <span className="text-gray-400">Pas de fiche</span>
@@ -6993,7 +7005,7 @@ export default function GestionPage() {
                         </td>
                         <td className="p-3 sm:p-4">
                           <div className="flex flex-col items-start gap-2">
-                            {!matchingUser ? (
+                            {!matchingUserId ? (
                               <button
                                 type="button"
                                 disabled={creatingLeadAccountId === d.id}
@@ -7004,7 +7016,7 @@ export default function GestionPage() {
                               </button>
                             ) : (
                               <Link
-                                href={`/gestion/clients/${matchingUser.id}`}
+                                href={`/gestion/clients/${matchingUserId}`}
                                 className="text-sm font-medium text-[#93c5fd] hover:text-white min-h-[44px] inline-flex items-center"
                               >
                                 Fiche client
@@ -7012,8 +7024,8 @@ export default function GestionPage() {
                             )}
                             <button
                               type="button"
-                              disabled={!matchingUser}
-                              title={matchingUser ? undefined : "Créez d'abord la fiche client."}
+                              disabled={!matchingUserId}
+                              title={matchingUserId ? undefined : "Créez d'abord la fiche client."}
                               onClick={() => prefillDevisDoFromLead(d.id)}
                               className="text-sm font-medium text-gray-100 min-h-[44px] inline-flex items-center px-1 hover:text-white disabled:opacity-40 disabled:pointer-events-none"
                             >

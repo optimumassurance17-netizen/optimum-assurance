@@ -16,6 +16,7 @@ export function PayInsuranceContractButton({
 }: Props) {
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [actionUrl, setActionUrl] = useState<string | null>(null)
 
   return (
     <div className="space-y-2">
@@ -25,6 +26,7 @@ export function PayInsuranceContractButton({
         onClick={async () => {
           setLoading(true)
           setErr(null)
+          setActionUrl(null)
           try {
             const r = await startMollieInsurancePayment(contractId)
             if (!r.ok) {
@@ -37,6 +39,7 @@ export function PayInsuranceContractButton({
                 return
               }
               setErr(r.error)
+              setActionUrl(r.actionUrl ?? null)
               return
             }
             persistMollieInsurancePaymentId(r.paymentId)
@@ -52,6 +55,7 @@ export function PayInsuranceContractButton({
         {loading ? "Redirection…" : label}
       </button>
       {err ? <p className="text-sm text-red-600">{err}</p> : null}
+      {actionUrl && <a className="text-sm font-semibold text-blue-700 underline" href={actionUrl}>Demander un avenant ou un renouvellement</a>}
     </div>
   )
 }

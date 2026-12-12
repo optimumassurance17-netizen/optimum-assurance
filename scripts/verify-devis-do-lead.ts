@@ -214,7 +214,7 @@ assert(alert.includes('params.type === "dommage_ouvrage"'), "le lien de gestion 
 assert(alert.includes("Ouvrir la demande dans la gestion"), "l'alerte affiche le lien vers la demande")
 assert(alert.includes("return [getOwnerAlertEmail()]"), "l'alerte part sur une seule adresse")
 assert(alert.includes("return DEFAULT_PUBLIC_CONTACT_EMAIL"), "sans adresse personnelle, l'alerte reste sur info@")
-assert(route.includes("gestionLeadId: lead.id"), "la demande enregistrée transmet son identifiant à l'alerte")
+assert(route.includes("gestionLeadId: lead.id") && route.includes("notifyRequest(project,"), "la demande enregistrée transmet son identifiant à l'alerte")
 assert(!route.includes("user.create"), "enregistrer un devis DO ne crée pas de fiche")
 
 assert(dashboard.includes("ficheSectionHref"), "la fiche s'ouvre sur la section de l'action")
@@ -253,7 +253,7 @@ assert(page.includes("openedDoLeadId, true"), "la liste complète garde les dema
 assert(page.includes("Devis émis"), "le voyant vert nomme le devis déjà émis")
 assert(page.includes("Aucune demande."), "une liste vide le dit")
 assert(dashboard.includes("fetchDoQuotedEmails"), "le tableau repère les e-mails qui ont déjà un devis")
-assert(dashboard.includes("hasDevis: leadHasIssuedDoQuote"), "chaque demande indique si le devis est émis")
+assert(dashboard.includes("hasDevis: submissionKey ? Boolean(contract) : leadHasIssuedDoQuote"), "le devis émis est attribué au chantier identifié")
 const doLeadQuery = dashboard.slice(
   dashboard.indexOf("devisDommageOuvrageLead.findMany"),
   dashboard.indexOf("devisDommageOuvrageLead.findMany") + 220

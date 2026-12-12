@@ -31,6 +31,7 @@ import { AdresseAutocomplete } from "@/components/AdresseAutocomplete"
 import { inputFieldBg, inputTextDark } from "@/lib/form-input-styles"
 import { useClientSireneAutofill } from "@/lib/client-sirene"
 import { readResponseJson } from "@/lib/read-response-json"
+import { doProjectHref } from "@/lib/do-project"
 import {
   trackConversion,
   hasConversionTrackingContext,
@@ -152,14 +153,21 @@ function getFirstStepValidationError(
   return null
 }
 
-export function FormulaireDevisDommageOuvrage() {
+export function FormulaireDevisDommageOuvrage({ newProjectContact }: {
+  newProjectContact?: Partial<DevisDommageOuvrageData>
+}) {
+  const isNewProject = newProjectContact !== undefined
   const [step, setStep] = useState(1)
-  const [data, setData] = useState<Partial<DevisDommageOuvrageData>>(initialData)
+  const [data, setData] = useState<Partial<DevisDommageOuvrageData>>(() => isNewProject
+    ? { ...initialData, typeOuvrage: undefined, destinationConstruction: undefined, ...newProjectContact }
+    : initialData)
   const [submitted, setSubmitted] = useState(false)
+  const [projectId, setProjectId] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [incident, setIncident] = useState<ClientIncident | null>(null)
   const [sending, setSending] = useState(false)
   const inFlight = useRef(false)
+  const submissionKey = useRef<string | null>(null)
   const [devoirConseilAccepte, setDevoirConseilAccepte] = useState(false)
   const sirene = useClientSireneAutofill(data.siret || "", (result, source) => {
     const preferIncoming = (current: string | undefined, incoming: string) =>
@@ -180,7 +188,7 @@ export function FormulaireDevisDommageOuvrage() {
     if (typeof window === "undefined") return
     trackConversion("do_devis_started", { product: "do" })
     try {
-      const saved = localStorage.getItem(STORAGE_KEY)
+      const saved = isNewProject ? null : localStorage.getItem(STORAGE_KEY)
       if (saved) {
         const parsed = JSON.parse(saved) as {
           data?: Partial<DevisDommageOuvrageData>
@@ -203,7 +211,7 @@ export function FormulaireDevisDommageOuvrage() {
       setTrackingContext(tracking)
     }
     setDraftReady(true)
-  }, [])
+  }, [isNewProject])
 
   const saveBrouillon = useCallback((
     d: Partial<DevisDommageOuvrageData>,
@@ -226,9 +234,9 @@ export function FormulaireDevisDommageOuvrage() {
   }, [])
 
   useEffect(() => {
-    if (!draftReady || submitted) return
+    if (!draftReady || submitted || isNewProject) return
     saveBrouillon(data, step, trackingContext)
-  }, [draftReady, data, step, submitted, saveBrouillon, trackingContext])
+  }, [draftReady, data, step, submitted, saveBrouillon, trackingContext, isNewProject])
 
   const update = (key: keyof DevisDommageOuvrageData, value: unknown) => {
     setData((d) => ({ ...d, [key]: value }))
@@ -304,6 +312,7 @@ export function FormulaireDevisDommageOuvrage() {
     }
     let responseStatus: number | undefined
     try {
+      if (isNewProject && !submissionKey.current) submissionKey.current = crypto.randomUUID()
       const res = await fetch("/api/devis-dommage-ouvrage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -311,6 +320,7 @@ export function FormulaireDevisDommageOuvrage() {
           email: data.email,
           data,
           coutTotal,
+          ...(submissionKey.current ? { submissionKey: submissionKey.current } : {}),
           ...(hasConversionTrackingContext(trackingContext) ? { tracking: trackingContext } : {}),
         }),
       })
@@ -320,18 +330,21 @@ export function FormulaireDevisDommageOuvrage() {
         return
       }
       if (!res.ok) throw new Error("Envoi non confirmé")
-      const json = await readResponseJson<{ ok?: boolean; estimationEmail?: string }>(res)
-      if (json?.ok !== true) throw new Error("Envoi non confirmé")
+      const json = await readResponseJson<{ ok?: boolean; estimationEmail?: string; projectId?: string }>(res)
+      if (json?.ok !== true || (isNewProject && !json.projectId)) throw new Error("Envoi non confirmé")
       const doPayload = buildDoSouscriptionInsurancePayload(data as DevisDommageOuvrageData, coutTotal)
       setEligibleOnlineDo(!!doPayload)
+      setProjectId(json.projectId ?? null)
       setSubmitted(true)
       if (json.estimationEmail === "unavailable") setIncident(reportClientIncident("estimation-do"))
       try {
-        localStorage.removeItem(STORAGE_KEY)
-        if (doPayload) {
-          sessionStorage.setItem(STORAGE_KEYS.doSouscription, JSON.stringify(doPayload))
-        } else {
-          sessionStorage.removeItem(STORAGE_KEYS.doSouscription)
+        if (!isNewProject) {
+          localStorage.removeItem(STORAGE_KEY)
+          if (doPayload) {
+            sessionStorage.setItem(STORAGE_KEYS.doSouscription, JSON.stringify(doPayload))
+          } else {
+            sessionStorage.removeItem(STORAGE_KEYS.doSouscription)
+          }
         }
       } catch {
         // La demande est déjà enregistrée. Un refus de stockage ne doit pas faire croire à un échec d’envoi.
@@ -369,7 +382,7 @@ export function FormulaireDevisDommageOuvrage() {
           <ol className="text-black text-sm space-y-1 list-decimal list-inside">
             {eligibleOnlineDo ? (
               <>
-                <li>Votre espace client s&apos;ouvre automatiquement avec cette adresse</li>
+                <li>{isNewProject ? "Votre nouveau dossier est disponible dans votre espace client" : "Votre espace client s'ouvre automatiquement avec cette adresse"}</li>
                 <li>Valider la souscription, puis signer le devis avant le virement unique Mollie</li>
                 <li>L&apos;attestation est délivrée après réception des fonds</li>
               </>
@@ -392,14 +405,18 @@ export function FormulaireDevisDommageOuvrage() {
         {eligibleOnlineDo ? (
           <div className="mb-6">
             <Link
-              href="/souscription-dommage-ouvrage"
+              href={projectId ? doProjectHref("/souscription-dommage-ouvrage", projectId) : "/souscription-dommage-ouvrage"}
               className="inline-flex items-center justify-center w-full sm:w-auto px-6 py-3.5 rounded-xl bg-[#2563eb] text-white font-semibold hover:bg-[#1d4ed8] transition"
             >
               Finaliser la souscription en ligne
             </Link>
           </div>
         ) : null}
-        {data.email ? (
+        {projectId ? (
+          <Link href="/espace-client#dossiers-do" className="mb-6 inline-flex font-medium text-[#2563eb] hover:underline">
+            Retrouver mon dossier et déposer les pièces
+          </Link>
+        ) : data.email ? (
           <ClientSpaceCreationPanel
             email={data.email}
             raisonSociale={data.raisonSociale}
@@ -623,11 +640,13 @@ export function FormulaireDevisDommageOuvrage() {
                   />
                 </div>
                 <div>
-                  <label className={labelClass}>Email *</label>
+                  <label htmlFor="do-email" className={labelClass}>Email *</label>
                   <input
+                    id="do-email"
                     type="email"
                     value={data.email || ""}
                     onChange={(e) => update("email", e.target.value)}
+                    readOnly={isNewProject}
                     required
                     className={inputClass}
                   />
@@ -679,8 +698,9 @@ export function FormulaireDevisDommageOuvrage() {
             <h3 className="font-semibold text-black mb-4">2. Caractéristiques de l&apos;opération</h3>
             <div className="space-y-4">
               <div>
-                <label className={labelClass}>Adresse précise de construction *</label>
+                <label htmlFor="do-adresse-construction" className={labelClass}>Adresse précise de construction *</label>
                 <input
+                  id="do-adresse-construction"
                   type="text"
                   value={data.adresseConstruction || ""}
                   onChange={(e) => update("adresseConstruction", e.target.value)}
@@ -780,6 +800,7 @@ export function FormulaireDevisDommageOuvrage() {
                   className={inputClass}
                   required
                 >
+                  {isNewProject && <option value="" disabled>Sélectionnez le type d’ouvrage</option>}
                   {TYPES_OUVRAGE.map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
@@ -958,8 +979,9 @@ export function FormulaireDevisDommageOuvrage() {
             </p>
             <div className="space-y-4">
               <div>
-                <label className={labelClass}>a) Travaux y compris VRD privatifs</label>
+                <label htmlFor="do-cout-travaux" className={labelClass}>a) Travaux y compris VRD privatifs</label>
                 <input
+                  id="do-cout-travaux"
                   type="number"
                   value={data.coutTravauxVrd ?? ""}
                   onChange={(e) => update("coutTravauxVrd", e.target.value ? Number(e.target.value) : 0)}

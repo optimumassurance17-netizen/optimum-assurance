@@ -124,11 +124,15 @@ jobs:
           npx tsx --conditions=react-server scripts/verify-sepa-premier-paiement.ts
           node --require ./scripts/allow-server-only-in-tests.cjs --import tsx scripts/verify-decennale-paid-attestation.ts
           npx tsx scripts/verify-mollie-payment-routes.ts
+          npx tsx scripts/verify-mollie-paid-reconciliation.ts
           npx tsx scripts/verify-gestion-dashboard-sepa.ts
           npx tsx scripts/verify-gestion-payment-review.ts
           npx tsx scripts/verify-card-link-lifetime.ts
           npx tsx scripts/verify-client-echeances.ts
           npx tsx scripts/verify-gestion-echeance-payment.ts
+          npx tsx --test scripts/gestion-payment-reconciliation.test.ts
+          npx tsx scripts/verify-gestion-client-sepa.ts
+          npx tsx scripts/verify-gestion-financial-anomalies.ts
 
       - name: Vérification de l'échéancier décennale
         run: npm run test:echeancier-decennale
@@ -199,6 +203,14 @@ jobs:
 
       - name: Préparer le compte administrateur de test
         run: E2E_ADMIN_PASSWORD="$(openssl rand -hex 24)" npm run e2e:seed-admin
+
+      - name: Vérifier l’unicité des contrats et le remplacement des devis décennale sur PostgreSQL
+        run: |
+          npx tsx --conditions=react-server scripts/verify-decennale-company-postgres.ts
+          npx tsx --conditions=react-server scripts/verify-decennale-quote-replacement.ts
+
+      - name: Vérifier l’isolation des dossiers dommages-ouvrage
+        run: DO_PROJECTS_TEST_DATABASE_URL="$DATABASE_URL" npx tsx scripts/verify-do-projects.ts
 
       - name: Prisma generate + Next build
         run: npm run build

@@ -1,7 +1,7 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
-import { useRouter } from "next/navigation"
+import { Suspense, useState, useEffect, useRef } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { useSession } from "next-auth/react"
 import { Header } from "@/components/Header"
@@ -11,12 +11,23 @@ import { DevoirConseil } from "@/components/DevoirConseil"
 import type { DoSouscriptionInsurancePayload } from "@/lib/types"
 import { STORAGE_KEYS } from "@/lib/types"
 import { doPayloadToSouscriptionShim } from "@/lib/build-do-souscription-payload"
-import { runInsuranceContractStepAfterSouscription } from "@/lib/souscription-insurance-contract"
+import { createInsuranceContractFromDoPayload, runInsuranceContractStepAfterSouscription } from "@/lib/souscription-insurance-contract"
 import { inputFieldBg, inputTextDark } from "@/lib/form-input-styles"
 import { trackConversion } from "@/lib/conversion-tracking"
+import { doProjectHref } from "@/lib/do-project"
 
 export default function SouscriptionDommageOuvragePage() {
+  return <Suspense fallback={<p>Chargement…</p>}><SouscriptionDoRoute /></Suspense>
+}
+
+function SouscriptionDoRoute() {
+  const projectId = useSearchParams()?.get("projet") ?? undefined
+  return <SouscriptionDo key={projectId ?? "historique"} projectId={projectId} />
+}
+
+function SouscriptionDo({ projectId }: { projectId?: string }) {
   const router = useRouter()
+  const scoped = projectId !== undefined
   const { status: sessionStatus } = useSession()
   const [payload, setPayload] = useState<DoSouscriptionInsurancePayload | null>(null)
   const [representantLegal, setRepresentantLegal] = useState("")
@@ -27,6 +38,7 @@ export default function SouscriptionDommageOuvragePage() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [resumeState, setResumeState] = useState<"loading" | "ready" | "missing">("loading")
   const hydrated = useRef(false)
+  const submitting = useRef(false)
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -42,7 +54,7 @@ export default function SouscriptionDommageOuvragePage() {
       trackConversion("souscription_started", { product: "do", source: "do-online" })
     }
 
-    const raw = sessionStorage.getItem(STORAGE_KEYS.doSouscription)
+    const raw = scoped ? null : sessionStorage.getItem(STORAGE_KEYS.doSouscription)
     if (raw) {
       try {
         const p = JSON.parse(raw) as DoSouscriptionInsurancePayload
@@ -57,21 +69,23 @@ export default function SouscriptionDommageOuvragePage() {
 
     if (sessionStatus === "loading") return
     if (sessionStatus !== "authenticated") {
-      router.replace(`/connexion?callbackUrl=${encodeURIComponent("/souscription-dommage-ouvrage")}`)
+      const path = "/souscription-dommage-ouvrage"
+      router.replace(`/connexion?callbackUrl=${encodeURIComponent(scoped ? doProjectHref(path, projectId) : path)}`)
       return
     }
 
     let cancelled = false
     ;(async () => {
       try {
-        const res = await fetch("/api/client/do-souscription")
+        const path = "/api/client/do-souscription"
+        const res = await fetch(scoped ? doProjectHref(path, projectId) : path)
         const json = (await res.json().catch(() => ({}))) as {
           payload?: DoSouscriptionInsurancePayload | null
         }
         if (cancelled) return
         const p = json.payload
         if (res.ok && p?.productType === "do" && p.email) {
-          sessionStorage.setItem(STORAGE_KEYS.doSouscription, JSON.stringify(p))
+          if (!scoped) sessionStorage.setItem(STORAGE_KEYS.doSouscription, JSON.stringify(p))
           apply(p)
           return
         }
@@ -87,61 +101,77 @@ export default function SouscriptionDommageOuvragePage() {
     return () => {
       cancelled = true
     }
-  }, [router, sessionStatus])
+  }, [router, sessionStatus, projectId, scoped])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submitting.current) return
     if (!payload || !representantLegal.trim() || !devoirConseilAccepte) return
     if (sessionStatus === "loading") return
+    submitting.current = true
+    setInsuranceLoading(true)
 
     try {
-      await fetch("/api/devoir-conseil/log", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          page: "souscription_do",
-          produit: "dommage-ouvrage",
-          email: payload.email,
-          sourcePage: "souscription_do",
-          sourcePath: "/souscription-dommage-ouvrage",
-          needsSummary: [
-            "Produit visé: dommage-ouvrage",
-            payload.projectName ? `Projet: ${payload.projectName}` : null,
-            payload.projectAddress ? `Adresse projet: ${payload.projectAddress}` : null,
-          ]
-            .filter(Boolean)
-            .join(" | "),
-          recommendedProduct: "dommage-ouvrage",
-          suitabilityScore: 94,
-          context: {
-            reason: "validation_souscription_do",
-            projectName: payload.projectName,
-            projectAddress: payload.projectAddress,
-          },
-        }),
-      })
-    } catch {
-      /* non bloquant */
-    }
-
-    const merged: DoSouscriptionInsurancePayload = {
-      ...payload,
-      representantLegal: representantLegal.trim(),
-      civilite,
-      dateCreationSociete: dateCreationSociete.trim() || undefined,
-    }
-    sessionStorage.setItem(STORAGE_KEYS.doSouscription, JSON.stringify(merged))
-    sessionStorage.setItem(STORAGE_KEYS.souscription, JSON.stringify(doPayloadToSouscriptionShim(merged)))
-    trackConversion("souscription_completed", {
-      product: "do",
-      source: "do-online",
-      metadata: { primeAnnuelle: merged.premium, projectName: merged.projectName },
-    })
-
-    if (sessionStatus === "authenticated") {
-      setSubmitError(null)
-      setInsuranceLoading(true)
       try {
+        await fetch("/api/devoir-conseil/log", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            page: "souscription_do",
+            produit: "dommage-ouvrage",
+            email: payload.email,
+            sourcePage: "souscription_do",
+            sourcePath: "/souscription-dommage-ouvrage",
+            needsSummary: [
+              "Produit visé: dommage-ouvrage",
+              payload.projectName ? `Projet: ${payload.projectName}` : null,
+              payload.projectAddress ? `Adresse projet: ${payload.projectAddress}` : null,
+            ].filter(Boolean).join(" | "),
+            recommendedProduct: "dommage-ouvrage",
+            suitabilityScore: 94,
+            context: {
+              reason: "validation_souscription_do",
+              projectId: payload.doProjectId,
+              projectName: payload.projectName,
+              projectAddress: payload.projectAddress,
+            },
+          }),
+        })
+      } catch {
+        /* non bloquant */
+      }
+
+      const merged: DoSouscriptionInsurancePayload = {
+        ...payload,
+        representantLegal: representantLegal.trim(),
+        civilite,
+        dateCreationSociete: dateCreationSociete.trim() || undefined,
+      }
+      if (!scoped) {
+        sessionStorage.setItem(STORAGE_KEYS.doSouscription, JSON.stringify(merged))
+        sessionStorage.setItem(STORAGE_KEYS.souscription, JSON.stringify(doPayloadToSouscriptionShim(merged)))
+      }
+      trackConversion("souscription_completed", {
+        product: "do",
+        source: "do-online",
+        metadata: { primeAnnuelle: merged.premium, projectName: merged.projectName },
+      })
+
+      if (sessionStatus === "authenticated") {
+        setSubmitError(null)
+        if (scoped) {
+          const result = await createInsuranceContractFromDoPayload(merged)
+          if (!result.ok) {
+            setSubmitError(result.error)
+            return
+          }
+          if (result.signatureLink) {
+            window.location.href = result.signatureLink
+            return
+          }
+          router.push("/espace-client#dossiers-do")
+          return
+        }
         const ins = await runInsuranceContractStepAfterSouscription(merged)
         if (ins.outcome === "signature_redirect") {
           window.location.href = ins.signatureLink
@@ -155,14 +185,17 @@ export default function SouscriptionDommageOuvragePage() {
           setSubmitError(ins.error)
           return
         }
-      } finally {
-        setInsuranceLoading(false)
+        router.push("/espace-client?suite=do")
+        return
       }
-      router.push("/espace-client?suite=do")
-      return
-    }
 
-    router.push("/creer-compte")
+      router.push("/creer-compte")
+    } catch {
+      setSubmitError("La souscription n’a pas pu être confirmée. Veuillez réessayer.")
+    } finally {
+      submitting.current = false
+      setInsuranceLoading(false)
+    }
   }
 
   if (resumeState === "missing") {

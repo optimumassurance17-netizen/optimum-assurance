@@ -8,6 +8,7 @@ import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
 import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { renderCheckedDocumentPdf } from "@/lib/pdf/decennale/renderCheckedCertificate"
+import { isReplacedDecennaleQuote } from "@/lib/decennale-quote-replacement-rules"
 
 type AssuranceFilter = "decennale" | "do" | "rc_fabriquant" | "assurance_titre"
 
@@ -52,7 +53,7 @@ export async function GET(request: NextRequest) {
     const documents = await loadDocumentExcerpts({ userId: session.user.id, limit: 200 })
 
     const allowedTypes = DOC_TYPES_BY_ASSURANCE[assurance]
-    const filteredDocuments = sortBySubscriptionOrder(documents.filter((doc) => allowedTypes.has(doc.type)))
+    const filteredDocuments = sortBySubscriptionOrder(documents.filter((doc) => allowedTypes.has(doc.type) && !isReplacedDecennaleQuote(doc)))
 
     if (filteredDocuments.length === 0) {
       const message =

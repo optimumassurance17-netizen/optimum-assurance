@@ -3,7 +3,8 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { loadContratExcerpts, loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { decideDecennaleReprise } from "@/lib/decennale-reprise"
-import { isDecennaleContractData, isDecennalePendingSignatureData, parseJsonObject } from "@/lib/decennale-contract-data"
+import { isDecennalePendingSignatureData, parseJsonObject } from "@/lib/decennale-contract-data"
+import { selectDecennaleForPayment } from "@/lib/decennale-company-contracts"
 import {
   hasCurrentDecennaleFirstPayment,
   isSepaSubscriptionForCurrentDecennale,
@@ -72,7 +73,7 @@ export async function GET() {
 
     const decennalePending = pendingRows.find((row) => isDecennalePendingSignatureData(row.contractData))
     const pending = decennalePending ?? pendingRows[0] ?? null
-    const contrat = contrats.find((row) => isDecennaleContractData(row.data)) ?? null
+    const { contract: contrat, ambiguous } = selectDecennaleForPayment(contrats)
     const contratData = contrat ? parseJsonObject(contrat.data) : {}
     const contractDataUsable = Boolean(contrat) && !(Object.keys(contratData).length === 0 && contrat?.data?.trim())
     const firstPaymentDone = contrat
@@ -82,7 +83,7 @@ export async function GET() {
 
     const decision = decideDecennaleReprise({
       pendingSignatureHref: pending ? signatureHref(pending) : null,
-      hasContract: Boolean(contrat),
+      hasContract: Boolean(contrat) || ambiguous,
       contractDataUsable,
       firstPaymentDone,
       draftResumeHref: drafts?.token ? `/devis/resume/${drafts.token}` : null,

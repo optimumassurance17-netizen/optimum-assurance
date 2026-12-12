@@ -2,9 +2,12 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { writeFile } from "fs/promises"
 import { join } from "path"
+import { randomUUID } from "node:crypto"
 import { authOptions } from "@/lib/auth"
 import { finalizeGedDirectUpload, peekGedUploadReceipt, prepareGedDirectUpload } from "@/lib/ged-direct-upload"
 import { persistGedFileRecord, uploadGedObject } from "@/lib/ged-save"
+import { findOwnedDoProject } from "@/lib/do-project-server"
+import { DOC_TYPES_DO } from "@/lib/user-document-types"
 import {
   UPLOAD_DIR,
   ALLOWED_TYPES,
@@ -59,6 +62,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
     }
     const userId = session.user.id
+    const doProjectScope = request.nextUrl?.searchParams.get("projet") ?? new URL(request.url).searchParams.get("projet")
+    if (doProjectScope !== null && !await findOwnedDoProject(userId, doProjectScope)) {
+      return NextResponse.json({ error: "Dossier introuvable" }, { status: 404 })
+    }
+    const allowedTypes: readonly string[] = doProjectScope === null ? ALLOWED_TYPES : DOC_TYPES_DO
     const contentType = request.headers.get("content-type") || ""
 
     if (contentType.includes("application/json")) {
@@ -78,7 +86,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: "Dépôt incomplet." }, { status: 400 })
         }
         const peeked = peekGedUploadReceipt(body.receipt)
-        if (!peeked || !ALLOWED_TYPES.includes(peeked.type as (typeof ALLOWED_TYPES)[number])) {
+        if (!peeked || (peeked.doProjectScope ?? null) !== doProjectScope || !allowedTypes.includes(peeked.type)) {
           return NextResponse.json({ error: "Type de document invalide" }, { status: 400 })
         }
         const stored = await finalizeGedDirectUpload(userId, body.receipt)
@@ -93,12 +101,13 @@ export async function POST(request: NextRequest) {
 
       if (body.prepare === true) {
         const type = typeof body.type === "string" ? body.type : ""
-        if (!ALLOWED_TYPES.includes(type as (typeof ALLOWED_TYPES)[number])) {
+        if (!allowedTypes.includes(type)) {
           return NextResponse.json({ error: "Type de document invalide" }, { status: 400 })
         }
         const prepared = await prepareGedDirectUpload({
           userId,
           type,
+          doProjectScope: doProjectScope ?? undefined,
           filename: typeof body.filename === "string" ? body.filename : "",
           mimeType: typeof body.mimeType === "string" ? body.mimeType : undefined,
           size: typeof body.size === "number" ? body.size : Number.NaN,
@@ -118,7 +127,7 @@ export async function POST(request: NextRequest) {
     const file = formData.get("file") as File | null
     const type = formData.get("type") as string | null
 
-    if (!file || !type || !ALLOWED_TYPES.includes(type as (typeof ALLOWED_TYPES)[number])) {
+    if (!(file instanceof File) || !type || !allowedTypes.includes(type)) {
       return NextResponse.json({ error: "Type de document invalide" }, { status: 400 })
     }
 
@@ -136,11 +145,12 @@ export async function POST(request: NextRequest) {
 
     const buffer = Buffer.from(await file.arrayBuffer())
     const { mimeType, extension } = detected
+    const uploadId = doProjectScope ? randomUUID() : null
     const storagePath = buildGedStoragePath(
       userId,
-      type,
+      doProjectScope ? `do/${doProjectScope}/${type}` : type,
       Date.now(),
-      sanitizeFilenameBase(file.name),
+      `${uploadId ? `${uploadId}_` : ""}${sanitizeFilenameBase(file.name)}`,
       extension
     )
 
@@ -153,7 +163,7 @@ export async function POST(request: NextRequest) {
       persistedPath = encodeGedDatabaseFile(buffer)
     } else {
       await ensureUploadDir()
-      const localFilename = `${userId}_${type}_${Date.now()}.${extension}`
+      const localFilename = `${userId}_${type}_${uploadId ?? Date.now()}.${extension}`
       await writeFile(join(UPLOAD_DIR, localFilename), buffer)
       persistedPath = localFilename
     }
@@ -161,6 +171,7 @@ export async function POST(request: NextRequest) {
     const doc = await persistGedFileRecord({
       userId,
       type,
+      doProjectScope: doProjectScope ?? undefined,
       filename: file.name,
       filepath: persistedPath,
       mimeType,

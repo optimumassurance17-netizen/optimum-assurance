@@ -3,6 +3,7 @@ const STATUS_LABELS: Record<string, string> = {
   suspendu: "Suspendu",
   resilie: "Résilié",
   perimee: "Périmée",
+  remplace: "Remplacé",
   draft: "Brouillon",
   pending_validation: "En validation",
   approved: "Approuvé",

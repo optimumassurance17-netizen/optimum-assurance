@@ -61,6 +61,7 @@ const ACTION_LABELS: Record<string, string> = {
   client_login_alert: "Connexion à l'espace client",
   client_login_alert_failed: "Connexion à l'espace client, alerte non envoyée",
   client_quote_deleted: "Devis supprimé par le client",
+  decennale_quote_replaced: "Devis décennale remplacé",
   client_quote_draft_deleted: "Brouillon de devis supprimé",
   gestion_quote_draft_deleted: "Brouillon de devis supprimé depuis la gestion",
   gestion_contract_deleted_after_error: "Contrat supprimé après erreur",
@@ -161,6 +162,15 @@ export function documentChangeActivityLabel(action: string, details: string | nu
     if (identity) return `${removed} : ${identity}`
     return typeRaw === "contrat" ? "Contrat supprimé par le client" : "Devis supprimé par le client"
   }
+  if (action === "decennale_quote_replaced") {
+    const previousNumero = textDetail(parsed, "previousNumero")
+    const replacement = parsed?.replacement
+    const nextNumero = replacement && typeof replacement === "object" && "numero" in replacement && typeof replacement.numero === "string"
+      ? replacement.numero.trim() : ""
+    return previousNumero && nextNumero
+      ? `Devis décennale ${previousNumero} remplacé par ${nextNumero}`
+      : adminActivityLabel(action)
+  }
   if (action === "client_quote_draft_deleted") {
     const company = textDetail(parsed, "raisonSociale")
     return company ? `Brouillon de devis supprimé : ${company}` : "Brouillon de devis supprimé"
@@ -207,6 +217,7 @@ export function describeClientActivity(
                   log.action === "document_update" ||
                   log.action === "document_create" ||
                   log.action === "client_quote_deleted" ||
+                  log.action === "decennale_quote_replaced" ||
                   log.action === "client_quote_draft_deleted"
                 ? documentChangeActivityLabel(log.action, log.details)
                 : adminActivityLabel(log.action),

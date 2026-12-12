@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma"
+import { isDecennaleContractData } from "@/lib/decennale-contract-data"
+import { companySiren } from "@/lib/decennale-company-rules"
 
 /** Champs identité alignés entre `User` et le JSON contrat / avenant */
 export const IDENTITY_DOC_KEYS = [
@@ -100,7 +102,7 @@ export async function syncContratAvenantDocumentsFromUser(userId: string): Promi
 
   const docs = await prisma.document.findMany({
     where: { userId, type: { in: ["contrat", "avenant"] } },
-    select: { id: true, data: true },
+    select: { id: true, type: true, data: true },
   })
 
   let n = 0
@@ -113,7 +115,11 @@ export async function syncContratAvenantDocumentsFromUser(userId: string): Promi
     }
     parsed.raisonSociale = user.raisonSociale ?? null
     parsed.email = user.email
-    parsed.siret = user.siret ?? null
+    const company = doc.type === "contrat" && isDecennaleContractData(doc.data)
+      ? companySiren(parsed.siren) || companySiren(parsed.siret)
+      : null
+    // Changer de fiche ou de SIRET d’établissement ne transfère pas un contrat à une autre société.
+    if (!company || companySiren(user.siret) === company) parsed.siret = user.siret ?? null
     parsed.adresse = user.adresse ?? null
     parsed.codePostal = user.codePostal ?? null
     parsed.ville = user.ville ?? null

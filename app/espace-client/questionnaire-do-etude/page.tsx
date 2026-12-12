@@ -1,21 +1,30 @@
 "use client"
 
 import { useSession } from "next-auth/react"
-import { useRouter } from "next/navigation"
-import { useEffect } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { Suspense, useEffect } from "react"
+import Link from "next/link"
 import { Header } from "@/components/Header"
 import { Breadcrumb } from "@/components/Breadcrumb"
 import { FormulaireDoEtudeEspaceClient } from "@/components/FormulaireDoEtudeEspaceClient"
+import { GedUpload } from "@/components/GedUpload"
+import { doProjectHref } from "@/lib/do-project"
 
 export default function QuestionnaireDoEtudePage() {
+  return <Suspense fallback={<p>Chargement…</p>}><QuestionnaireDoEtude /></Suspense>
+}
+
+function QuestionnaireDoEtude() {
   const { status } = useSession()
   const router = useRouter()
+  const projectId = useSearchParams()?.get("projet") ?? undefined
+  const path = "/espace-client/questionnaire-do-etude"
 
   useEffect(() => {
     if (status === "unauthenticated") {
-      router.replace("/connexion?callbackUrl=/espace-client/questionnaire-do-etude")
+      router.replace(`/connexion?callbackUrl=${encodeURIComponent(projectId === undefined ? path : doProjectHref(path, projectId))}`)
     }
-  }, [status, router])
+  }, [status, router, projectId])
 
   if (status === "loading") {
     return (
@@ -42,9 +51,11 @@ export default function QuestionnaireDoEtudePage() {
         />
         <h1 className="text-2xl md:text-3xl font-bold text-[#0a0a0a] mt-4 mb-2">Questionnaire d’étude — dommages ouvrage</h1>
         <p className="text-[#525252] text-sm mb-8">
-          Réservé à l&apos;espace client, après votre première demande de devis. Les réponses du questionnaire initial sont reprises ci-dessous lorsque c&apos;est possible.
+          Les réponses de la demande de devis de ce chantier sont reprises ci-dessous lorsque c&apos;est possible.
         </p>
-        <FormulaireDoEtudeEspaceClient />
+        {projectId !== undefined && <Link href="/espace-client#dossiers-do" className="mb-5 inline-flex text-blue-700">Retour aux dossiers DO</Link>}
+        {projectId !== undefined && <div id="pieces-do" className="mb-8 scroll-mt-24"><GedUpload key={projectId} doProjectId={projectId} /></div>}
+        <FormulaireDoEtudeEspaceClient key={projectId ?? "historique"} projectId={projectId} />
       </div>
     </main>
   )

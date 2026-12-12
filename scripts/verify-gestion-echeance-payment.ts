@@ -69,9 +69,12 @@ stub("@mollie/api-client", {
         remoteReads++
         if (remoteMissing) throw Object.assign(new Error("Mollie indisponible"), { statusCode: 404 })
         return {
-          id, status: remoteStatus, amount: { currency: "EUR", value: remoteValue },
-          method: remoteMethod,
-          metadata: { ...legacyMetadata, ...remoteMetadata, userId: remoteUser },
+          id, status: id === "tr_Prelevement" ? (sepaLockKind === "closed" ? "failed" : sepaLockKind === "paid" ? "paid" : "pending") : remoteStatus,
+          amount: { currency: "EUR", value: remoteValue },
+          method: id === pendingDebit ? "directdebit" : remoteMethod,
+          metadata: id === pendingDebit
+            ? { ...legacyMetadata, type: "sepa_trimestre", sepaInstallmentNumber: String(recordedInstallments + 1) }
+            : { ...legacyMetadata, ...remoteMetadata, userId: remoteUser },
           _links: { checkout: { href: checkoutUrl } },
         }
       },
@@ -104,7 +107,12 @@ stub("../lib/email.ts", {
 })
 stub("../lib/admin-activity.ts", { logAdminActivity: async ({ action }: { action: string }) => { audits.push(action) } })
 stub("../lib/echeance-receipt.ts", {
-  sendEcheancePaidReceipt: async () => { emails++; return emailSucceeds },
+  sendEcheancePaidReceipt: async () => {
+    assert.equal(transactionInProgress, false, "le règlement doit être enregistré avant l’envoi du reçu")
+    assert.ok(audits.some((action) => ["echeance_virement_externe", "echeance_marquee_reglee"].includes(action)))
+    emails++
+    return emailSucceeds
+  },
 })
 stub("../lib/client-echeance-service.ts", {
   applyEcheancePaidEffects: async () => {},
@@ -149,7 +157,11 @@ const transactionDb = {
     document: { findMany: async () => [] },
     avenantFee: { findMany: async () => [] },
     insuranceContract: { findFirst: async () => null },
+    adminActivityLog: { create: async ({ data }: { data: { action: string } }) => { audits.push(data.action) } },
     sepaSubscription: {
+      findFirst: async () => ({
+        id: row.sepaSubscriptionId, firstTrimesterPaidAt: new Date(), trimestresSepaPayes: recordedInstallments, sepaPendingPaymentId: pendingDebit,
+      }),
       findUnique: async () => ({
         id: row.sepaSubscriptionId, primeAnnuelle: 500, periodicite: "trimestriel",
         firstTrimesterPaidAt: new Date(), trimestresSepaPayes: recordedInstallments, sepaPendingPaymentId: pendingDebit,
@@ -167,10 +179,12 @@ const transactionDb = {
         if (where.status) return legacy ? [legacy] : []
         if (select?.amount) {
           assert.equal(where.userId, userId)
-          return [legacy, open, manual].filter(Boolean)
+          return [legacy, open ? { ...open, status: "pending" } : null, manual].filter(Boolean)
         }
         return [
-          ...(manual ? [{ ...manual, createdAt: new Date(), paidAt: new Date() }] : []),
+          ...(manual ? [{
+            ...manual, createdAt: new Date("2026-12-01T10:00:00Z"), paidAt: new Date("2026-12-01T10:00:00Z"),
+          }] : []),
           ...(open ? [{ ...open, status: "pending", createdAt: new Date(), paidAt: null }] : []),
         ]
       },
@@ -207,8 +221,12 @@ const transactionDb = {
       },
       create: async ({ data }: { data: { status: string; molliePaymentId: string; metadata: string } }) => {
         assert.equal(data.status, "paid")
-        assert.match(data.molliePaymentId, /^virement_/)
-        assert.equal(JSON.parse(data.metadata).virementReference, "VIR 07/12")
+        if (data.molliePaymentId.startsWith("manuel_")) {
+          assert.equal(JSON.parse(data.metadata).justificatif, "Chèque encaissé, reçu fictif A12")
+        } else {
+          assert.match(data.molliePaymentId, /^virement_/)
+          assert.equal(JSON.parse(data.metadata).virementReference, "VIR 07/12")
+        }
         paid = true
       },
     },
@@ -244,10 +262,18 @@ function readStatus(echeanceId = row.id) {
   const query = new URLSearchParams({ echeanceId })
   return GET(new NextRequest(`http://localhost/api/gestion/clients/${userId}/echeances?${query}`), { params: Promise.resolve({ id: userId }) })
 }
-function point(action: string, extra = {}) {
+function preview(action: string) {
+  const query = new URLSearchParams({ echeanceId: row.id, rapprochement: action })
+  return GET(new NextRequest(`http://localhost/api/gestion/clients/${userId}/echeances?${query}`), { params: Promise.resolve({ id: userId }) })
+}
+async function point(action: string, extra: Record<string, unknown> = {}) {
+  const previewResult = action === "relancer" || action === "corriger" ? await (await preview(action)).json() : {}
   return POST(new NextRequest(`http://localhost/api/gestion/clients/${userId}/echeances`, {
     method: "POST",
-    body: JSON.stringify({ action, echeanceId: row.id, ...extra }),
+    body: JSON.stringify({
+      action, echeanceId: row.id, rapprochement: previewResult.snapshot,
+      ...(action === "relancer" ? { motif: "Pointage erroné" } : {}), ...extra,
+    }),
   }), { params: Promise.resolve({ id: userId }) })
 }
 
@@ -395,6 +421,17 @@ test("le virement reçu est pointé localement et le lien ouvert est retiré", a
   assert.equal(emails, 1)
 })
 
+test("le règlement manuel exige un justificatif et journalise le pointage avant d’envoyer le reçu", async () => {
+  assert.equal((await point("regler")).status, 400)
+  assert.equal(paid, false)
+  assert.equal(emails, 0)
+  assert.equal((await point("regler", { justificatif: "Chèque encaissé, reçu fictif A12" })).status, 200)
+  assert.equal(paid, true)
+  assert.equal(emails, 1)
+  assert.ok(audits.includes("echeance_marquee_reglee"))
+  assert.equal(creations, 0)
+})
+
 test("revérifie un faux pointage avant d'envoyer un seul lien et conserve l'échec dans l'historique", async () => {
   setLegacy("valide")
   assert.equal((await point("carte")).status, 409)
@@ -403,15 +440,16 @@ test("revérifie un faux pointage avant d'envoyer un seul lien et conserve l'éc
   assert.equal(legacy?.status, "failed")
   assert.equal(creations, 1)
   assert.equal(emails, 1)
-  assert.equal((await (await point("relancer")).json()).reused, true)
+  assert.equal((await point("relancer")).status, 409)
   assert.equal(creations, 1)
 })
 
 test("un pointage payé confirmé par Mollie reste réglé sans e-mail ni nouveau lien", async () => {
   setLegacy("paid")
   remoteStatus = "paid"
-  assert.equal((await (await point("relancer")).json()).alreadyPaid, true)
-  assert.ok(JSON.parse(legacy!.metadata).molliePointageVerifieAt)
+  assert.equal((await (await preview("relancer")).json()).status, "paid")
+  assert.equal((await point("relancer")).status, 409)
+  assert.equal(JSON.parse(legacy!.metadata).molliePointageVerifieAt, undefined)
   assert.equal(legacy?.status, "paid")
   assert.equal(creations, 0)
   assert.equal(emails, 0)
@@ -484,6 +522,7 @@ test("n'utilise pas un lien expiré comme preuve si un paiement enfant reste ouv
 })
 
 test("ne remplace un prélèvement que s'il est terminé sans encaissement", async () => {
+  setLegacy("valide")
   pendingDebit = "tr_Prelevement"
   assert.equal((await point("relancer")).status, 409)
   sepaLockKind = "paid"
@@ -496,9 +535,22 @@ test("ne remplace un prélèvement que s'il est terminé sans encaissement", asy
 })
 
 test("refuse un pointage concurrent sans créer de lien", async () => {
+  setLegacy("valide")
   pointageLocked = true
   assert.equal((await point("relancer")).status, 409)
   assert.equal(creations, 0)
+})
+
+test("refuse un rapprochement devenu obsolète entre l’aperçu et la confirmation", async () => {
+  setLegacy("valide")
+  const { snapshot } = await (await preview("relancer")).json()
+  remoteStatus = "paid"
+  const response = await point("relancer", { rapprochement: snapshot })
+  assert.equal(response.status, 409)
+  assert.equal((await response.json()).reconciliation.status, "paid")
+  assert.equal(creations, 0)
+  assert.equal(emails, 0)
+  assert.equal(legacy?.status, "valide")
 })
 
 function setManual() {
@@ -572,7 +624,8 @@ test("revérifie également une carte déjà validée sans annuler un encaisseme
   const payment = legacy!
   payment.metadata = JSON.stringify({ ...legacyMetadata, effectsApplied: "true" })
   remoteStatus = "paid"
-  assert.equal((await (await point("relancer")).json()).alreadyPaid, true)
+  assert.equal((await (await preview("relancer")).json()).status, "paid")
+  assert.equal((await point("relancer")).status, 409)
   assert.equal(creations, 0)
   assert.equal(emails, 0)
   remoteStatus = "expired"
@@ -597,7 +650,8 @@ test("revérifie un prélèvement validé seulement si la référence Mollie cor
   remoteStatus = "pending"
   assert.equal((await point("relancer")).status, 409)
   remoteStatus = "paid"
-  assert.equal((await (await point("relancer")).json()).alreadyPaid, true)
+  assert.equal((await (await preview("relancer")).json()).status, "paid")
+  assert.equal((await point("relancer")).status, 409)
   assert.equal(creations, 0)
   remoteStatus = "failed"
   assert.equal((await (await point("relancer")).json()).checkoutUrl, checkoutUrl)
