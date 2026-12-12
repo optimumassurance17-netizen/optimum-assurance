@@ -5,11 +5,9 @@ import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import {
   LOCAL_SIGNED_DOCUMENT_TYPE,
-  LOCAL_SIGNED_PDF_KEY,
-  MAX_LOCAL_SIGNED_PDF_BYTES,
-  decodeStoredPdfBase64,
   stripSignatureBinaries,
 } from "@/lib/esign/local-signature-fallback"
+import { hasSignedContractEvidence, readSignedPdf, SignedPdfUnavailableError } from "@/lib/esign/read-signed-pdf"
 import { pdfBytesResponse } from "@/lib/esign/pdf-bytes-response"
 import { qrCodePngDataUri } from "@/lib/qr-pdf"
 import { SITE_URL } from "@/lib/site-url"
@@ -45,18 +43,19 @@ export async function GET(
 
     let data: Record<string, unknown>
     try {
-      data = JSON.parse(document.data) as Record<string, unknown>
+      const parsed: unknown = JSON.parse(document.data)
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return NextResponse.json({ error: "Document invalide (JSON illisible)" }, { status: 422 })
+      }
+      data = parsed as Record<string, unknown>
     } catch {
       return NextResponse.json({ error: "Document invalide (JSON illisible)" }, { status: 422 })
     }
 
     const inline = new URL(request.url).searchParams.get("inline") === "1"
     if (document.type === LOCAL_SIGNED_DOCUMENT_TYPE ||
-        (document.type === "contrat" && Object.hasOwn(data, LOCAL_SIGNED_PDF_KEY))) {
-      const signedBytes = decodeStoredPdfBase64(data[LOCAL_SIGNED_PDF_KEY], MAX_LOCAL_SIGNED_PDF_BYTES)
-      if (!signedBytes) {
-        return NextResponse.json({ error: "Le PDF signé est indisponible." }, { status: 422 })
-      }
+        (document.type === "contrat" && hasSignedContractEvidence(data))) {
+      const signedBytes = readSignedPdf(data)
       const safeNumero = document.numero.replace(/[^A-Za-z0-9._-]/g, "") || "document-signe"
       return pdfBytesResponse(signedBytes, `${safeNumero}.pdf`, inline ? "inline" : "attachment")
     }
@@ -93,6 +92,9 @@ export async function GET(
       },
     })
   } catch (error) {
+    if (error instanceof SignedPdfUnavailableError) {
+      return NextResponse.json({ error: error.message }, { status: 422, headers: { "Cache-Control": "private, no-store" } })
+    }
     if (error instanceof CertificateLayoutError) {
       await recordCertificateLayoutIncident(error, "téléchargement individuel", (await params).id)
       return NextResponse.json({ error: error.message }, { status: 422 })

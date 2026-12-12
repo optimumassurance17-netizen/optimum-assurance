@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { expect, test, type APIRequestContext } from "@playwright/test"
 import bcrypt from "bcryptjs"
@@ -70,6 +70,7 @@ test("le devis DO signé reste imprimable et télécharge la véritable archive"
       const response = await page.request.get(url)
       expect(response.status()).toBe(200)
       expect(response.headers()["content-type"]).toBe("application/pdf")
+      expect(response.headers()["cache-control"]).toContain("no-store")
       expect(response.headers()["content-disposition"]).toMatch(new RegExp(`^${disposition};.+\\.pdf"`))
       expect((await response.body()).equals(signed)).toBe(true)
     }
@@ -80,6 +81,55 @@ test("le devis DO signé reste imprimable et télécharge la véritable archive"
     const [download] = await Promise.all([page.waitForEvent("download"), downloadLink.click()])
     expect(download.suggestedFilename()).toBe(`${contractNumber}-devis-signe.pdf`)
     expect((await readFile(await download.path())).equals(signed)).toBe(true)
+
+    const documentHash = createHash("sha256").update(signed).digest("hex")
+    const originalBytes = Buffer.from(await original.save())
+    const archiveData = {
+      insuranceContractId: contract.id, documentHash,
+      [LOCAL_SIGNED_PDF_KEY]: originalBytes.toString("base64"),
+    }
+    await prisma.document.update({ where: { id: archive.id }, data: { data: JSON.stringify(archiveData) } })
+    for (const url of [quote, direct]) {
+      const response = await page.request.get(url)
+      expect(response.status(), url).toBe(422)
+      expect(response.headers()["content-type"]).toContain("application/json")
+      expect((await response.text())).not.toContain(documentHash)
+    }
+
+    const historicalContract = await prisma.document.create({
+      data: {
+        userId: user.id, numero: `${contractNumber}-HIST`, type: "contrat",
+        data: JSON.stringify({
+          activites: ["Maçonnerie"], localSignatureAudit: { documentHash },
+          decennaleSignatureRequestId: randomUUID(),
+        }),
+      },
+    })
+    const exportUrl = "/api/documents/export-all-pdf?assurance=decennale"
+    const response = await page.request.get(`/api/documents/${historicalContract.id}/pdf`)
+    expect(response.status(), "un contrat signé sans archive ne doit pas être régénéré").toBe(422)
+    expect((await page.request.get(exportUrl)).status(), "l’export ne doit pas non plus régénérer ce contrat").toBe(422)
+
+    await prisma.document.update({
+      where: { id: historicalContract.id },
+      data: { data: JSON.stringify({
+        localSignatureAudit: { documentHash },
+        [LOCAL_SIGNED_PDF_KEY]: signed.toString("base64"),
+      }) },
+    })
+    const exportPdf = await page.request.get(exportUrl)
+    expect(exportPdf.ok()).toBe(true)
+    expect(exportPdf.headers()["cache-control"]).toContain("no-store")
+    // Pour un document unique, le téléchargement groupé livre les octets intacts.
+    expect((await exportPdf.body()).equals(signed)).toBe(true)
+
+    await prisma.document.create({
+      data: { userId: user.id, numero: `${contractNumber}-DEVIS`, type: "devis", data: "{}" },
+    })
+    const mixedExport = await page.request.get(exportUrl)
+    expect(mixedExport.ok()).toBe(true)
+    expect((await PDFDocument.load(await mixedExport.body())).getPageCount())
+      .toBe((await PDFDocument.load(signed)).getPageCount() + 1)
   } finally {
     await otherApi.dispose()
     await prisma.insuranceContract.deleteMany({ where: { contractNumber } })
