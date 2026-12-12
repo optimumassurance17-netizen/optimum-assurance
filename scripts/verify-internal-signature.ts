@@ -32,7 +32,7 @@ async function main() {
   }
 
   const archives: { id: string; type: string; userId: string; data: string }[] = []
-  let historicalContract: (typeof archives)[number] & { numero: string } | undefined
+  const historicalContracts = new Map<string, (typeof archives)[number]>()
   const createdContracts: { id: string; signedQuoteStorageKey: string }[] = []
   const logs: { action: string; details: Record<string, unknown> }[] = []
   const stamps: { email: string; signedAt: string }[] = []
@@ -57,8 +57,7 @@ async function main() {
     },
     user: { findUnique: async ({ where }: { where: { id: string } }) => where.id === owner.id ? owner : null },
     document: {
-      findUnique: async ({ where }: { where: { numero: string } }) =>
-        historicalContract?.numero === where.numero ? historicalContract : null,
+      findUnique: async ({ where }: { where: { numero: string } }) => historicalContracts.get(where.numero) ?? null,
       create: async ({ data }: { data: Omit<(typeof archives)[number], "id"> }) => {
         const doc = { ...data, id: randomUUID() }
         archives.push(doc)
@@ -216,14 +215,14 @@ async function main() {
   assert.equal(archives[0].data, originalArchiveData)
 
   const interrupted = invitation({ ...binary, siret: "12345679200019" })
-  historicalContract = {
-    id: "archive-deja-signee", numero: interrupted, userId: owner.id, type: "contrat",
+  historicalContracts.set(interrupted, {
+    id: "archive-deja-signee", userId: owner.id, type: "contrat",
     data: JSON.stringify({
       decennaleSignatureRequestId: interrupted,
       localSignedPdfBase64: proof.localSignedPdfBase64,
       localSignatureAudit: { documentHash: proof.documentHash, email: owner.email },
     }),
-  }
+  })
   const archiveCount = archives.length
   const resumed = await post(interrupted, owner.email)
   assert.equal(resumed.status, 200)
