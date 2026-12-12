@@ -91,5 +91,9 @@ test.describe("Espace client — modification du devis", () => {
     ).toBeVisible()
     await expect(page.getByRole("button", { name: "Modifier" })).toBeDisabled()
     await expect(page.getByRole("button", { name: "Supprimer le devis", exact: true })).toBeVisible()
+    await expect(page.getByRole("link", { name: "Voir mes dossiers Dommages-ouvrage" })).toHaveAttribute(
+      "href", "/espace-client#dossiers-do",
+    )
+    await expect(page.getByRole("button", { name: "Payer par virement (Mollie)" })).toHaveCount(0)
   })
 })

@@ -21,6 +21,8 @@ import { generateOptimizedExclusions } from "@/lib/optimized-exclusions"
 import { isQuoteExpired, quoteStillValidSince, QUOTE_EXPIRED_ERROR } from "@/lib/quote-validity"
 import { loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { isDecennalePendingSignatureData } from "@/lib/decennale-contract-data"
+import { assertSignableDecennaleQuote, DecennaleQuoteError, withDecennaleQuoteLock } from "@/lib/decennale-quote-replacement.server"
+import { isReplacedDecennaleQuote, REPLACED_DECENNALE_QUOTE_ERROR } from "@/lib/decennale-quote-replacement-rules"
 
 export const runtime = "nodejs"
 
@@ -72,6 +74,9 @@ export async function POST(request: NextRequest) {
         { error: "Document introuvable ou ce n’est pas un devis décennale." },
         { status: 404 }
       )
+    }
+    if (isReplacedDecennaleQuote(doc)) {
+      return NextResponse.json({ error: REPLACED_DECENNALE_QUOTE_ERROR }, { status: 410 })
     }
     if (isQuoteExpired(doc.createdAt)) {
       return NextResponse.json({ error: QUOTE_EXPIRED_ERROR }, { status: 410 })
@@ -185,17 +190,28 @@ export async function POST(request: NextRequest) {
     const signRequestId = created.id
     const contractData = {
       ...baseContract,
+      signatureRecipientEmail: doc.user.email,
       signatureProvider: created.signatureProvider,
       ...(created.fallbackPdfBase64 ? { fallbackPdfBase64: created.fallbackPdfBase64 } : {}),
     }
 
-    await prisma.pendingSignature.create({
-      data: {
-        signatureRequestId: signRequestId,
-        userId: doc.userId,
-        contractData: JSON.stringify(contractData),
-        contractNumero,
-      },
+    await withDecennaleQuoteLock(doc.userId, async (tx) => {
+      const currentQuote = await assertSignableDecennaleQuote(tx, doc.userId, doc.id)
+      if (currentQuote.data !== doc.data) {
+        throw new DecennaleQuoteError("Le devis a été modifié. Rechargez-le avant d’envoyer la signature.", 409)
+      }
+      const current = await loadPendingSignatureExcerpts(doc.userId, { since: quoteStillValidSince() }, tx)
+      if (current.some((row) => isDecennalePendingSignatureData(row.contractData))) {
+        throw new DecennaleQuoteError("Une demande de signature est déjà en attente pour ce client.", 409)
+      }
+      await tx.pendingSignature.create({
+        data: {
+          signatureRequestId: signRequestId,
+          userId: doc.userId,
+          contractData: JSON.stringify(contractData),
+          contractNumero,
+        },
+      })
     })
 
     const nextPath = "/mandat-sepa"
@@ -229,6 +245,7 @@ export async function POST(request: NextRequest) {
       signatureLink,
     })
   } catch (error) {
+    if (error instanceof DecennaleQuoteError) return NextResponse.json({ error: error.message }, { status: error.status })
     console.error("[gestion/sign/send-from-devis]", safeLogMessage(error))
     return NextResponse.json(
       {

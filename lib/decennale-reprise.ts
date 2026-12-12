@@ -10,6 +10,7 @@ export function decideDecennaleReprise(input: {
   pendingSignatureHref: string | null
   hasContract: boolean
   contractDataUsable: boolean
+  contractReadyForMandate: boolean
   firstPaymentDone: boolean
   draftResumeHref: string | null
   hasDoJourney: boolean
@@ -17,14 +18,17 @@ export function decideDecennaleReprise(input: {
   if (input.pendingSignatureHref) {
     return { step: "signature", href: input.pendingSignatureHref, reason: "signature_en_attente" }
   }
-  if (input.hasContract && input.contractDataUsable && !input.firstPaymentDone) {
-    return { step: "mandat", href: "/mandat-sepa", reason: "mandat_a_completer" }
-  }
   if (input.firstPaymentDone) {
     return { step: "espace", href: "/espace-client", reason: "deja_paye" }
   }
   if (input.hasContract) {
-    return { step: "espace", href: "/espace-client", reason: "contrat_illisible" }
+    if (!input.contractDataUsable) {
+      return { step: "espace", href: "/espace-client", reason: "contrat_illisible" }
+    }
+    if (!input.contractReadyForMandate) {
+      return { step: "espace", href: "/espace-client", reason: "signature_indisponible" }
+    }
+    return { step: "mandat", href: "/mandat-sepa", reason: "mandat_a_completer" }
   }
   if (input.draftResumeHref) {
     return { step: "devis", href: input.draftResumeHref, reason: "devis_sauvegarde" }

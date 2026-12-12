@@ -78,6 +78,19 @@ const monthly = {
   updatedAt: paidAt,
 }
 
+const latestLogAt = Date.now()
+const activityLogs = [
+  ...Array.from({ length: 101 }, (_, index) => ({
+    id: `conversion-${index}`, adminEmail: "conversion@system", action: "conversion_devis_started",
+    targetType: "visitor", targetId: `visitor-${index}`, details: '{"product":"decennale"}',
+    createdAt: new Date(latestLogAt - index * 1000),
+  })),
+  {
+    id: "action-gestion", adminEmail: "admin@example.invalid", action: "document_create",
+    targetType: "user", targetId: "client-test", details: null, createdAt: new Date(latestLogAt - 102_000),
+  },
+]
+
 async function main() {
   let legacySchema = false
   let mandateLookupUnavailable = false
@@ -92,7 +105,6 @@ async function main() {
     loadRecentPendingSignatureExcerpts: empty,
   })
   mockModule("@/lib/client-echeance-service", { loadEcheancesASuivre: empty })
-  mockModule("@/lib/decennale-contract-replacement", { collapseDecennaleContractDuplicates: async () => {} })
   mockModule("@/lib/parcours-decennale-lookup", { indicesParcoursDecennale: async () => new Map() })
   mockModule("@/lib/prisma", {
     prisma: {
@@ -107,7 +119,19 @@ async function main() {
       devisDraft: { findMany: empty },
       resiliationLog: { findMany: empty },
       resiliationRequest: { findMany: empty },
-      adminActivityLog: { findMany: empty },
+      adminActivityLog: {
+        findMany: async ({ where, take }: Prisma.AdminActivityLogFindManyArgs) => {
+          if (typeof where?.action === "string" || (where?.action && "in" in where.action)) return []
+          const action = where?.action
+          const excluded = action?.not
+          const includePrefix = action?.startsWith
+          const excludePrefix = typeof excluded === "object" ? excluded.startsWith : undefined
+          return activityLogs.filter((log) =>
+            (typeof includePrefix !== "string" || log.action.startsWith(includePrefix)) &&
+            (typeof excludePrefix !== "string" || !log.action.startsWith(excludePrefix))
+          ).slice(0, take)
+        },
+      },
       devoirConseilLog: { findMany: empty },
       insuranceContract: {
         count: async () => 1,
@@ -172,6 +196,8 @@ async function main() {
   assert.equal(dashboard.paymentReview.scanLimited, false)
   assert.doesNotMatch(JSON.stringify(dashboard.paymentReview), /reason-visible-in-client-only/)
   assert.doesNotMatch(JSON.stringify(dashboard.insuranceContracts), /tr_received/)
+  assert.deepEqual(dashboard.adminActivityLogs.map((log: { id: string }) => log.id), ["action-gestion"])
+  assert.equal(dashboard.conversionFunnel.counts.devis_started, 101)
 
   legacySchema = true
   const legacyResponse = await GET()
@@ -186,7 +212,7 @@ async function main() {
   const unavailableDashboard = await unavailableResponse.json()
   assert.deepEqual(unavailableDashboard.dashboardActions, [])
   assert.equal(unavailableDashboard.paymentReview.scanLimited, true)
-  console.log("Gestion SEPA : périodicités transmises, compatibilité legacy, qualification prudente des mandats absents.")
+  console.log("Gestion SEPA et journal admin : mandats vérifiés, action de gestion conservée malgré 101 événements de conversion.")
 }
 
 main().catch((error) => {

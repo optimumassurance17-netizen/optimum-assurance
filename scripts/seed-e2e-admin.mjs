@@ -2,9 +2,8 @@
 /**
  * Crée ou met à jour un utilisateur admin pour les tests Playwright (e2e/gestion.spec.ts).
  *
- * Prérequis : DATABASE_URL, ADMIN_EMAILS (premier email utilisé si E2E_ADMIN_EMAIL absent).
- * Mot de passe : E2E_ADMIN_PASSWORD dans l’environnement au moment du seed, sinon mot de passe
- * de développement par défaut (voir sortie console).
+ * Prérequis : base locale dédiée aux tests, ADMIN_EMAILS (premier email utilisé si E2E_ADMIN_EMAIL absent).
+ * Mot de passe : E2E_ADMIN_PASSWORD dans l’environnement, sinon un mot de passe aléatoire.
  *
  * Génère .env.e2e (gitignored) avec E2E_ADMIN_EMAIL et E2E_ADMIN_PASSWORD pour Playwright.
  *
@@ -14,15 +13,14 @@
 import { config } from "dotenv"
 import { resolve } from "node:path"
 import { writeFileSync } from "node:fs"
+import { randomBytes } from "node:crypto"
 import bcrypt from "bcryptjs"
 import { PrismaClient } from "../lib/generated/prisma/index.js"
+import { testDatabaseUrl } from "./test-environment.mjs"
 
 const { hash } = bcrypt
 
-config({ path: resolve(process.cwd(), ".env") })
-config({ path: resolve(process.cwd(), ".env.local"), override: true })
-
-const DEFAULT_PASSWORD = "E2eDev_Playwright_2026!"
+config({ path: [resolve(process.cwd(), ".env.local"), resolve(process.cwd(), ".env")] })
 
 function firstAdminEmail() {
   const raw = process.env.ADMIN_EMAILS || ""
@@ -39,13 +37,14 @@ function envLineValue(s) {
 }
 
 async function main() {
+  const url = testDatabaseUrl(process.env.DATABASE_URL)
   const emailRaw = process.env.E2E_ADMIN_EMAIL?.trim().toLowerCase() || firstAdminEmail()
   if (!emailRaw) {
     console.error("Erreur : définissez ADMIN_EMAILS (ou E2E_ADMIN_EMAIL) dans .env.")
     process.exit(1)
   }
 
-  const password = process.env.E2E_ADMIN_PASSWORD?.trim() || DEFAULT_PASSWORD
+  const password = process.env.E2E_ADMIN_PASSWORD?.trim() || randomBytes(24).toString("base64url")
   const admins = (process.env.ADMIN_EMAILS || "")
     .split(",")
     .map((e) => e.trim().toLowerCase())
@@ -56,7 +55,7 @@ async function main() {
     )
   }
 
-  const prisma = new PrismaClient()
+  const prisma = new PrismaClient({ datasourceUrl: url.href })
   try {
     const passwordHash = await hash(password, 12)
     await prisma.user.upsert({
@@ -81,16 +80,10 @@ async function main() {
     `E2E_ADMIN_PASSWORD=${envLineValue(password)}`,
     "",
   ].join("\n")
-  writeFileSync(e2ePath, body, "utf8")
+  writeFileSync(e2ePath, body, { encoding: "utf8", mode: 0o600 })
 
   console.log("")
   console.log("Compte E2E prêt :", emailRaw)
-  if (password === DEFAULT_PASSWORD) {
-    console.log("Mot de passe : (défaut dev)", DEFAULT_PASSWORD)
-    console.log("Pour un mot de passe perso : E2E_ADMIN_PASSWORD=... npm run e2e:seed-admin")
-  } else {
-    console.log("Mot de passe : celui fourni dans E2E_ADMIN_PASSWORD.")
-  }
   console.log("Fichier créé :", e2ePath)
   console.log("Ensuite : npm run test:e2e")
   console.log("")

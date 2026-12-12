@@ -88,8 +88,8 @@ export function ClientEcheancePanel({
   clientId: string
   rows: GestionEcheance[]
   busy: string | null
-  onAction: (id: string, action: Exclude<EcheanceAction, "virement" | "corriger" | "relancer">) => void
-  onVirement: (row: GestionEcheance) => void
+  onAction: (id: string, action: Exclude<EcheanceAction, "regler" | "virement" | "corriger" | "relancer">) => void
+  onVirement: (row: GestionEcheance, action: "virement" | "regler") => void
   onReview: (row: GestionEcheance, action: "corriger" | "relancer") => void
   onCopy: (url: string) => void
 }) {
@@ -171,14 +171,10 @@ export function ClientEcheancePanel({
                             {expired ? <p className="text-xs text-amber-200">Lien de paiement expiré</p> : null}
                             {link && row.cardLinkSentAt ? <p className="text-xs text-sky-200">Envoyé le {showDate(row.cardLinkSentAt, dateTime)}</p> : null}
                             <div className="flex flex-wrap gap-2">
-                              <button type="button" disabled={busy !== null} className={secondary} onClick={() => onVirement(row)}>Virement reçu</button>
+                              <button type="button" disabled={busy !== null} className={secondary} onClick={() => onVirement(row, "virement")}>Virement reçu</button>
                               <button type="button" disabled={busy !== null || row.cardLinkStatus === "open"} className={secondary}
                                 title={row.cardLinkStatus === "open" ? "Utilisez « Virement reçu » si le paiement est arrivé hors Mollie." : "Enregistrer un règlement manuel déjà reçu"}
-                                onClick={() => {
-                                  if (window.confirm(`${row.label} · ${euro.format(row.amount)}. Confirmez que vous avez réellement reçu ce règlement. Un reçu sera envoyé au client.`)) {
-                                    onAction(row.id, "regler")
-                                  }
-                                }}>
+                                onClick={() => onVirement(row, "regler")}>
                                 {busy === `${row.id}:regler` ? "Enregistrement…" : "Marquer réglée"}
                               </button>
                               {row.sepaFailure ? (

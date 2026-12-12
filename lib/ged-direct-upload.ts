@@ -8,6 +8,7 @@ import {
 } from "@/lib/ged-upload-receipt"
 import { inspectGedObject, listGedUploadBuckets, persistGedFileRecord } from "@/lib/ged-save"
 import { buildGedStoragePath, detectUploadMimeAndExt, sanitizeFilenameBase } from "@/lib/user-documents"
+import { randomUUID } from "node:crypto"
 
 export type GedDirectFailure = { ok: false; error: string; status: number }
 
@@ -33,6 +34,7 @@ export function peekGedUploadReceipt(token: unknown): GedUploadReceipt | null {
 export async function prepareGedDirectUpload(input: {
   userId: string
   type: string
+  doProjectScope?: string
   filename: string
   mimeType?: string
   size: number
@@ -68,9 +70,9 @@ export async function prepareGedDirectUpload(input: {
   }
   const storagePath = buildGedStoragePath(
     input.userId,
-    input.type,
+    input.doProjectScope ? `do/${input.doProjectScope}/${input.type}` : input.type,
     Date.now(),
-    sanitizeFilenameBase(filename),
+    input.doProjectScope ? `${randomUUID()}_${sanitizeFilenameBase(filename)}` : sanitizeFilenameBase(filename),
     detected.extension
   )
   const { data, error } = await supabase.storage.from(bucket).createSignedUploadUrl(storagePath, { upsert: true })
@@ -81,6 +83,7 @@ export async function prepareGedDirectUpload(input: {
     {
       userId: input.userId,
       type: input.type,
+      doProjectScope: input.doProjectScope,
       bucket,
       storagePath,
       size: input.size,
@@ -116,6 +119,7 @@ export async function finalizeGedDirectUpload(
   const doc = await persistGedFileRecord({
     userId,
     type: receipt.type,
+    doProjectScope: receipt.doProjectScope,
     filename: receipt.filename,
     filepath: `${receipt.bucket}/${receipt.storagePath}`,
     mimeType: receipt.mimeType,

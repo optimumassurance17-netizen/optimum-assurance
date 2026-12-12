@@ -182,11 +182,14 @@ export async function POST(request: NextRequest) {
               })
             : await prisma.devisDommageOuvrageLead.findUnique({
                 where: { id: leadId },
-                select: { id: true, email: true, data: true },
+                select: { id: true, email: true, data: true, submissionKey: true },
               })
 
     if (!lead) {
       return NextResponse.json({ error: "Lead introuvable" }, { status: 404 })
+    }
+    if ("submissionKey" in lead && lead.submissionKey) {
+      return NextResponse.json({ error: "Ce chantier est déjà rattaché à un espace client." }, { status: 409 })
     }
 
     const normalizedEmail = lead.email.trim().toLowerCase()

@@ -185,8 +185,8 @@ export async function POST(request: NextRequest) {
     const signRequestId = created.id
 
     const contractData = {
+      signatureRecipientEmail: user.email,
       signatureProvider: created.signatureProvider,
-      [FALLBACK_PDF_KEY]: created.fallbackPdfBase64,
       customUploadedDevisFlow: true,
       modeEtude: true,
       activite: dossierConfig.activite,
@@ -203,6 +203,7 @@ export async function POST(request: NextRequest) {
       sourceLeadId: lead.id,
       leadEmail: lead.email,
       leadActiviteFabrication: demande.activiteFabrication || null,
+      [FALLBACK_PDF_KEY]: created.fallbackPdfBase64,
     }
 
     const qualityPayload: SignatureQualityGatePayload = {

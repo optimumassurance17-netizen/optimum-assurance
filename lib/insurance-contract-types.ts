@@ -9,6 +9,9 @@ export type InsuranceContractListItem = {
   premium: number
   productType: string
   clientName: string
+  projectName?: string | null
+  projectAddress?: string | null
+  doProjectId?: string | null
   createdAt: string
   paidAt: string | null
   rejectedReason: string | null

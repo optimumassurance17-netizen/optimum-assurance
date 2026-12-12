@@ -19,11 +19,37 @@ const PREFIXES = {
   signature_locale: "SIG-LOC",
 } as const
 
-export async function getNextNumero(type: keyof typeof PREFIXES | string): Promise<string> {
+/** Reserve the reference before rendering or archiving a signed PDF. */
+async function reserveSigningNumero(year: number, code: "CTR" | "SIG-LOC", prefix: string): Promise<string> {
+  const rows = await prisma.$queryRaw<Array<{ lastSeq: number }>>`
+    INSERT INTO "ContractCounter" ("year", "product", "lastSeq")
+    SELECT ${year}, ${code}, COALESCE(MAX(substring(numbers.numero FROM '[0-9]+$')::integer), 0) + 1
+    FROM (
+      SELECT "numero" FROM "Document" WHERE "numero" LIKE ${prefix + "%"}
+      UNION ALL
+      -- Existing invitations already display their references, even before a contract is created.
+      SELECT "contractNumero" FROM "PendingSignature" WHERE "contractNumero" LIKE ${prefix + "%"}
+    ) numbers
+    WHERE numbers.numero ~ ${"^" + prefix + "[0-9]{1,9}$"}
+    ON CONFLICT ("year", "product") DO UPDATE
+    SET "lastSeq" = GREATEST("ContractCounter"."lastSeq" + 1, EXCLUDED."lastSeq")
+    RETURNING "lastSeq"
+  `
+  if (!rows[0]) throw new Error("Réservation de la référence de signature impossible.")
+  return `${prefix}${String(rows[0].lastSeq).padStart(4, "0")}`
+}
+
+export async function getNextNumero(
+  type: keyof typeof PREFIXES | string,
+  db: Pick<typeof prisma, "document"> = prisma,
+): Promise<string> {
   const year = new Date().getFullYear()
   const prefixKey = type in PREFIXES ? (type as keyof typeof PREFIXES) : null
   const prefix = prefixKey ? `${PREFIXES[prefixKey]}-${year}-` : `${String(type).toUpperCase().slice(0, 3)}-${year}-`
-  const rows = await prisma.document.findMany({
+  if (type === "contrat" || type === "signature_locale") {
+    return reserveSigningNumero(year, PREFIXES[type], prefix)
+  }
+  const rows = await db.document.findMany({
     where: { numero: { startsWith: prefix } },
     select: { numero: true },
   })

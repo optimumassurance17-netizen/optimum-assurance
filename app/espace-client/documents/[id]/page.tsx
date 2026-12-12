@@ -8,9 +8,6 @@ import Link from "next/link"
 import { Header } from "@/components/Header"
 import { Breadcrumb } from "@/components/Breadcrumb"
 import { Toast } from "@/components/Toast"
-import { IncidentNotice } from "@/components/IncidentNotice"
-import { reportClientIncident, type ClientIncident } from "@/lib/client-incident"
-import { DevoirConseil } from "@/components/DevoirConseil"
 import { readResponseJson } from "@/lib/read-response-json"
 import { isClientQuoteEditionLocked, isContractCoverageLocked } from "@/lib/devis-edition"
 import { clientDocumentDeleteLabels, isClientDeletableStoredType } from "@/lib/client-quote-delete"
@@ -68,7 +65,6 @@ export default function DocumentPage() {
   const routeId = typeof params?.id === "string" ? params.id : ""
   const router = useRouter()
   const { status } = useSession()
-  const [devoirConseilAccepte, setDevoirConseilAccepte] = useState(false)
   const [document, setDocument] = useState<{
     id: string
     type: string
@@ -81,8 +77,6 @@ export default function DocumentPage() {
     createdAt?: string
   } | null>(null)
   const [loading, setLoading] = useState(true)
-  const [payLoading, setPayLoading] = useState(false)
-  const [payIncident, setPayIncident] = useState<ClientIncident | null>(null)
   const [resiliationLoading, setResiliationLoading] = useState(false)
   const [resiliationRequested, setResiliationRequested] = useState(false)
   const [toast, setToast] = useState<{ message: string; type?: "success" | "error" } | null>(null)
@@ -232,60 +226,6 @@ export default function DocumentPage() {
     }
   }
 
-  const handlePayDevisDo = async () => {
-    if (!document || document.type !== "devis_do") return
-    setPayLoading(true)
-    setPayIncident(null)
-    try {
-      await fetch("/api/devoir-conseil/log", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          page: "paiement_do",
-          produit: "dommage-ouvrage",
-          context: {
-            parcours: "espace_client_document",
-            finalite: "paiement_devis_do",
-            requirementSummary:
-              "Validation du devis DO, des garanties et des conditions avant déclenchement du virement.",
-            recommendationSummary:
-              "Poursuite du produit dommage-ouvrage avec paiement sécurisé par virement via Mollie.",
-            adequacyConfirmed: true,
-          },
-        }),
-      })
-    } catch {
-      /* non bloquant */
-    }
-    let responseStatus: number | undefined
-    try {
-      const res = await fetch(`/api/documents/${document.id}/create-payment`, { method: "POST" })
-      responseStatus = res.status
-      const result = await readResponseJson<{
-        error?: string
-        checkoutUrl?: string
-        id?: string
-      }>(res)
-      if (!res.ok) {
-        if (res.status >= 500) throw new Error("Paiement non confirmé")
-        setToast({ message: result.error || "Le paiement ne peut pas être ouvert.", type: "error" })
-        return
-      }
-      if (result.checkoutUrl) {
-        sessionStorage.setItem("mollie_payment_id", result.id ?? "")
-        sessionStorage.setItem("mollie_payment_type", "devis_do")
-        sessionStorage.setItem("mollie_payment_document_id", document.id)
-        window.location.href = result.checkoutUrl
-      } else {
-        throw new Error("URL de paiement non reçue")
-      }
-    } catch {
-      setPayIncident(reportClientIncident("paiement", responseStatus))
-    } finally {
-      setPayLoading(false)
-    }
-  }
-
   const handleSaveEdition = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (!document || !canEditDocument) return
@@ -402,18 +342,10 @@ export default function DocumentPage() {
         {document.type === "devis_do" && !quoteExpired && (
           <div className="mb-6 print:hidden space-y-3">
             <p className="text-sm text-[#333333]">
-              Règlement : <strong>uniquement virement bancaire</strong> (Mollie). Page sécurisée avec RIB et référence.
-              Aucun paiement par carte pour ce devis. Attestation après encaissement du virement.
+              Consultez le règlement dans le dossier du chantier. Si vous ne retrouvez pas ce devis dans vos dossiers,{" "}
+              <Link href="/contact" className="text-[#2563eb] underline">contactez votre courtier</Link>{" "}
+              avant d’effectuer un virement.
             </p>
-            <DevoirConseil
-              produit="dommage-ouvrage"
-              checkboxId="devoir-conseil-paiement-do"
-              checked={devoirConseilAccepte}
-              onCheckedChange={setDevoirConseilAccepte}
-              labelCheckbox="Je confirme avoir pris connaissance du devis et des conditions avant de payer."
-              compact
-            />
-            {payIncident && <IncidentNotice incident={payIncident} />}
           </div>
         )}
 
@@ -426,13 +358,9 @@ export default function DocumentPage() {
               <p className="text-sm font-medium text-amber-800">{QUOTE_EXPIRED_ERROR}</p>
             )}
             {document.type === "devis_do" && !quoteExpired && (
-              <button
-                onClick={handlePayDevisDo}
-                disabled={payLoading || !devoirConseilAccepte}
-                className="bg-emerald-600 text-white px-6 py-2 rounded-xl hover:bg-emerald-700 font-medium disabled:opacity-50 disabled:bg-[#d4d4d4] disabled:cursor-not-allowed"
-              >
-                {payLoading ? "Redirection vers Mollie..." : "Payer par virement (Mollie)"}
-              </button>
+              <Link href="/espace-client#dossiers-do" className="bg-[#1e3a8a] text-white px-6 py-2 rounded-xl hover:bg-[#172554] font-medium">
+                Voir mes dossiers Dommages-ouvrage
+              </Link>
             )}
             {canRequestResiliation && !resiliationRequested && (
               <button

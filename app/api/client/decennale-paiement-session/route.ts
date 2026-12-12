@@ -5,8 +5,10 @@ import {
   hasCurrentDecennaleFirstPayment,
   isSepaSubscriptionForCurrentDecennale,
 } from "@/lib/decennale-payment-progress"
-import { loadContratExcerpts } from "@/lib/client-dossier-excerpt"
-import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
+import { loadContratExcerpts, loadSignedContratPaymentData } from "@/lib/client-dossier-excerpt"
+import { readSignedDecennalePaymentTerms } from "@/lib/decennale-paid-attestation"
+import { parseJsonObject } from "@/lib/decennale-contract-data"
+import { selectDecennaleForPayment } from "@/lib/decennale-company-contracts"
 import { prisma } from "@/lib/prisma"
 import { buildSignatureSessionFromContrat } from "@/lib/decennale-session-from-contrat"
 
@@ -24,9 +26,9 @@ export async function GET() {
     const userId = session.user.id
 
     const contrats = await loadContratExcerpts(userId)
-    const contrat = contrats.find((row) => isDecennaleContractData(row.data))
+    const { contract: contrat, ambiguous } = selectDecennaleForPayment(contrats)
     if (!contrat) {
-      return NextResponse.json({ available: false, reason: "pas_de_contrat_decennale" })
+      return NextResponse.json({ available: false, reason: ambiguous ? "contrats_a_verifier" : "pas_de_contrat_decennale" })
     }
 
     const contratData = parseJsonObject(contrat.data)
@@ -60,6 +62,11 @@ export async function GET() {
       isSepaSubscriptionForCurrentDecennale(sepa, currentContract)
     if (aPayePremierTrimestre) {
       return NextResponse.json({ available: false, reason: "deja_paye" })
+    }
+
+    const signedContract = await loadSignedContratPaymentData(userId, contrat.numero)
+    if (!signedContract || !readSignedDecennalePaymentTerms(signedContract.data)) {
+      return NextResponse.json({ available: false, reason: "signature_indisponible" })
     }
 
     const user = await prisma.user.findUnique({

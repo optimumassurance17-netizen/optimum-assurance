@@ -4,11 +4,11 @@ import { randomBytes } from "crypto"
 import { authOptions } from "@/lib/auth"
 import { isAdmin } from "@/lib/admin"
 import { prisma } from "@/lib/prisma"
-import { collapseDecennaleContractDuplicates } from "@/lib/decennale-contract-replacement"
+import { assertDecennaleCompanyCoverage, companySiren, DecennaleCompanyConflict, signedDecennaleStart } from "@/lib/decennale-company-contracts"
 import { getNextNumero } from "@/lib/documents"
 import { logAdminActivity } from "@/lib/admin-activity"
 import { generateOptimizedExclusions } from "@/lib/optimized-exclusions"
-import { parseJsonObject } from "@/lib/decennale-contract-data"
+import { inferDocumentProduct, parseJsonObject } from "@/lib/decennale-contract-data"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
 import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, raisonSociale: true },
+      select: { id: true, email: true, raisonSociale: true, siret: true },
     })
     if (!user) {
       return NextResponse.json({ error: "Utilisateur introuvable" }, { status: 404 })
@@ -100,22 +100,25 @@ export async function POST(request: NextRequest) {
     if (verificationToken) {
       await prepareCheckedDecennaleCertificate({ numero, data: parseJsonObject(storedData), verificationToken })
     }
-    const document = await prisma.document.create({
-      data: {
+    const document = await prisma.$transaction(async (tx) => {
+      const contract = parseJsonObject(storedData)
+      const decennale = type === "contrat" && inferDocumentProduct(contract) === "decennale"
+      const siren = companySiren(contract.siret) || companySiren(contract.siren) || companySiren(user.siret)
+      if (decennale) await assertDecennaleCompanyCoverage(tx, { siren, start: signedDecennaleStart(contract) })
+      const contractData = { insuranceProduct: "decennale", siren, ...contract }
+      contractData.insuranceProduct = "decennale"
+      contractData.siren = siren
+      return tx.document.create({ data: {
         userId,
         type,
         numero,
-        data: storedData,
+        data: decennale ? JSON.stringify(contractData) : storedData,
         ...(verificationToken && {
           verificationToken,
           status: "valide",
         }),
-      },
+      } })
     })
-
-    if (type === "contrat") {
-      await collapseDecennaleContractDuplicates({ userId, keepDocumentId: document.id })
-    }
 
     await logAdminActivity({
       adminEmail: session.user.email || "admin",
@@ -131,6 +134,9 @@ export async function POST(request: NextRequest) {
       verificationToken: document.verificationToken,
     })
   } catch (error) {
+    if (error instanceof DecennaleCompanyConflict) {
+      return NextResponse.json({ error: error.message, contractReference: error.reference, actionUrl: "/gestion#creer-avenant" }, { status: 409 })
+    }
     if (error instanceof CertificateLayoutError) {
       await recordCertificateLayoutIncident(error, "création manuelle")
       return NextResponse.json({ error: error.message }, { status: 422 })

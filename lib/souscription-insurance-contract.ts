@@ -129,6 +129,7 @@ export async function createInsuranceContractFromDoPayload(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       productType: "do",
+      doProjectId: data.doProjectId,
       clientName: data.raisonSociale.trim(),
       ...(siret.length === 14 ? { siret } : {}),
       address,
@@ -250,7 +251,7 @@ export async function createInsuranceContractFromSouscription(
 }
 
 export async function startMollieInsurancePayment(contractId: string): Promise<
-  { ok: true; checkoutUrl: string; paymentId: string } | { ok: false; error: string }
+  { ok: true; checkoutUrl: string; paymentId: string } | { ok: false; error: string; actionUrl?: string }
 > {
   const res = await fetch("/api/contracts/pay", {
     method: "POST",
@@ -259,11 +260,16 @@ export async function startMollieInsurancePayment(contractId: string): Promise<
   })
   const json = (await res.json().catch(() => ({}))) as {
     error?: string
+    actionUrl?: string
     checkoutUrl?: string
     id?: string
   }
   if (!res.ok) {
-    return { ok: false, error: typeof json.error === "string" ? json.error : "Erreur paiement" }
+    return {
+      ok: false,
+      error: typeof json.error === "string" ? json.error : "Erreur paiement",
+      actionUrl: json.actionUrl === "/contact#sujet" ? json.actionUrl : undefined,
+    }
   }
   const checkoutUrl = json.checkoutUrl
   const paymentId = json.id

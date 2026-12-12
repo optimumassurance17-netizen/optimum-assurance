@@ -41,7 +41,7 @@ export async function loadDoSouscriptionPayloadForUser(
       select: { doInitialQuestionnaireJson: true },
     }),
     prisma.devisDommageOuvrageLead.findFirst({
-      where: { email: { equals: emailNorm, mode: "insensitive" } },
+      where: { email: { equals: emailNorm, mode: "insensitive" }, submissionKey: null },
       orderBy: { createdAt: "desc" },
     }),
   ])
