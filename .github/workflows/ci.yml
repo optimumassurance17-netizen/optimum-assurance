@@ -1,4 +1,4 @@
-# CI : lint + build à chaque push / PR sur main (ou master).
+# CI : contrôles de livraison sur les PR et les pushes sur main (ou master).
 #
 # Déploiement automatique Vercel (hors dépôt) :
 # 1. Vercel → Add New Project → importer ce dépôt Git (GitHub/GitLab/Bitbucket).
@@ -66,6 +66,9 @@ jobs:
 
       - name: Vérification du rendu A4 des PDF d'impression
         run: npm run test:pdf-impression
+
+      - name: Vérification visuelle des PDF rasterisés
+        run: npx tsx scripts/verify-pdf-visual.ts
 
       - name: Vérification mise en page attestation décennale
         run: npm run test:decennale-attestation-pdf
@@ -147,6 +150,18 @@ jobs:
           npm run test:signature-do
           npx tsx scripts/verify-do-quote-signature-opening.ts
 
+      - name: Vérification signature interne et reprise de devis
+        run: |
+          npm run test:local-signature
+          npm run test:signature-robuste
+          node --require ./scripts/allow-server-only-in-tests.cjs --import tsx scripts/verify-internal-signature.ts
+          npx tsx scripts/verify-decennale-reprise.ts
+          npx tsx scripts/verify-decennale-reprise-route.ts
+          npx tsx scripts/verify-quote-validity.ts
+
+      - name: Audit des dépendances critiques
+        run: npm audit --audit-level=critical
+
       - name: Prisma generate + Next build
         run: npm run build
 
@@ -179,6 +194,8 @@ jobs:
       MOLLIE_API_KEY: test_ci_placeholder
       CI: "true"
       PLAYWRIGHT_USE_BUILD_SERVER: "1"
+      PLAYWRIGHT_BROWSER_MATRIX: "1"
+      PLAYWRIGHT_EDGE_SMOKE: "1"
 
     steps:
       - uses: actions/checkout@v5
@@ -200,11 +217,26 @@ jobs:
       - name: Préparer le compte administrateur de test
         run: E2E_ADMIN_PASSWORD="$(openssl rand -hex 24)" npm run e2e:seed-admin
 
+      - name: Vérification des rejeux et du journal technique sur PostgreSQL
+        run: node --require ./scripts/allow-server-only-in-tests.cjs --import tsx --test scripts/verify-mollie-paid-documents-db.ts scripts/verify-operational-control-db.ts
+
       - name: Prisma generate + Next build
         run: npm run build
 
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Installer Chromium, WebKit, Firefox et Edge
+        run: npx playwright install --with-deps chromium webkit firefox msedge
 
       - name: Playwright tests
         run: npx playwright test
+
+  release-gate:
+    name: Contrôles obligatoires
+    runs-on: ubuntu-latest
+    needs: [build, e2e]
+    if: always()
+    steps:
+      - name: Vérifier que toutes les suites ont réussi
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+        run: test "$BUILD_RESULT" = success && test "$E2E_RESULT" = success
