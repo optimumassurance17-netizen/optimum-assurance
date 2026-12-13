@@ -36,6 +36,7 @@ export const manualPaymentAction = z.discriminatedUnion("action", [
     expiresOn: z.string().length(10).transform((value) => manualPaymentExpiry(value)).pipe(z.date()),
     replacesId: uuid.optional(),
   }),
+  z.object({ action: z.literal("resume"), requestId: uuid }),
   z.object({ action: z.literal("resend"), requestId: uuid, submissionKey: uuid, email: email.optional() }),
   z.object({ action: z.literal("copy"), requestId: uuid }),
   z.object({ action: z.literal("verify"), requestId: uuid }),
@@ -43,3 +44,4 @@ export const manualPaymentAction = z.discriminatedUnion("action", [
 ])
 
 export type ManualPaymentAction = z.infer<typeof manualPaymentAction>
+export type ManualPaymentPreparation = "reserved" | "unconfirmed" | "email" | "ready"

@@ -20,7 +20,7 @@ async function actor() {
 }
 
 function failure(error: unknown) {
-  if (error instanceof ManualPaymentError) return json({ error: error.message }, error.status)
+  if (error instanceof ManualPaymentError) return json({ error: error.message, requestId: error.requestId }, error.status)
   console.error("[manual-payment] opération indisponible")
   return json({ error: "Opération indisponible. Actualisez l’historique avant de réessayer." }, 503)
 }
@@ -59,7 +59,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return json({ error: "Le format JSON est requis." }, 415)
   }
   const input = manualPaymentAction.safeParse(await request.json().catch(() => null))
-  if (!input.success) return json({ error: "Vérifiez le montant, le motif, le destinataire, la date et les moyens de paiement." }, 400)
+  if (!input.success) return json({ error: "Action ou données de la demande invalides." }, 400)
   const { id: userId } = await params
   try {
     const mollie = manualMollie()

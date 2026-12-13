@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
+import type { ManualPaymentPreparation } from "@/lib/manual-payment-input"
 import { readResponseJson } from "@/lib/read-response-json"
 
 const paymentMethods = ["creditcard", "paybybank"] as const
@@ -33,8 +34,13 @@ type Row = {
   paidAt: string | null
   processing?: boolean
   canShare: boolean
+  canResend: boolean
+  canResume: boolean
   canCancel: boolean
   canReplace: boolean
+  canVerify: boolean
+  preparation: ManualPaymentPreparation
+  replacesId: string | null
   emails: {
     id: string
     kind: "initial" | "reminder"
@@ -51,7 +57,7 @@ type HistoryState = { query: HistoryQuery; data?: HistoryPage; error?: string }
 type MethodsState = { methods: Method[] } | { error: string }
 type FormFields = { amount: string; reason: string; email: string; methods: Method[]; expiresOn: string }
 type Draft = { fields: FormFields; replaces?: Pick<Row, "id" | "reason" | "expiresOn"> }
-type RowAction = "copy" | "resend" | "cancel" | "verify"
+type RowAction = "resume" | "copy" | "resend" | "cancel" | "verify"
 type RowActionResult = { checkoutUrl?: string; status?: PaymentStatus; emailSent?: boolean; processing?: boolean }
 type Busy = { action: "create" | RowAction | "refresh"; requestId?: string }
 type Notice = { tone: "success" | "warning" | "error"; message: string }
@@ -69,6 +75,7 @@ const button = "rounded-md border border-gray-600 px-3 py-1.5 text-sm font-mediu
 const primary = "rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-600 disabled:opacity-50"
 const input = "mt-1 w-full rounded-md border border-gray-600 bg-[#1a1a1a] px-3 py-2 text-sm text-white disabled:opacity-50"
 const busyLabels: Record<RowAction | "refresh", string> = {
+  resume: "Reprise de la préparation…",
   copy: "Copie…", resend: "Envoi de la relance…", cancel: "Annulation en cours…",
   verify: "Vérification chez Mollie…", refresh: "Actualisation des paiements…",
 }
@@ -87,10 +94,14 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && !(error instanceof TypeError) ? error.message : fallback
 }
 
+class RequestError extends Error {
+  constructor(message: string, readonly requestId?: string) { super(message) }
+}
+
 async function requestJson<T>(url: string, fallback: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: "no-store", ...init })
-  const body = await readResponseJson<T & { error?: string }>(response)
-  if (!response.ok || body?.error) throw new Error(body?.error || fallback)
+  const body = await readResponseJson<T & { error?: string; requestId?: string }>(response)
+  if (!response.ok || body?.error) throw new RequestError(body?.error || fallback, body?.requestId)
   if (!body) throw new Error("Réponse invalide du serveur.")
   return body
 }
@@ -251,7 +262,7 @@ export function ClientManualPaymentPanel({
     }
     if (!acquire("create")) return
     setFormNotice(null)
-    const fallback = "Impossible de confirmer la création de la demande. Réessayez sans modifier les champs."
+    const fallback = "Impossible de confirmer la création. Consultez d’abord l’historique avant de réessayer."
     try {
       const { id, checkoutUrl, emailSent } = await keyedPost<{
         id: string; checkoutUrl?: string | null; emailSent: boolean
@@ -261,7 +272,7 @@ export function ClientManualPaymentPanel({
       setCreatedLink(checkoutUrl ? { id, checkoutUrl } : null)
       setDraft(null)
       setFormOpen(false)
-      const emailMessage = emailSent ? `Lien envoyé à ${email}.` : "L’e-mail n’a pas été envoyé."
+      const emailMessage = emailSent ? `Lien envoyé à ${email}.` : "L’envoi de l’e-mail n’est pas confirmé."
       const linkMessage = !checkoutUrl ? " Aucun lien à partager n’a été retourné. Consultez le statut de la demande."
         : !emailSent ? " Vous pouvez copier le lien ou le renvoyer depuis l’historique." : ""
       setFormNotice({
@@ -270,8 +281,15 @@ export function ClientManualPaymentPanel({
       })
       reloadHistory(1)
     } catch (error) {
-      reject(errorMessage(error, fallback))
-      reloadHistory()
+      if (error instanceof RequestError && error.requestId) {
+        setDraft(null)
+        setFormOpen(false)
+        setCreatedLink(null)
+        setFormNotice({ tone: "warning", message: error.message })
+      } else {
+        reject(errorMessage(error, fallback))
+      }
+      reloadHistory(1)
     } finally {
       release()
     }
@@ -281,6 +299,7 @@ export function ClientManualPaymentPanel({
     if (rowActionsDisabled || !acquire(action, row.id)) return
     setRowFeedback(null)
     const fallback = {
+      resume: "Impossible de confirmer la préparation de cette demande. Actualisez l’historique avant de réessayer.",
       copy: "Impossible de récupérer le lien.",
       resend: "Impossible de confirmer l’envoi de la relance. Réessayez sans modifier le destinataire.",
       cancel: "Impossible d’annuler cette demande.",
@@ -303,10 +322,16 @@ export function ClientManualPaymentPanel({
         } catch {
           feedback = { tone: "warning", message: "La copie automatique est indisponible. Vous pouvez sélectionner le lien ci-dessous." }
         }
+      } else if (action === "resume") {
+        feedback = checkoutUrl
+          ? emailSent
+            ? { tone: "success", message: "Lien prêt. L’envoi initial est confirmé." }
+            : { tone: "warning", message: "Lien prêt. L’envoi initial n’est pas confirmé ; vous pouvez copier le lien ou le renvoyer." }
+          : { tone: "warning", message: "Le lien a été vérifié mais n’est pas disponible au partage. Consultez le statut de la demande." }
       } else if (action === "resend") {
         feedback = emailSent
           ? { tone: "success", message: `Relance envoyée à ${recipient}.` }
-          : { tone: "warning", message: "La relance n’a pas été envoyée. Vous pouvez réessayer ou copier le lien." }
+          : { tone: "warning", message: "L’envoi de la relance n’est pas confirmé. Vous pouvez vérifier le destinataire, réessayer ou copier le lien." }
         if (emailSent) setPrompt(null)
       } else if (action === "cancel") {
         if (result.processing) throw new Error("Une transaction est encore en cours chez Mollie. Vérifiez le statut du règlement.")
@@ -459,8 +484,12 @@ export function ClientManualPaymentPanel({
             return <li key={row.id} className="space-y-2 rounded-lg border border-gray-700 p-3 text-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-semibold text-white">{euro.format(row.amountCents / 100)}</span>
-                <span className={`rounded px-2 py-1 text-xs ${status.color}`}>
-                  {row.processing ? "Transaction en cours chez Mollie" : status.label}
+                <span className={`rounded px-2 py-1 text-xs ${row.canResume && row.status === "pending" ? "bg-amber-950 text-amber-200" : status.color}`}>
+                  {row.processing ? "Transaction en cours chez Mollie"
+                    : row.status !== "pending" ? status.label
+                      : row.preparation === "reserved" ? "Lien à préparer"
+                        : row.preparation === "unconfirmed" ? "Lien à confirmer"
+                          : row.preparation === "email" ? "Envoi initial à reprendre" : status.label}
                 </span>
                 <span className="min-w-0 break-words text-gray-100">{row.reason}</span>
               </div>
@@ -470,6 +499,13 @@ export function ClientManualPaymentPanel({
                 {" · Expiration : "}<time dateTime={row.expiresOn}>{formatParisDate(row.expiresOn)}</time>
                 {dateOnly.test(row.expiresOn) ? " (fin de journée)" : ""}
               </p>
+              {row.replacesId && <p className="text-gray-300">Remplacement d’une demande précédente.</p>}
+              {row.preparation === "unconfirmed" && <p className="text-amber-200">
+                Mollie n’a pas confirmé le lien. La reprise recherche le lien existant sans en créer un autre.
+              </p>}
+              {row.preparation === "reserved" && row.status === "expired" && <p className="text-gray-300">
+                La réservation a expiré avant la génération du lien.
+              </p>}
               <details className="text-gray-200">
                 <summary className="cursor-pointer text-sky-300">Détails et historique des e-mails ({row.emails.length})</summary>
                 <div className="mt-2 space-y-1">
@@ -481,7 +517,7 @@ export function ClientManualPaymentPanel({
                       return <li key={entry.id} className="break-words">
                         {entry.kind === "initial" ? "Envoi initial" : "Relance"} — {entry.email} —{" "}
                         <span className={entry.status === "sent" ? "text-emerald-200" : "text-amber-200"}>
-                          {entry.status === "sent" ? "Envoyé" : "Échec de l’envoi"}
+                          {entry.status === "sent" ? "Envoyé" : "Envoi non confirmé"}
                         </span>
                         {" le "}<time dateTime={date}>{formatParisDate(date)}</time>
                       </li>
@@ -490,19 +526,22 @@ export function ClientManualPaymentPanel({
                 </div>
               </details>
               <div className="flex flex-wrap gap-2">
-                {row.canShare && <>
-                  <button type="button" className={button} disabled={rowActionsDisabled} onClick={() => { setPrompt(null); void act(row, "copy") }}>Copier le lien</button>
-                  <button type="button" className={button} disabled={rowActionsDisabled} aria-expanded={rowPrompt?.action === "resend"}
-                    onClick={() => { setRowFeedback(null); setPrompt({ action: "resend", requestId: row.id, email: row.email }) }}>Renvoyer le lien</button>
-                </>}
+                {row.canResume && <button type="button" className={primary} disabled={rowActionsDisabled}
+                  onClick={() => { setPrompt(null); void act(row, "resume") }}>
+                  {row.preparation === "email" ? "Reprendre l’envoi initial" : "Reprendre la préparation"}
+                </button>}
+                {row.canShare && <button type="button" className={button} disabled={rowActionsDisabled}
+                  onClick={() => { setPrompt(null); void act(row, "copy") }}>Copier le lien</button>}
+                {row.canResend && <button type="button" className={button} disabled={rowActionsDisabled} aria-expanded={rowPrompt?.action === "resend"}
+                  onClick={() => { setRowFeedback(null); setPrompt({ action: "resend", requestId: row.id, email: row.email }) }}>Renvoyer le lien</button>}
                 {row.canCancel && <button type="button" className={button} disabled={rowActionsDisabled} aria-expanded={rowPrompt?.action === "cancel"}
                   onClick={() => { setRowFeedback(null); setPrompt({ action: "cancel", requestId: row.id }) }}>Annuler la demande</button>}
-                <button type="button" className={button} disabled={rowActionsDisabled}
-                  onClick={() => { setPrompt(null); void act(row, "verify") }}>Vérifier auprès de Mollie</button>
+                {row.canVerify && <button type="button" className={button} disabled={rowActionsDisabled}
+                  onClick={() => { setPrompt(null); void act(row, "verify") }}>Vérifier auprès de Mollie</button>}
                 {row.canReplace && <button type="button" className={button} disabled={rowActionsDisabled} onClick={() => replace(row)}>Remplacer la demande</button>}
               </div>
               {rowBusy && <p role="status" className="text-sky-200">{busyLabels[rowBusy]}</p>}
-              {rowPrompt?.action === "resend" && row.canShare && <form className="flex flex-wrap items-end gap-2 rounded-md border border-gray-700 p-2"
+              {rowPrompt?.action === "resend" && row.canResend && <form className="flex flex-wrap items-end gap-2 rounded-md border border-gray-700 p-2"
                 onSubmit={(event) => {
                   event.preventDefault()
                   const recipient = rowPrompt.email.trim()

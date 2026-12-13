@@ -319,14 +319,17 @@ model ManualPaymentRequest {
   processing      Boolean  @default(false)
   archivedAt      DateTime?
   webhookKey      String   @unique
+  mollieLinkCreationAllowed Boolean @default(false)
   mollieLinkId    String?  @unique
   checkoutUrl     String?
   molliePaymentId String?  @unique
   paidAt          DateTime?
+  lastMollieReconciliationAt DateTime?
   emails          ManualPaymentEmail[]
 
   @@unique([userId, submissionKey])
   @@index([userId, createdAt, id])
+  @@index([lastMollieReconciliationAt, id], map: "ManualPaymentRequest_reconciliation_idx")
 }
 
 model ManualPaymentEmail {

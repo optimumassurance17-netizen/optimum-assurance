@@ -24,6 +24,10 @@
       "schedule": "0 12 * * *"
     },
     {
+      "path": "/api/cron/rapprochement-demandes-paiement",
+      "schedule": "45 * * * *"
+    },
+    {
       "path": "/api/cron/rappel-dossiers-incomplets",
       "schedule": "30 12 * * *"
     },

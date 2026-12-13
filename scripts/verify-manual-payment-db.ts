@@ -39,6 +39,7 @@ const paidAt = "2026-01-03T11:22:33.456Z"
 const env = {
   NEXTAUTH_URL: origin, NEXTAUTH_SECRET: authSecret, ADMIN_EMAILS: adminEmail,
   MOLLIE_API_KEY: mollieKey, MOLLIE_PUBLIC_BASE_URL: publicOrigin, RESEND_API_KEY: resendKey,
+  CRON_SECRET: `cron-${suffix}`,
 }
 for (const [key, value] of Object.entries(env)) {
   const previous = process.env[key]
@@ -56,6 +57,11 @@ const methodQueries: unknown[] = []
 const mails: { key: string | null; to: string; subject: string; html: string; text: string }[] = []
 let enabled = ["creditcard", "paybybank", "banktransfer"]
 let loseCreateResponse = false
+let rejectCreate = false
+let ignoreCreate = false
+let loseArchiveConfirmation = false
+let failReadId: string | undefined
+let failReadAfterCreate = false
 let failEmail = false
 let reads = 0
 
@@ -83,26 +89,37 @@ const mollie = {
     async create(input: LinkInput) {
       creations.push(input)
       assert.ok(input.idempotencyKey)
+      if (rejectCreate) throw new sdk.MollieApiError("Refus explicite simulé", { statusCode: 422 })
+      if (ignoreCreate) throw new Error("Échec réseau sans création distante")
       const prior = linkKeys.get(input.idempotencyKey)
       if (prior) return linkResponse(prior)
       const id = `pl_${suffix}${links.size}`
       const link = { ...input, id, url: `https://checkout.example.test/${id}`, archived: false, children: [] }
       links.set(id, link)
       linkKeys.set(input.idempotencyKey, link)
+      if (failReadAfterCreate) failReadId = id
       if (loseCreateResponse) {
         loseCreateResponse = false
         throw new Error("Confirmation Mollie simulée perdue après création")
       }
       return linkResponse(link)
     },
+    async *iterate() {
+      for (const link of links.values()) yield linkResponse(link)
+    },
     async get(id: string) {
       reads++
       await setImmediate()
+      if (id === failReadId) {
+        failReadId = undefined
+        throw new Error("Relecture Mollie indisponible")
+      }
       return linkResponse(remote(id))
     },
     async update(id: string, patch: { archived: boolean }) {
       assert.deepEqual(patch, { archived: true })
       remote(id).archived = true
+      if (loseArchiveConfirmation) failReadId = id
       return linkResponse(remote(id))
     },
   },
@@ -145,6 +162,8 @@ const webhook = requireForTest("../app/api/mollie/demandes-paiement/[key]/route.
   typeof import("../app/api/mollie/demandes-paiement/[key]/route")
 const ledger = requireForTest("../app/api/gestion/clients/[id]/ecritures/route.ts") as
   typeof import("../app/api/gestion/clients/[id]/ecritures/route")
+const reconciliation = requireForTest("../app/api/cron/rapprochement-demandes-paiement/route.ts") as
+  typeof import("../app/api/cron/rapprochement-demandes-paiement/route")
 
 let adminCookie: string
 let clientCookie: string
@@ -275,7 +294,7 @@ before(async () => {
 after(async () => {
   try {
     await prisma.$transaction([
-      prisma.adminActivityLog.deleteMany({ where: { adminEmail, targetId: { in: [userId, otherId] } } }),
+      prisma.adminActivityLog.deleteMany({ where: { adminEmail } }),
       prisma.insuranceContract.deleteMany({ where: { id: contractId } }),
       prisma.user.deleteMany({ where: { id: { in: [userId, otherId] } } }),
     ])
@@ -302,8 +321,14 @@ test("montant libre, moyens actifs, envoi initial et relance idempotents, scope 
   }
   assert.deepEqual(await okJson(await methods()), { methods: ["creditcard", "paybybank"] })
 
-  const [{ row, result }, replay] = await Promise.all([create(input), create(input)])
-  assert.deepEqual(replay.result, result)
+  const [first, concurrent] = await Promise.all([gestionRequest(userId, input), gestionRequest(userId, input)])
+  const responses = [first, concurrent]
+  assert.ok(responses.some((response) => response.ok))
+  const { row, result } = await create(input)
+  for (const response of responses) {
+    if (response.ok) assert.equal((await okJson<Creation>(response)).id, row.id)
+    else await expectStatus(response, 409) // La réservation peut être en cours de préparation sur l'autre requête.
+  }
   assert.equal(result.emailSent, true)
   assert.equal(row.amountCents, 12347)
   assert.equal(row.expiresAt.toISOString(), manualPaymentExpiry(expiry)?.toISOString())
@@ -470,24 +495,138 @@ test("le remplacement direct archive le lien encore ouvert et le rend non partag
   await expectStatus(await gestionRequest(userId, action("copy", old.row.id)), 409)
 })
 
-test("un échec après création distante réutilise la même clé et un seul lien", async () => {
-  const input = createInput()
+test("un remplacement réservé récupère après la perte de confirmation de fermeture puis de création", async () => {
+  const old = await create()
+  const input = createInput({ replacesId: old.row.id })
   const sent = mails.length
-  loseCreateResponse = true
-  await expectStatus(await gestionRequest(userId, input), 503)
+  const initialCreates = creations.length
+  loseArchiveConfirmation = true
+  const failed = await gestionRequest(userId, input).finally(() => { loseArchiveConfirmation = false })
+  const { requestId } = JSON.parse(await expectStatus(failed, 503))
   const reserved = await prisma.manualPaymentRequest.findUniqueOrThrow({
     where: { userId_submissionKey: { userId, submissionKey: input.submissionKey } },
   })
+  assert.equal(requestId, reserved.id)
+  assert.equal(old.link.archived, true)
+  assert.equal(creations.length, initialCreates)
+  const before = (await history()).find(({ id }) => id === reserved.id)
+  assert.equal(before?.preparation, "reserved")
+  assert.equal(before?.canResume, true)
+  assert.equal(before?.replacesId, old.row.id)
+  assert.ok(!JSON.stringify(before).includes(reserved.submissionKey))
+  assert.ok(!JSON.stringify(before).includes(reserved.webhookKey))
+  const oldHistory = (await history()).find(({ id }) => id === old.row.id)
+  assert.equal(oldHistory?.canShare || oldHistory?.canReplace, false)
+  const resume = action("resume", reserved.id)
+  await expectStatus(await gestionRequest(otherId, resume), 404)
+  await expectStatus(await gestionRequest(userId, resume, "", clientCookie), 403)
+  for (const denied of [action("cancel", reserved.id), action("copy", reserved.id), action("verify", reserved.id),
+    action("resend", reserved.id, { submissionKey: randomUUID() }), createInput({ replacesId: reserved.id })]) {
+    await expectStatus(await gestionRequest(userId, denied), 409)
+  }
+  await expectStatus(await gestionRequest(userId, { ...input, submissionKey: randomUUID() }), 409)
+
+  loseCreateResponse = true
+  await expectStatus(await gestionRequest(userId, resume), 503)
   assert.equal(reserved.checkoutUrl, null)
   assert.equal(mails.length, sent)
+  assert.equal((await history()).find(({ id }) => id === reserved.id)?.preparation, "unconfirmed")
+
+  // Mollie ne reconnaît plus la clé : rejouer le POST produirait un doublon.
+  linkKeys.delete(`oa-manual-link-${reserved.id}`)
+  await prisma.manualPaymentRequest.update({ where: { id: reserved.id }, data: { createdAt: new Date(Date.now() - 7_200_000) } })
   const remoteCount = links.size
-  const { result } = await create(input)
+  const ownLink = [...links.values()].find((link) => link.description === `OA-REGLEMENT/${reserved.id}`)
+  assert.ok(ownLink)
+  const duplicateId = `pl_duplicate${suffix}`
+  links.set(duplicateId, { ...ownLink, id: duplicateId })
+  try {
+    await expectStatus(await gestionRequest(userId, resume), 503)
+    assert.equal(mails.length, sent)
+    assert.equal((await history()).find(({ id }) => id === reserved.id)?.preparation, "unconfirmed")
+  } finally {
+    links.delete(duplicateId)
+  }
+  const result = await okJson<Creation>(await gestionRequest(userId, resume))
   assert.equal(result.id, reserved.id)
   assert.equal(result.emailSent, true)
   assert.equal(links.size, remoteCount)
-  assert.deepEqual(creations.slice(-2).map(({ idempotencyKey }) => idempotencyKey),
-    [`oa-manual-link-${reserved.id}`, `oa-manual-link-${reserved.id}`])
+  assert.equal(creations.length, initialCreates + 1)
+  assert.equal(creations.at(-1)?.idempotencyKey, `oa-manual-link-${reserved.id}`)
+  assert.deepEqual((await create(input)).result, result)
   assert.equal(mails.length, sent + 1)
+  assert.equal(mails.at(-1)?.to, recipient)
+  assert.equal((await history()).find(({ id }) => id === old.row.id)?.status, "canceled")
+  assert.ok((await audit(reserved.id)).some((entry) => entry.action === "manual_payment_link_recovered"))
+})
+
+test("l’absence de preuve distante ne réautorise jamais la création, même clé expirée", async () => {
+  const input = createInput()
+  ignoreCreate = true
+  const failed = await gestionRequest(userId, input).finally(() => { ignoreCreate = false })
+  const { requestId } = JSON.parse(await expectStatus(failed, 503))
+  await prisma.manualPaymentRequest.update({ where: { id: requestId }, data: { createdAt: new Date(Date.now() - 7_200_000) } })
+  const beforeCreates = creations.length
+  const beforeMails = mails.length
+  await expectStatus(await gestionRequest(userId, action("resume", requestId)), 409)
+  await expectStatus(await gestionRequest(userId, input), 409)
+  assert.equal(creations.length, beforeCreates)
+  assert.equal(mails.length, beforeMails)
+  const row = (await history()).find(({ id }) => id === requestId)
+  assert.equal(row?.preparation, "unconfirmed")
+  assert.equal(row?.canResume, true)
+  assert.equal(row?.canCancel || row?.canReplace || row?.canShare || row?.canResend || row?.canVerify, false)
+})
+
+test("retrouver une ancienne réservation annulée n’ouvre pas son lien et n’envoie pas d’e-mail", async () => {
+  loseCreateResponse = true
+  const failed = await gestionRequest(userId, createInput())
+  const { requestId } = JSON.parse(await expectStatus(failed, 503))
+  const link = [...links.values()].find((candidate) => candidate.description === `OA-REGLEMENT/${requestId}`)
+  assert.ok(link)
+  const beforeMails = mails.length
+  // Simule une annulation locale historique effectuée sans connaître le lien distant.
+  await prisma.manualPaymentRequest.update({ where: { id: requestId }, data: { archivedAt: new Date(), status: "canceled" } })
+  const result = await okJson<Creation & { status: string }>(await gestionRequest(userId, action("resume", requestId)))
+  assert.deepEqual(result, { id: requestId, status: "canceled", emailSent: false })
+  assert.equal(link.archived, true)
+  assert.equal(mails.length, beforeMails)
+})
+
+test("après un refus Mollie explicite le remplacement reprend sur la même réservation et la même clé", async () => {
+  const old = await create()
+  const input = createInput({ replacesId: old.row.id })
+  rejectCreate = true
+  const failed = await gestionRequest(userId, input).finally(() => { rejectCreate = false })
+  const { requestId } = JSON.parse(await expectStatus(failed, 409))
+  assert.equal(old.link.archived, true)
+  assert.equal((await history()).find(({ id }) => id === requestId)?.preparation, "reserved")
+  const result = await okJson<Creation>(await gestionRequest(userId, action("resume", requestId)))
+  assert.equal(result.id, requestId)
+  assert.equal(result.emailSent, true)
+  assert.deepEqual(creations.slice(-2).map(({ idempotencyKey }) => idempotencyKey),
+    [`oa-manual-link-${requestId}`, `oa-manual-link-${requestId}`])
+})
+
+test("un lien déjà enregistré reprend seulement l’envoi initial, puis une relance explicite", async () => {
+  failReadAfterCreate = true
+  const failed = await gestionRequest(userId, createInput()).finally(() => { failReadAfterCreate = false })
+  const { requestId } = JSON.parse(await expectStatus(failed, 503))
+  const entry = (await history()).find(({ id }) => id === requestId)
+  assert.equal(entry?.preparation, "email")
+  assert.equal(entry?.canResume, true)
+  assert.equal(entry?.canResend, false)
+  const beforeCreates = creations.length
+  const beforeMails = mails.length
+  const resend = action("resend", requestId, { email: reminder, submissionKey: randomUUID() })
+  await expectStatus(await gestionRequest(userId, resend), 409)
+  failEmail = true
+  const resumed = await gestionRequest(userId, action("resume", requestId)).finally(() => { failEmail = false })
+  assert.equal((await okJson<Creation>(resumed)).emailSent, false)
+  assert.equal((await okJson<Creation>(await gestionRequest(userId, action("resume", requestId)))).emailSent, false)
+  assert.equal((await okJson<Creation>(await gestionRequest(userId, resend))).emailSent, true)
+  assert.equal(creations.length, beforeCreates)
+  assert.deepEqual(mails.slice(beforeMails).map(({ to }) => to), [recipient, reminder])
 })
 
 test("expiration inclusive à minuit à Paris, y compris les changements d'heure", async () => {
@@ -527,4 +666,48 @@ test("l’échec d’envoi initial conserve un lien copiable et une relance poss
   }))), { emailSent: true, status: "pending" })
   const latest = (await history()).find((item) => item.id === row.id)
   assert.deepEqual(latest?.emails.map(({ kind, status }) => `${kind}:${status}`).sort(), ["initial:failed", "reminder:sent"])
+})
+
+test("le cron protégé rattrape un webhook manquant et ne recrée ni lien, ni envoi, ni écriture", async () => {
+  const now = new Date()
+  await prisma.manualPaymentRequest.updateMany({
+    where: { userId }, data: { lastMollieReconciliationAt: now },
+  })
+  const { row, link } = await create()
+  const paidWithoutWebhook = child(link, sdk.PaymentStatus.paid)
+  link.children.push(paidWithoutWebhook)
+  link.paidAt = paidAt
+  const unavailable = await create()
+  const recentlyExpired = manualPaymentExpiry(addCalendarDays(parisCalendarDay(now), -1))!
+  const longExpired = manualPaymentExpiry(addCalendarDays(parisCalendarDay(now), -60))!
+  link.expiresAt = recentlyExpired.toISOString()
+  await prisma.manualPaymentRequest.update({ where: { id: row.id }, data: { expiresAt: recentlyExpired } })
+  const ended = await create()
+  await prisma.manualPaymentRequest.update({ where: { id: ended.row.id }, data: { expiresAt: longExpired } })
+  const makeRequest = (authorized = true) => new NextRequest(`${origin}/api/cron/rapprochement-demandes-paiement`, {
+    headers: authorized ? { authorization: `Bearer ${env.CRON_SECRET}` } : {},
+  })
+  const before = { reads, emails: mails.length, links: creations.length }
+  await expectStatus(await reconciliation.GET(makeRequest(false)), 401)
+  assert.equal(reads, before.reads)
+  failReadId = unavailable.link.id
+  const reports = await Promise.all([reconciliation.GET(makeRequest()), reconciliation.GET(makeRequest())])
+  assert.deepEqual(reports.map(({ status }) => status).sort(), [200, 503])
+  const results = await Promise.all(reports.map((report) => report.json()))
+  assert.equal(results.reduce((sum, result) => sum + result.checked, 0), 1)
+  assert.equal(results.reduce((sum, result) => sum + result.paid, 0), 1)
+  assert.equal(results.reduce((sum, result) => sum + result.errors, 0), 1)
+  assert.equal((await history()).find(({ id }) => id === row.id)?.status, "paid")
+  assert.equal(await prisma.payment.count({ where: { molliePaymentId: paidWithoutWebhook.id } }), 1)
+  await expectStatus(await notify(row.webhookKey), 200)
+  assert.equal(await prisma.payment.count({ where: { molliePaymentId: paidWithoutWebhook.id } }), 1)
+  assert.deepEqual(await okJson(await reconciliation.GET(makeRequest())), { scanned: 0, checked: 0, paid: 0, errors: 0 })
+  assert.equal(mails.length, before.emails)
+  assert.equal(creations.length, before.links)
+  const checkedAt = await prisma.manualPaymentRequest.findUniqueOrThrow({ where: { id: unavailable.row.id } })
+  assert.ok(checkedAt.lastMollieReconciliationAt)
+  await prisma.manualPaymentRequest.update({
+    where: { id: unavailable.row.id }, data: { lastMollieReconciliationAt: new Date(+now - 3_600_000) },
+  })
+  assert.deepEqual(await okJson(await reconciliation.GET(makeRequest())), { scanned: 1, checked: 1, paid: 0, errors: 0 })
 })
