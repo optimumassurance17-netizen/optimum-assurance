@@ -3,7 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { DownloadPdfLink } from "@/components/gestion/DownloadPdfLink"
-import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
+import { canIssueRcFabCertificate, CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import {
   insuranceProductHasBundledQuotePolicy,
   insuranceProductHasFic,
@@ -15,6 +15,7 @@ type Props = {
   contractNumber: string
   status: string
   productType: string
+  paidAt?: string | null
   quoteSigned?: boolean
   className?: string
 }
@@ -30,13 +31,14 @@ export function InsuranceContractPdfLinks({
   contractNumber,
   status,
   productType,
+  paidAt,
   quoteSigned,
   className,
 }: Props) {
   const [scheduleError, setScheduleError] = useState<string | null>(null)
   const base = `/api/contracts/${contractId}/pdf`
   const isActive = status === CONTRACT_STATUS.active
-  const certificateAvailable = isActive
+  const certificateAvailable = productType === "rc_fabriquant" ? canIssueRcFabCertificate(status, paidAt) : isActive
   const showQuarterlySchedule = insuranceContractScheduleDownloadable(productType, status)
   const bundleDevisCp = insuranceProductHasBundledQuotePolicy(productType)
   const signedDoQuote = productType === "do" && quoteSigned
@@ -92,14 +94,14 @@ export function InsuranceContractPdfLinks({
         </p>
       ) : null}
       {certificateAvailable ? (
-        <>
-          <a href={`${base}/certificate`} target="_blank" rel="noreferrer" className={linkClass}>
-            Attestation
-          </a>
-          <a href={`${base}/invoice`} target="_blank" rel="noreferrer" className={linkClass}>
-            Facture
-          </a>
-        </>
+        <a href={`${base}/certificate`} target="_blank" rel="noreferrer" className={linkClass}>
+          Attestation
+        </a>
+      ) : null}
+      {isActive ? (
+        <a href={`${base}/invoice`} target="_blank" rel="noreferrer" className={linkClass}>
+          Facture
+        </a>
       ) : null}
       <Link href={`/verify/${encodeURIComponent(contractNumber)}`} className={linkClass}>
         Vérification publique

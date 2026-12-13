@@ -6,7 +6,7 @@ import { generateDecennaleCertificate } from "@/lib/pdf/decennale/generateCertif
 import { generateDecennaleQuotePolicyBundle } from "@/lib/pdf/decennale/generateQuotePolicyBundle"
 import { generateDOCertificate } from "@/lib/pdf/do/generateCertificate"
 import { generateDOQuotePolicyBundle } from "@/lib/pdf/do/generateQuotePolicyBundle"
-import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
+import { canIssueRcFabCertificate, CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import type { InsuranceCertificateData, InsuranceData } from "@/lib/pdf/types"
 import { invoiceSettlementCopy } from "@/lib/contract-client-documents"
 import { factureDecennaleLignes } from "@/lib/facture-montants"
@@ -315,6 +315,7 @@ export async function renderContractPdf(c: InsuranceContract, docType: DocPdfTyp
   }
   if (docType === "certificate") {
     if (c.productType === "rc_fabriquant") {
+      if (!canIssueRcFabCertificate(c.status, c.paidAt)) throw new Error("CERTIFICATE_NOT_ALLOWED")
       return generateRcFabBatteriesCertificatePdf(toRcFabDossierData(c))
     }
     if (c.productType === "assurance_titre") {

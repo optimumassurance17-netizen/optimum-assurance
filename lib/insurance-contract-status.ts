@@ -13,6 +13,11 @@ export function isContractStatus(s: string): s is ContractStatus {
   return Object.values(CONTRACT_STATUS).includes(s as ContractStatus)
 }
 
+/** En RC fabricant, l'encaissement active la couverture sans validation assureur distincte. */
+export function canIssueRcFabCertificate(status: string, paidAt: Date | string | null | undefined): boolean {
+  return status === CONTRACT_STATUS.active && Boolean(paidAt)
+}
+
 /** Une rectification générique ne constitue ni une preuve de règlement ni une désactivation. */
 export function canRectifyContractStatus(current: string, next: string, hasPaymentDate: boolean): boolean {
   if (current === next) return true

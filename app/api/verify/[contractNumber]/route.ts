@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { parseActivitiesJson, parseExclusionsJson } from "@/lib/insurance-contract-activities"
-import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
+import { canIssueRcFabCertificate, CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
 import { readAssuranceTitreContractConfig } from "@/lib/assurance-titre-contract-config"
 import { afficherValiditeDecennale, validiteDecennaleEnCours } from "@/lib/decennale-validite"
@@ -60,7 +60,9 @@ export async function GET(
   const isActive =
     contract.productType === "decennale"
       ? contract.status === CONTRACT_STATUS.active && decennaleEnCours === true
-      : contract.status === CONTRACT_STATUS.active &&
+      : (contract.productType === "rc_fabriquant"
+          ? canIssueRcFabCertificate(contract.status, contract.paidAt)
+          : contract.status === CONTRACT_STATUS.active) &&
         contract.validUntil != null &&
         contract.validUntil > now
 

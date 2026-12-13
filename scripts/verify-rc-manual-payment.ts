@@ -5,46 +5,59 @@ import {
   invoiceSettlementCopy,
 } from "../lib/contract-client-documents"
 import { INVOICE_PAYMENT_METHOD_PRIMARY } from "../lib/legal-branding"
-import { resolveManualRcPaymentStep } from "../lib/rc-manual-payment"
+import {
+  findManualRcWireReplay, manualRcWireReferenceKey, nextManualRcPaymentReference, rcManualPaymentAction,
+} from "../lib/rc-manual-payment"
 
-const first = resolveManualRcPaymentStep({
-  contractId: "ctr_rc",
+const first = rcManualPaymentAction({
+  productType: "rc_fabriquant",
   status: "approved",
   paidAt: null,
-  paidPaymentIds: [],
   hasCertificate: false,
 })
-assert.equal(first.ok, true)
-if (!first.ok) throw new Error("premier virement")
-assert.equal(first.kind, "first")
-assert.equal(first.reference, "manual-rc-ctr_rc-1")
+assert.equal(first, "first")
+assert.equal(nextManualRcPaymentReference("ctr_rc", 0, []), "manual-rc-ctr_rc-1")
 
-const retry = resolveManualRcPaymentStep({
-  contractId: "ctr_rc",
+const retry = rcManualPaymentAction({
+  productType: "rc_fabriquant",
   status: "active",
   paidAt: "2026-11-03T10:00:00.000Z",
-  paidPaymentIds: ["manual-rc-ctr_rc-1"],
   hasCertificate: false,
 })
-assert.equal(retry.ok && retry.kind === "retry" && retry.reference, "manual-rc-ctr_rc-1")
+assert.equal(retry, "retry")
 
-const next = resolveManualRcPaymentStep({
-  contractId: "ctr_rc",
+const next = rcManualPaymentAction({
+  productType: "rc_fabriquant",
   status: "active",
   paidAt: "2026-11-03T10:00:00.000Z",
-  paidPaymentIds: ["manual-rc-ctr_rc-1"],
   hasCertificate: true,
 })
-assert.equal(next.ok && next.kind === "next" && next.reference, "manual-rc-ctr_rc-2")
+assert.equal(next, "next")
 
-const blocked = resolveManualRcPaymentStep({
-  contractId: "ctr_dec",
+const blocked = rcManualPaymentAction({
+  productType: "rc_fabriquant",
   status: "approved",
   paidAt: "2026-11-03T10:00:00.000Z",
-  paidPaymentIds: ["pay_1"],
   hasCertificate: true,
 })
-assert.equal(blocked.ok, false)
+assert.equal(blocked, null)
+
+const bankKey = manualRcWireReferenceKey("  Virement  REF E\u0301-123 ")
+assert.equal(bankKey, "virement ref é-123")
+assert.notEqual(bankKey, manualRcWireReferenceKey("virement ref é123"))
+assert.equal(manualRcWireReferenceKey(" \n "), null)
+const paidIds = new Set(["manual-rc-ctr_rc-1", "manual-rc-ctr_rc-3"])
+const historical = (reference: string, virementReference: string) => ({
+  details: JSON.stringify({ reference, virementReference }),
+})
+const audit = historical("manual-rc-ctr_rc-1", "VIREMENT REF É-123")
+assert.deepEqual(findManualRcWireReplay(bankKey, paidIds, [audit, { details: "{" }, audit]),
+  { kind: "match", paymentId: "manual-rc-ctr_rc-1" })
+assert.deepEqual(findManualRcWireReplay(bankKey, paidIds, [historical("manual-rc-autre-1", bankKey)]), { kind: "ambiguous" })
+assert.deepEqual(findManualRcWireReplay(bankKey, paidIds, [audit, historical("manual-rc-ctr_rc-3", bankKey)]), { kind: "ambiguous" })
+assert.deepEqual(findManualRcWireReplay(bankKey, paidIds, [audit, historical("manual-rc-ctr_rc-1", "autre")]), { kind: "ambiguous" })
+assert.deepEqual(findManualRcWireReplay(bankKey, paidIds, [{ details: null }]), { kind: "missing" })
+assert.equal(nextManualRcPaymentReference("ctr_rc", 2, paidIds), "manual-rc-ctr_rc-4")
 
 const service = readFileSync("lib/insurance-contract-service.ts", "utf8")
 const route = readFileSync("app/api/gestion/insurance-contracts/[id]/validate-rc-payment/route.ts", "utf8")
@@ -86,10 +99,7 @@ assert.doesNotMatch(invoiceSettlementCopy("rc_fabriquant").note, /SEPA|Mollie/)
 assert(readFileSync("app/api/documents/list/route.ts", "utf8").includes("clientDocumentTypeForStoredPdf"), "la liste client distingue la facture RC")
 assert(readFileSync("app/espace-client/page.tsx", "utf8").includes("Facture RC fabriquant"), "l'espace client nomme la facture RC")
 assert(readFileSync("lib/insurance-contract-pdf.ts", "utf8").includes("invoiceSettlementCopy"), "la facture RC indique le virement")
-assert(
-  route.includes("La facture RC fabriquant existe déjà"),
-  "un doublon de facture répond sans erreur serveur"
-)
+assert(!route.includes("P2002"), "une erreur de contrainte inconnue ne confirme pas le virement")
 assert(service.includes("invoiceMissing"), "une facture RC absente est recrée sans second insert")
 
 console.log("verify-rc-manual-payment: ok")

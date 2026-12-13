@@ -13,7 +13,11 @@ import {
 } from "@/lib/insurance-product"
 import { readAssuranceTitreCoverageDurationYears } from "@/lib/assurance-titre-contract-config"
 import { readRcFabDossierConfig, rcFabAttestationWindow } from "@/lib/rc-fabriquant-dossier-config"
-import { resolveManualRcPaymentStep, type ManualRcPaymentKind } from "@/lib/rc-manual-payment"
+import { normalizeVirementReference } from "@/lib/client-echeances"
+import {
+  findManualRcWireReplay, manualRcPaymentKind, manualRcWireReferenceKey, nextManualRcPaymentReference,
+  readManualRcWireAudit, type ManualRcPaymentKind,
+} from "@/lib/rc-manual-payment"
 import { assertDecennaleCompanyCoverage, companySiren, DecennaleCompanyConflict } from "@/lib/decennale-company-contracts"
 import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
 import { finValiditeDecennale } from "@/lib/decennale-validite"
@@ -676,9 +680,8 @@ export type ManualRcPaymentResult =
         | "NOT_RC"
         | "NOT_PAYABLE"
         | "REFERENCE_REQUIRED"
+        | "REFERENCE_AMBIGUOUS"
         | "INVALID_AMOUNT"
-        | "AMOUNT_MISMATCH"
-        | "PDF_GENERATION_FAILED"
     }
 
 /**
@@ -691,68 +694,122 @@ export async function validateRcFabriquantPaymentManually(
   actorEmail: string,
   virementReference: string | null
 ): Promise<ManualRcPaymentResult> {
-  const current = await prisma.insuranceContract.findUnique({ where: { id: contractId } })
-  if (!current) return { ok: false, error: "NOT_FOUND" }
-  if (current.productType !== "rc_fabriquant") return { ok: false, error: "NOT_RC" }
+  const bankReference = normalizeVirementReference(virementReference)
+  const bankKey = manualRcWireReferenceKey(bankReference)
+  type Settlement = Exclude<ManualRcPaymentResult, { ok: true }> |
+    Omit<Extract<ManualRcPaymentResult, { ok: true }>, "certificateReady">
 
-  const amount = mollieExpectedAmountForInsuranceContract(current.productType, current.premium)
-  if (!(amount > 0)) return { ok: false, error: "INVALID_AMOUNT" }
+  const result = await prisma.$transaction<Settlement>(async (tx) => {
+    // Verrou commun à tous les pointages manuels du contrat. Les lectures qui suivent
+    // voient le paiement ET son journal une fois la transaction précédente validée.
+    const [locked] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "InsuranceContract" WHERE id = ${contractId} FOR NO KEY UPDATE
+    `
+    if (!locked) return { ok: false, error: "NOT_FOUND" }
+    const current = await tx.insuranceContract.findUniqueOrThrow({ where: { id: contractId } })
+    if (current.productType !== "rc_fabriquant") return { ok: false, error: "NOT_RC" }
 
-  const [paidPayments, certificate] = await Promise.all([
-    prisma.contractLifecyclePayment.findMany({
-      where: { contractId, status: "paid" },
-      orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
-      select: { molliePaymentId: true },
-    }),
-    prisma.contractStoredDocument.findFirst({
-      where: { contractId, type: "certificate" },
-      select: { id: true },
-    }),
-  ])
-  const step = resolveManualRcPaymentStep({
-    contractId,
-    status: current.status,
-    paidAt: current.paidAt,
-    paidPaymentIds: paidPayments.map((row) => row.molliePaymentId),
-    hasCertificate: Boolean(certificate),
-  })
-  if (!step.ok) return { ok: false, error: "NOT_PAYABLE" }
-  if (step.kind !== "retry" && !virementReference) return { ok: false, error: "REFERENCE_REQUIRED" }
+    const payments = await tx.contractLifecyclePayment.findMany({
+      where: { contractId },
+      orderBy: [{ paidAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }, { id: "desc" }],
+      select: { molliePaymentId: true, status: true, amount: true },
+    })
+    const paid = payments.filter((row) => row.status === "paid")
+    const replay = (amount: number): Settlement =>
+      ({ ok: true, contract: current, idempotent: true, amount, kind: "retry" })
 
-  const result = await processInsuranceContractPaymentSuccess(contractId, step.reference, amount)
-  if (!result.ok) {
-    if (result.error === "PDF_GENERATION_FAILED") return { ok: false, error: "PDF_GENERATION_FAILED" }
-    if (result.error === "AMOUNT_MISMATCH") return { ok: false, error: "AMOUNT_MISMATCH" }
-    if (result.error === "NOT_FOUND") return { ok: false, error: "NOT_FOUND" }
-    return { ok: false, error: "NOT_PAYABLE" }
-  }
+    if (bankKey) {
+      const manualPaid = new Map(
+        paid.filter((row) => row.molliePaymentId.startsWith("manual-rc-"))
+          .map((row) => [row.molliePaymentId, row]),
+      )
+      const audit = await tx.contractActionLog.findMany({
+        where: { contractId, action: "payment_validated_manually" },
+        select: { details: true },
+      })
+      const known = findManualRcWireReplay(bankKey, new Set(manualPaid.keys()), audit)
+      if (known.kind === "match") return replay(manualPaid.get(known.paymentId)!.amount)
+      if (known.kind === "ambiguous") return { ok: false, error: "REFERENCE_AMBIGUOUS" }
+      if (manualPaid.size) {
+        // L'ancien journal administrateur ne contient pas l'identifiant du paiement.
+        // Un rejeu ancien pouvait y porter un autre libellé : seules les validations
+        // non idempotentes constituent un indice de pointage à vérifier.
+        const adminAudit = await tx.adminActivityLog.findMany({
+          where: { action: "rc_payment_validated_manually", targetType: "insurance_contract", targetId: contractId },
+          select: { details: true },
+        })
+        if (adminAudit.some(({ details }) => {
+          const entry = readManualRcWireAudit(details)
+          return entry?.idempotent === false && manualRcWireReferenceKey(entry.virementReference) === bankKey
+        })) return { ok: false, error: "REFERENCE_AMBIGUOUS" }
+      }
+    }
 
-  const ready = await prisma.contractStoredDocument.findFirst({
-    where: { contractId, type: "certificate" },
-    select: { id: true },
-  })
-  if (!result.idempotent) {
-    await logContractAction(
-      contractId,
-      "payment_validated_manually",
-      {
-        productType: "rc_fabriquant",
-        amount,
-        reference: step.reference,
-        virementReference,
-        kind: step.kind,
+    const kind = manualRcPaymentKind(current)
+    if (!kind) return { ok: false, error: "NOT_PAYABLE" }
+
+    // La requête sans référence sert uniquement à régénérer les pièces, jamais à pointer.
+    if (!bankKey) return kind === "next" && paid[0] ? replay(paid[0].amount) : { ok: false, error: "REFERENCE_REQUIRED" }
+
+    const amount = mollieExpectedAmountForInsuranceContract(current.productType, current.premium)
+    if (!Number.isFinite(amount) || amount <= 0) return { ok: false, error: "INVALID_AMOUNT" }
+    const reference = nextManualRcPaymentReference(contractId, paid.length, payments.map((row) => row.molliePaymentId))
+    const paidAt = new Date()
+    const coverage = rcFabAttestationWindow({
+      paidAt,
+      validFrom: kind === "first" ? null : current.validFrom,
+      validUntil: kind === "first" ? null : current.validUntil,
+      monthsStep: readRcFabDossierConfig(current.exclusionsJson, current.premium, current.contractNumber).monthsStep,
+    })
+    await tx.contractLifecyclePayment.create({
+      data: { contractId, molliePaymentId: reference, amount, status: "paid", paidAt },
+    })
+    const contract = await tx.insuranceContract.update({
+      where: { id: contractId },
+      data: { status: CONTRACT_STATUS.active, paidAt, ...coverage },
+    })
+    await tx.contractActionLog.create({
+      data: {
+        contractId,
+        action: kind === "first" ? "payment_paid" : "installment_paid",
+        details: JSON.stringify({ molliePaymentId: reference, amount, productType: current.productType, validUntil: coverage.validUntil }),
       },
-      actorEmail
-    )
-  }
+    })
+    await tx.contractActionLog.create({
+      data: {
+        contractId,
+        action: "payment_validated_manually",
+        details: JSON.stringify({ productType: current.productType, amount, reference, virementReference: bankReference, kind }),
+        actorEmail,
+      },
+    })
+    return { ok: true, contract, idempotent: false, amount, kind }
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted })
 
-  return {
-    ok: true,
-    contract: result.contract,
-    idempotent: result.idempotent,
-    amount,
-    certificateReady: Boolean(ready),
-    kind: step.kind,
+  if (!result.ok) return result
+  // Les PDF ne font pas partie de la transaction financière. Un échec ne permet pas
+  // de repointer le même virement et un rejeu peut recréer les pièces manquantes.
+  try {
+    if (result.idempotent) {
+      await ensurePostPaymentPdfsIfMissing(contractId)
+    } else {
+      const fresh = await prisma.insuranceContract.findUniqueOrThrow({ where: { id: contractId } })
+      await generatePostPaymentPdfs(contractId, fresh)
+    }
+    const certificate = await prisma.contractStoredDocument.findUnique({
+      where: { contractId_type: { contractId, type: "certificate" } },
+      select: { id: true },
+    })
+    return { ...result, certificateReady: Boolean(certificate) }
+  } catch (error) {
+    console.error("[insurance-contract] PDF virement RC:", error)
+    if (!result.idempotent) {
+      await logContractAction(contractId, "pdf_generation_failed", {
+        context: "rc_fabriquant_manual",
+        message: error instanceof Error ? error.message : String(error),
+      }).catch((auditError) => console.error("[insurance-contract] journal PDF virement RC:", auditError))
+    }
+    return { ...result, certificateReady: false }
   }
 }
 

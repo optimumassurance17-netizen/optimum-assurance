@@ -259,6 +259,9 @@ jobs:
       - name: Vérifier les demandes de paiement manuelles et leur journal sur PostgreSQL
         run: npx tsx scripts/verify-manual-payment-db.ts
 
+      - name: Vérifier le pointage et l’attestation RC fabricant sur PostgreSQL
+        run: npx tsx scripts/verify-rc-manual-payment-postgres.ts
+
       - name: Prisma generate + Next build
         run: npm run build
 

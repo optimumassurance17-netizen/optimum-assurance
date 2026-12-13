@@ -53,82 +53,67 @@ export async function POST(
           { status: 400 }
         )
       }
-      if (result.error === "INVALID_AMOUNT") {
-        return NextResponse.json({ error: "Le montant de l'échéance est invalide." }, { status: 400 })
-      }
-      if (result.error === "AMOUNT_MISMATCH") {
+      if (result.error === "REFERENCE_AMBIGUOUS") {
         return NextResponse.json(
-          { error: "Le montant de l'échéance ne correspond pas au contrat." },
-          { status: 400 }
+          { error: "Cette référence figure dans l'historique mais ne désigne pas un seul virement payé. Vérifiez le relevé et le journal avant tout nouveau pointage." },
+          { status: 409 }
         )
       }
-      return NextResponse.json(
-        {
-          ok: true,
-          emailSent: false,
-          warning:
-            "Virement enregistré. L'attestation n'a pas pu être générée : relancez « Générer l'attestation ».",
-        },
-        { status: 200 }
-      )
+      return NextResponse.json({ error: "Le montant de l'échéance est invalide." }, { status: 400 })
     }
 
-    const contract = await prisma.insuranceContract.findUnique({
-      where: { id },
-      select: {
-        contractNumber: true,
-        clientName: true,
-        validFrom: true,
-        validUntil: true,
-        user: { select: { email: true, raisonSociale: true } },
-      },
-    })
-    const email = contract?.user?.email?.trim().toLowerCase() || ""
-    const du = formatFrDate(result.contract.validFrom ?? contract?.validFrom)
-    const au = formatFrDate(result.contract.validUntil ?? contract?.validUntil)
+    const { contract } = result
     let emailSent = false
     let warning: string | undefined
-    if (!result.idempotent && email) {
-      const template = EMAIL_TEMPLATES.confirmationPaiementRcManuel(
-        contract?.user?.raisonSociale || contract?.clientName || email,
-        contract?.contractNumber || "",
-        result.amount,
-        du && au ? { du, au } : undefined
-      )
-      emailSent = await sendEmail({
-        to: email,
-        subject: template.subject,
-        text: template.text,
-        html: template.html,
-      })
-      if (!emailSent) {
-        warning = "Virement validé. L'email de confirmation n'a pas été envoyé."
+    if (!result.certificateReady) {
+      warning = `Virement ${result.idempotent ? "déjà " : ""}enregistré. L'attestation n'a pas pu être générée : relancez « Générer l'attestation ».`
+    } else if (!result.idempotent) {
+      const user = contract.userId ? await prisma.user.findUnique({
+        where: { id: contract.userId },
+        select: { email: true, raisonSociale: true },
+      }) : null
+      const email = user?.email.trim().toLowerCase()
+      if (email) {
+        const du = formatFrDate(contract.validFrom)
+        const au = formatFrDate(contract.validUntil)
+        const template = EMAIL_TEMPLATES.confirmationPaiementRcManuel(
+          user?.raisonSociale || contract.clientName || email,
+          contract.contractNumber,
+          result.amount,
+          du && au ? { du, au } : undefined
+        )
+        emailSent = await sendEmail({
+          to: email,
+          subject: template.subject,
+          text: template.text,
+          html: template.html,
+        })
+        if (!emailSent) warning = "Virement validé. L'email de confirmation n'a pas été envoyé."
+      } else {
+        warning = "Virement validé. Aucun email client n'est lié à ce contrat."
       }
-    } else if (!result.idempotent && !email) {
-      warning = "Virement validé. Aucun email client n'est lié à ce contrat."
-    } else if (result.certificateReady === false) {
-      warning =
-        "Virement déjà enregistré. L'attestation n'a pas pu être générée : relancez « Générer l'attestation »."
     }
 
-    await logAdminActivity({
-      adminEmail: session.user.email,
-      action: "rc_payment_validated_manually",
-      targetType: "insurance_contract",
-      targetId: id,
-      details: {
-        contractNumber: contract?.contractNumber,
-        amount: result.amount,
-        kind: result.kind,
-        virementReference,
-        idempotent: result.idempotent,
-        emailSent,
-      },
-    })
+    if (!result.idempotent) {
+      await logAdminActivity({
+        adminEmail: session.user.email,
+        action: "rc_payment_validated_manually",
+        targetType: "insurance_contract",
+        targetId: id,
+        details: {
+          contractNumber: contract.contractNumber,
+          amount: result.amount,
+          kind: result.kind,
+          virementReference,
+          idempotent: false,
+          emailSent,
+        },
+      })
+    }
 
     return NextResponse.json({
       ok: true,
-      contractNumber: contract?.contractNumber,
+      contractNumber: contract.contractNumber,
       amount: result.amount,
       kind: result.kind,
       alreadyPaid: result.idempotent,
@@ -137,19 +122,6 @@ export async function POST(
     })
   } catch (error) {
     console.error("[gestion/insurance-contracts/validate-rc-payment]", error)
-    const duplicate =
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      (error as { code?: string }).code === "P2002"
-    if (duplicate) {
-      return NextResponse.json({
-        ok: true,
-        alreadyPaid: true,
-        emailSent: false,
-        warning: "La facture RC fabriquant existe déjà. Le virement et l'attestation restent enregistrés.",
-      })
-    }
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 })
   }
 }

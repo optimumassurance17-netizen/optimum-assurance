@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma"
 import { LOCAL_SIGNED_DOCUMENT_TYPE } from "@/lib/esign/local-signature-fallback"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 import { REPLACED_DECENNALE_QUOTE_STATUS } from "@/lib/decennale-quote-replacement-rules"
+import { canIssueRcFabCertificate } from "@/lib/insurance-contract-status"
 
 export async function GET() {
   try {
@@ -53,7 +54,8 @@ export async function GET() {
       const baseUrl = `/api/contracts/${contract.id}/pdf`
       const existingByType = new Map(contract.storedDocuments.map((doc) => [doc.type, doc] as const))
       const requiredTypes = requiredGeneratedDocTypes(contract.productType, contract.status)
-      const materialized = contract.storedDocuments.map((doc) => ({
+      const rcCertificateAllowed = contract.productType !== "rc_fabriquant" || canIssueRcFabCertificate(contract.status, contract.paidAt)
+      const materialized = contract.storedDocuments.filter((doc) => doc.type !== "certificate" || rcCertificateAllowed).map((doc) => ({
         id: `contract:${doc.id}`,
         type: clientDocumentTypeForStoredPdf(contract.productType, doc.type),
         numero: `${contract.contractNumber} — ${labelContractDoc(doc.type)}`,
@@ -132,6 +134,7 @@ function buildGeneratedPaymentStatus(
 ): string {
   if (docType === "invoice") return paidAt ? "paid" : "unpaid"
   if (docType === "certificate") {
+    if (productType === "rc_fabriquant") return canIssueRcFabCertificate(contractStatus, paidAt) ? "active" : "inactive"
     if (paidAt && insurerValidatedAt && contractStatus === "active") return "active"
     return "inactive"
   }

@@ -918,6 +918,7 @@ export default function EspaceClientPage() {
                       contractNumber={c.contractNumber}
                       status={c.status}
                       productType={c.productType}
+                      paidAt={c.paidAt}
                       quoteSigned={c.quoteSigned}
                     />
                     {c.status === CONTRACT_STATUS.approved && c.productType === "decennale" && (
