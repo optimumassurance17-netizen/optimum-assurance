@@ -371,7 +371,7 @@ test("montant libre, moyens actifs, envoi initial et relance idempotents, scope 
   assert.ok(current.emails.every(({ sentAt }) => sentAt))
   const entries = await audit(row.id)
   assert.deepEqual(entries.map(({ action }) => action).sort(),
-    ["manual_payment_created", "manual_payment_email", "manual_payment_link_created", "manual_payment_reminder"])
+    ["manual_payment_created", "manual_payment_email", "manual_payment_link_attempt", "manual_payment_link_created", "manual_payment_reminder"])
   assert.ok(entries.some((entry) => entry.action === "manual_payment_email" && entry.email === recipient && entry.sent))
   assert.ok(entries.some((entry) => entry.action === "manual_payment_reminder" && entry.email === reminder && entry.sent))
   assert.equal(await prisma.payment.count({ where: { userId } }), 1)
