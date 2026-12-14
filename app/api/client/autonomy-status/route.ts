@@ -91,7 +91,7 @@ export async function GET() {
         }),
         prisma.payment.findMany({
           where: { userId, status: "paid" },
-          select: { metadata: true, createdAt: true },
+          select: { metadata: true, createdAt: true, paidAt: true },
           orderBy: { createdAt: "desc" },
           take: 100,
         }),
@@ -126,8 +126,8 @@ export async function GET() {
           ] },
           select: {
             documentId: true, effectiveDate: true, coverageUntil: true,
-            contract: { select: { status: true, validFrom: true, validUntil: true } },
-            document: { select: { status: true } },
+            contract: { select: { status: true, validFrom: true, validUntil: true, paidAt: true } },
+            document: { select: { status: true, numero: true } },
             certificateDocument: { select: { status: true } },
           },
           orderBy: { effectiveDate: "desc" },
@@ -140,7 +140,8 @@ export async function GET() {
       !manualDocumentIds.has(row.id) && isDecennaleContractData(row.data)) ?? null
     const manualDecennale = manualActivations.flatMap((activation) => {
       if (activation.contract) {
-        return manualCoveragePresentation({ ...activation.contract, manualActivation: activation }, now) ?? []
+        const coverage = manualCoveragePresentation({ ...activation.contract, manualActivation: activation }, now)
+        return coverage ? [{ coverage, paid: Boolean(activation.contract.paidAt) }] : []
       }
       const presentation = manualCoveragePresentation({
         status: activation.document?.status === "valide" && activation.certificateDocument?.status === "valide" ? "active" : "inactive",
@@ -148,7 +149,13 @@ export async function GET() {
         validUntil: activation.coverageUntil,
         manualActivation: activation,
       }, now)
-      return presentation ?? []
+      const paid = activation.document && paidPayments.some((payment) => {
+        if (!payment.paidAt) return false
+        const metadata = parseJsonObject(payment.metadata)
+        return metadata.contractNumero === activation.document?.numero &&
+          (metadata.premierPaiementCarte === true || metadata.premierPaiementCarte === "true" || metadata.type === "decennale_premier_trimestre")
+      })
+      return presentation ? [{ coverage: presentation, paid: Boolean(paid) }] : []
     })
 
     const pendingDecennale = pendingRows
@@ -184,17 +191,18 @@ export async function GET() {
     const currentContract = latestDecennaleContract
       ? { numero: latestDecennaleContract.numero, createdAt: latestDecennaleContract.createdAt }
       : null
+    const currentManualDecennale = manualDecennale.find(({ coverage }) => coverage.inForce) ?? manualDecennale[0]
     const decennaleFirstPaymentDone = currentContract
       ? hasCurrentDecennaleFirstPayment(paidPayments, currentContract) ||
         isSepaSubscriptionForCurrentDecennale(sepa, currentContract)
-      : Boolean(activeDecennaleContract || (manualDecennale.length === 0 && decennaleFirstPaymentLogged))
+      : Boolean(activeDecennaleContract || (currentManualDecennale ? currentManualDecennale.paid : decennaleFirstPaymentLogged))
 
     const hasDecennaleContract = Boolean(
       latestDecennaleContract || activeDecennaleContract || decennaleApprovedUnpaid > 0
     )
     const manualDecennaleCoverage = hasDecennaleContract || pendingDecennale.length
       ? null
-      : manualDecennale.find((coverage) => coverage.inForce) ?? manualDecennale[0] ?? null
+      : currentManualDecennale?.coverage ?? null
     const actions: AutonomyAction[] = []
     const advisories: string[] = []
 
@@ -267,10 +275,10 @@ export async function GET() {
       advisories.push(
         "Les prélèvements suivants ne partent pas encore. Enregistrez l’IBAN du mandat : Mollie reçoit alors chaque échéance arrivée à date."
       )
-    } else if (decennaleFirstPaymentDone && sepa?.status === "failed") {
+    } else if (!manualDecennaleCoverage && decennaleFirstPaymentDone && sepa?.status === "failed") {
       advisories.push("Le dernier prélèvement n’a pas abouti. Le passage quotidien réessaie le mandat Mollie.")
     }
-    if (decennaleFirstPaymentDone && !decennaleCertificateAvailable) {
+    if (!manualDecennaleCoverage && decennaleFirstPaymentDone && !decennaleCertificateAvailable) {
       advisories.push(
         "Votre paiement est enregistré. L’attestation sera disponible après contrôle du dossier et acceptation du risque."
       )

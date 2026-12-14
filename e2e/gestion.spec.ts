@@ -918,7 +918,7 @@ test.describe("Gestion CRM — fiche client actions sensibles", () => {
     await expect(page).toHaveURL(/\/gestion$/)
   })
 
-  test("Fiche client : 13 onglets, navigation clavier et liens profonds conservés sur mobile", async ({ page }) => {
+  test("Fiche client : onglets, navigation clavier et liens profonds conservés sur mobile", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await mockGestionAuth(page)
     await page.route("**/api/gestion/clients/client_1", (route) => route.fulfill({ json: {

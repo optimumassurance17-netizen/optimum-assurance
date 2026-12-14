@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
+import { hash } from "bcryptjs"
 import { PDFDocument } from "pdf-lib"
+import { calendarDateInParis } from "../lib/decennale-reprise-passe"
 import { PrismaClient } from "../lib/prisma-client"
 
 test("Gestion distingue la prise d’effet, le règlement et le mandat du contrat ciblé", async ({ page }) => {
@@ -151,6 +153,74 @@ test("Gestion distingue la prise d’effet, le règlement et le mandat du contra
       where: { targetType: "insurance_contract", targetId: contractId, action: "manual_activation_without_sepa" },
     })
     await db.insuranceContract.deleteMany({ where: { userId: client.id } })
+    await db.user.delete({ where: { id: client.id } })
+    await db.$disconnect()
+  }
+})
+
+test("la décennale signée dans la GED s’active dans Gestion et reste accessible après reconnexion", async ({ page, playwright, baseURL }) => {
+  const db = new PrismaClient()
+  const password = randomUUID()
+  const api = await playwright.request.newContext({ baseURL })
+  const siret = `${Math.floor(100_000_000 + Math.random() * 900_000_000)}00014`
+  const client = await db.user.create({
+    data: { email: `${randomUUID()}@example.invalid`, raisonSociale: "Entreprise de recette", passwordHash: await hash(password, 4), siret },
+  })
+  const login = async (target: typeof api, email: string, value: string) => {
+    const { csrfToken } = await (await target.get("/api/auth/csrf")).json()
+    await target.post("/api/auth/callback/credentials", { form: { csrfToken, email, password: value, json: "true" } })
+    expect((await (await target.get("/api/auth/session")).json()).user?.email).toBe(email)
+  }
+  try {
+    const date = calendarDateInParis()
+    const pdf = await PDFDocument.create()
+    pdf.addPage().drawText("Exemplaire signé — chantier de recette")
+    const bytes = Buffer.from(await pdf.save())
+    const contract = await db.document.create({ data: {
+      userId: client.id, type: "contrat", numero: `CTR-RECETTE-${randomUUID()}`, data: JSON.stringify({
+        insuranceProduct: "decennale", raisonSociale: client.raisonSociale, siret,
+        adresse: "5 rue du Test", codePostal: "75001", ville: "Paris", activites: ["Maçonnerie"],
+        primeAnnuelle: 1200, dateEffetIso: date, localSignedPdfBase64: bytes.toString("base64"),
+        localSignatureAudit: { documentHash: createHash("sha256").update(bytes).digest("hex"), signedAt: new Date().toISOString() },
+      }),
+    } })
+    const endpoint = `/api/gestion/clients/${client.id}/contrats/${contract.id}/activation-manuelle`
+    await login(api, client.email, password)
+    expect((await api.post(endpoint, { data: {} })).status()).toBe(403)
+    await login(page.request, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!)
+    await page.goto(`/gestion/clients/${client.id}#fiche-contrats`)
+    const card = page.getByRole("article").filter({ hasText: contract.numero })
+    await card.getByRole("button", { name: "Activer le contrat sans mandat SEPA" }).click()
+    const dialog = page.getByRole("dialog", { name: `Activation manuelle — ${contract.numero}` })
+    await dialog.getByLabel("Mode de règlement").selectOption("bank_transfer")
+    await dialog.getByLabel("Motif de l’activation").fill("Accord pour règlement par virement")
+    await dialog.getByLabel(/Référence de l’accord assureur/).fill("ACCORD-GED-001")
+    await dialog.getByRole("checkbox").check()
+    const saved = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === endpoint && response.request().method() === "POST")
+    await dialog.getByRole("button", { name: "Confirmer l’activation" }).click()
+    expect((await saved).ok()).toBe(true)
+    await expect(card.getByText("Aucun encaissement confirmé sur ce contrat")).toBeVisible()
+    const activation = await db.insuranceContractManualActivation.findUniqueOrThrow({
+      where: { documentId: contract.id }, include: { certificateDocument: true },
+    })
+    await expect(card.getByRole("link", { name: "Télécharger l’attestation" })).toBeVisible()
+    await page.reload()
+    await expect(card.getByText("Référence de l’accord : ACCORD-GED-001")).toBeVisible()
+    const { csrfToken } = await (await api.get("/api/auth/csrf")).json()
+    await api.post("/api/auth/signout", { form: { csrfToken, json: "true" } })
+    await login(api, client.email, password)
+    const certificate = activation.certificateDocument!
+    expect(await api.get(`/api/documents/${certificate.id}/pdf`)).toBeOK()
+    expect(await api.get(`/api/documents/${contract.id}/pdf`)).toBeOK()
+    expect(await (await api.get(`/v/${certificate.verificationToken}`)).text()).toContain("Attestation valide")
+    expect(await (await api.get("/api/client/autonomy-status")).json()).toMatchObject({
+      manualDecennaleCoverage: { inForce: true }, firstDecennalePaymentDone: false, sepaMandateRequired: false,
+    })
+    expect(await db.sepaSubscription.findUnique({ where: { userId: client.id } })).toBeNull()
+    expect(await db.payment.count({ where: { userId: client.id } })).toBe(0)
+  } finally {
+    await api.dispose()
     await db.user.delete({ where: { id: client.id } })
     await db.$disconnect()
   }
