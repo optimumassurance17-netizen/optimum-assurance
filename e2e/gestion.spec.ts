@@ -931,7 +931,8 @@ test.describe("Gestion CRM — fiche client actions sensibles", () => {
     await page.goto("/gestion/clients/client_1#signature-contrat")
 
     const tabs = page.getByRole("tablist", { name: "Rubriques de la fiche client" })
-    await expect(tabs.getByRole("tab")).toHaveCount(13)
+    await expect(tabs.getByRole("tab")).toHaveCount(14)
+    await expect(tabs.getByRole("tab", { name: "Demandes de règlement", exact: true })).toBeVisible()
     const signatures = tabs.getByRole("tab", { name: "Signatures", exact: true })
     await expect(signatures).toHaveAttribute("aria-selected", "true")
     await expect(page.getByRole("heading", { name: "Signature du contrat" })).toBeVisible()

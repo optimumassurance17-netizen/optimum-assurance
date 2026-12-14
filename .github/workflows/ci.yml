@@ -128,6 +128,7 @@ jobs:
           npx tsx scripts/verify-sepa-mandate-rectification.ts
           npx tsx --conditions=react-server scripts/verify-sepa-encaissement.ts
           npx tsx --conditions=react-server scripts/verify-sepa-premier-paiement.ts
+          node --require ./scripts/allow-server-only-in-tests.cjs --import tsx --test scripts/verify-mandat-sepa-independant.ts scripts/verify-manual-activation-sepa-reminder.ts
           node --require ./scripts/allow-server-only-in-tests.cjs --import tsx scripts/verify-decennale-paid-attestation.ts
           npx tsx scripts/verify-mollie-payment-routes.ts
           npx tsx scripts/verify-mollie-paid-reconciliation.ts
@@ -261,6 +262,9 @@ jobs:
 
       - name: Vérifier le pointage et l’attestation RC fabricant sur PostgreSQL
         run: npx tsx scripts/verify-rc-manual-payment-postgres.ts
+
+      - name: Vérifier l’activation sans mandat SEPA sur PostgreSQL
+        run: npx tsx scripts/verify-manual-contract-activation-db.ts
 
       - name: Prisma generate + Next build
         run: npm run build

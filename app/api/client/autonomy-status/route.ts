@@ -14,6 +14,8 @@ import { decennaleCanStartFollowingDebit, sepaMandateIsUsable } from "@/lib/sepa
 import { isDecennaleAttestationType } from "@/lib/decennale-impaye"
 import { prisma } from "@/lib/prisma"
 import { quoteStillValidSince } from "@/lib/quote-validity"
+import { standaloneSepaActivationScope } from "@/lib/manual-activation-sepa"
+import { manualCertificateSelect, manualCoveragePresentation } from "@/lib/manual-contract-activation-presentation"
 
 type PendingContractData = {
   customUploadedDevisFlow?: unknown
@@ -70,6 +72,7 @@ export async function GET() {
       approvedUnpaidContracts,
       decennaleApprovedUnpaid,
       docs,
+      manualActivations,
     ] =
       await Promise.all([
         loadPendingSignatureExcerpts(userId, { since: quoteStillValidSince() }),
@@ -81,6 +84,7 @@ export async function GET() {
             status: "active",
             paidAt: { not: null },
             insurerValidatedAt: { not: null },
+            manualActivation: { is: null },
           },
           orderBy: { updatedAt: "desc" },
           select: { id: true },
@@ -111,13 +115,41 @@ export async function GET() {
         }),
         prisma.document.findMany({
           where: { userId },
-          select: { type: true, status: true },
+          select: { type: true, status: true, manualCertificate: manualCertificateSelect },
           take: 500,
           orderBy: { createdAt: "desc" },
         }),
+        prisma.insuranceContractManualActivation.findMany({
+          where: { OR: [
+            { contract: { is: { userId, productType: "decennale" } } },
+            { document: { is: { userId, type: "contrat" } } },
+          ] },
+          select: {
+            documentId: true, effectiveDate: true, coverageUntil: true,
+            contract: { select: { status: true, validFrom: true, validUntil: true } },
+            document: { select: { status: true } },
+            certificateDocument: { select: { status: true } },
+          },
+          orderBy: { effectiveDate: "desc" },
+        }),
       ])
 
-    const latestDecennaleContract = latestDecennaleContractRows.find((row) => isDecennaleContractData(row.data)) ?? null
+    const now = new Date()
+    const manualDocumentIds = new Set(manualActivations.flatMap((activation) => activation.documentId ? [activation.documentId] : []))
+    const latestDecennaleContract = latestDecennaleContractRows.find((row) =>
+      !manualDocumentIds.has(row.id) && isDecennaleContractData(row.data)) ?? null
+    const manualDecennale = manualActivations.flatMap((activation) => {
+      if (activation.contract) {
+        return manualCoveragePresentation({ ...activation.contract, manualActivation: activation }, now) ?? []
+      }
+      const presentation = manualCoveragePresentation({
+        status: activation.document?.status === "valide" && activation.certificateDocument?.status === "valide" ? "active" : "inactive",
+        validFrom: activation.effectiveDate,
+        validUntil: activation.coverageUntil,
+        manualActivation: activation,
+      }, now)
+      return presentation ?? []
+    })
 
     const pendingDecennale = pendingRows
       .map((row) => {
@@ -143,10 +175,10 @@ export async function GET() {
     })
 
     const suspendedDecennaleAttestationsCount = docs.filter(
-      (doc) => isDecennaleAttestationType(doc.type) && doc.status === "suspendu"
+      (doc) => !doc.manualCertificate && isDecennaleAttestationType(doc.type) && doc.status === "suspendu"
     ).length
     const validLegacyDecennaleAttestation = docs.some(
-      (doc) => isDecennaleAttestationType(doc.type) && doc.status !== "suspendu"
+      (doc) => !doc.manualCertificate && isDecennaleAttestationType(doc.type) && doc.status !== "suspendu"
     )
     const decennaleCertificateAvailable = Boolean(activeDecennaleContract || validLegacyDecennaleAttestation)
     const currentContract = latestDecennaleContract
@@ -155,11 +187,14 @@ export async function GET() {
     const decennaleFirstPaymentDone = currentContract
       ? hasCurrentDecennaleFirstPayment(paidPayments, currentContract) ||
         isSepaSubscriptionForCurrentDecennale(sepa, currentContract)
-      : Boolean(activeDecennaleContract || decennaleFirstPaymentLogged)
+      : Boolean(activeDecennaleContract || (manualDecennale.length === 0 && decennaleFirstPaymentLogged))
 
     const hasDecennaleContract = Boolean(
       latestDecennaleContract || activeDecennaleContract || decennaleApprovedUnpaid > 0
     )
+    const manualDecennaleCoverage = hasDecennaleContract || pendingDecennale.length
+      ? null
+      : manualDecennale.find((coverage) => coverage.inForce) ?? manualDecennale[0] ?? null
     const actions: AutonomyAction[] = []
     const advisories: string[] = []
 
@@ -182,7 +217,7 @@ export async function GET() {
       firstPaymentDone: decennaleFirstPaymentDone,
       certificateAvailable: decennaleCertificateAvailable,
       contractCreatedAt: latestDecennaleContract?.createdAt ?? null,
-      now: new Date(),
+      now,
     })
 
     if (hasDecennaleContract && !decennaleFirstPaymentDone && pendingDecennale.length === 0 && !sepaMandateRequired) {
@@ -241,6 +276,20 @@ export async function GET() {
       )
     }
 
+    const independentMandate = await prisma.insuranceContractManualActivation.findFirst({
+      where: standaloneSepaActivationScope(userId, now),
+      select: { id: true },
+    })
+    if (independentMandate) {
+      actions.push({
+        id: "standalone-sepa-mandate",
+        title: "Mandat SEPA indépendant (facultatif)",
+        description: "Vous pouvez signer un mandat pour un contrat activé manuellement, sans déclencher de prélèvement.",
+        href: "/mandat-sepa/independant",
+        priority: "low",
+      })
+    }
+
     if (actions.length === 0) {
       actions.push({
         id: "autonomy-ok",
@@ -255,9 +304,10 @@ export async function GET() {
     return NextResponse.json({
       pendingSignaturesTotal: pendingRows.length,
       pendingSignaturesDecennale: pendingDecennale.length,
-      hasDecennaleContract,
+      hasDecennaleContract: hasDecennaleContract || Boolean(manualDecennaleCoverage),
+      manualDecennaleCoverage,
       firstDecennalePaymentDone: decennaleFirstPaymentDone,
-      decennaleCertificateAvailable,
+      decennaleCertificateAvailable: decennaleCertificateAvailable || Boolean(manualDecennaleCoverage?.inForce),
       approvedUnpaidContractsCount: approvedUnpaidContracts,
       suspendedAttestationsCount: suspendedDecennaleAttestationsCount,
       sepaMandateRequired,

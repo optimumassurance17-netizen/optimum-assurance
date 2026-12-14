@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import { inferDocumentProduct, parseJsonObject } from "@/lib/decennale-contract-data"
-import { periodeDecennale } from "@/lib/decennale-validite"
+import { finValiditeDecennale, periodeDecennale } from "@/lib/decennale-validite"
+import { manualActivationStart } from "@/lib/manual-contract-activation-policy"
 import { nextSerialNumero } from "@/lib/document-numero"
 import { calendarDateInParis, frenchOrIsoToIso, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
 import { periodiciteDecennale, primeEcheanceDecennale } from "@/lib/premium"
@@ -9,6 +10,7 @@ import { prisma } from "@/lib/prisma"
 import { FRAIS_GESTION_PRELEVEMENT } from "@/lib/types"
 import { loadSignedContratPaymentData } from "@/lib/client-dossier-excerpt"
 import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
+import { accountHasOverlappingManualDecennale, hasManualDecennaleOpening } from "@/lib/manual-activation-sepa"
 
 export function expectedDecennaleCardAmount(annual: number, periodicite: string | null | undefined): number {
   return primeEcheanceDecennale(annual, periodiciteDecennale(periodicite)) + FRAIS_GESTION_PRELEVEMENT
@@ -91,12 +93,13 @@ export async function finalizeDecennaleCardAttestation(input: {
   paidAt: Date
   amount: number
   periodicite?: string
-}): Promise<"ready" | "review"> {
+}): Promise<"ready" | "review" | "manual_activation"> {
   const paymentMarker = `"molliePaymentId":${JSON.stringify(input.paymentId)}`
   for (let attempt = 0; ; attempt++) {
     try {
       return await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(402701, 2752)`
+        if (await hasManualDecennaleOpening(input.userId, input.contractNumero, tx)) return "manual_activation"
         const byPayment = await tx.document.findFirst({
           where: { userId: input.userId, type: "attestation", data: { contains: paymentMarker } },
           select: { id: true },
@@ -109,6 +112,12 @@ export async function finalizeDecennaleCardAttestation(input: {
           id: input.paymentId, paidAt: input.paidAt, amount: input.amount, periodicite: input.periodicite,
         })
         if (!data) return "review"
+        // Les dossiers plateforme et historiques du même compte peuvent avoir des numéros distincts.
+        const starts = frenchOrIsoToIso(String(data.dateEffet))
+        const periodStart = starts ? manualActivationStart(starts) : null
+        if (periodStart && await accountHasOverlappingManualDecennale(
+          input.userId, periodStart, finValiditeDecennale(periodStart), tx,
+        )) return "manual_activation"
         const byContract = await tx.document.findFirst({
           where: {
             userId: input.userId, type: "attestation",

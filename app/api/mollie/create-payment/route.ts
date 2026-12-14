@@ -15,6 +15,7 @@ import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
 import { periodiciteDecennale } from "@/lib/premium"
 import { FRAIS_GESTION_PRELEVEMENT } from "@/lib/types"
 import { isReplacedDecennaleQuote, REPLACED_DECENNALE_QUOTE_ERROR } from "@/lib/decennale-quote-replacement-rules"
+import { hasManualDecennaleOpening } from "@/lib/manual-activation-sepa"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const ALLOWED_METHODS = new Set([
@@ -193,6 +194,9 @@ export async function POST(request: NextRequest) {
       const userId = session.user.id
       return await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('decennale-card'), hashtext(${contractNumero}))`
+        if (await hasManualDecennaleOpening(userId, contractNumero, tx)) {
+          return NextResponse.json({ error: "Ce contrat a été activé en gestion. Pour régler une échéance, contactez votre courtier." }, { status: 409 })
+        }
         const paidRows = await tx.payment.findMany({
           where: { userId, status: "paid" },
           select: { metadata: true },

@@ -12,6 +12,7 @@ import { readAssuranceTitreContractConfig } from "@/lib/assurance-titre-contract
 import { loadDoAttestationFacts } from "@/lib/do-attestation-source"
 import { afficherValiditeDecennale, validiteDecennaleEnCours } from "@/lib/decennale-validite"
 import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
+import { manualCoveragePresentation, manualCoverageSelect } from "@/lib/manual-contract-activation-presentation"
 
 export const dynamic = "force-dynamic"
 export const metadata = {
@@ -31,10 +32,12 @@ export default async function VerifyByContractNumberPage({
 
   const ic = await prisma.insuranceContract.findUnique({
     where: { contractNumber },
+    include: { manualActivation: manualCoverageSelect.manualActivation },
   })
 
   if (ic) {
     const now = new Date()
+    const manualCoverage = manualCoveragePresentation(ic, now)
     const validiteDecennale =
       ic.productType === "decennale"
         ? afficherValiditeDecennale({
@@ -48,17 +51,19 @@ export default async function VerifyByContractNumberPage({
           dateEcheance: ic.validUntil ? isoToFrenchDate(calendarDateInParis(ic.validUntil)) : "",
         })
       : null
-    const isActive =
+    const isActive = manualCoverage?.inForce ?? (
       ic.productType === "decennale"
         ? ic.status === CONTRACT_STATUS.active && decennaleEnCours === true
         : ic.status === CONTRACT_STATUS.active && ic.validUntil != null && ic.validUntil > now
+    )
 
     const activities = parseActivitiesJson(ic.activitiesJson)
     const exclusions = parseExclusionsJson(ic.exclusionsJson)
     const optimizedExclusions = extractOptimizedExclusionLines({
       activityExclusions: exclusions,
     })
-    const paymentRow = getVerifyPaymentRow(ic, isActive)
+    const paymentRow = manualCoverage ? null : getVerifyPaymentRow(ic, isActive)
+    const inactiveDetail = manualCoverage?.label ?? paymentRow?.detail ?? "Attestation invalide ou contrat non actif."
     const titleConfig =
       ic.productType === "assurance_titre"
         ? readAssuranceTitreContractConfig(ic.exclusionsJson, ic.premium, ic.contractNumber)
@@ -82,14 +87,9 @@ export default async function VerifyByContractNumberPage({
               </p>
             </div>
             <div className="space-y-4 px-8 py-8">
-              {!isActive && paymentRow.detail && (
+              {!isActive && (
                 <p className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-950">
-                  {paymentRow.detail}
-                </p>
-              )}
-              {!isActive && !paymentRow.detail && (
-                <p className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-950">
-                  Attestation invalide ou contrat non actif.
+                  {inactiveDetail}
                 </p>
               )}
               <dl className="space-y-3 text-sm">
@@ -108,14 +108,13 @@ export default async function VerifyByContractNumberPage({
                 <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
                   <dt className="font-semibold text-slate-900">Statut</dt>
                   <dd className="text-slate-800">
-                    {frenchStatusLabel(ic.status)}
-                    {isActive ? " (actif)" : " (inactif)"}
+                    {manualCoverage?.label ?? `${frenchStatusLabel(ic.status)} ${isActive ? "(actif)" : "(inactif)"}`}
                   </dd>
                 </div>
-                <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
+                {paymentRow && <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
                   <dt className="font-semibold text-slate-900">Paiement</dt>
                   <dd className="text-right text-slate-800">{paymentRow.label}</dd>
-                </div>
+                </div>}
                 {validiteDecennale ? (
                   <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
                     <dt className="font-semibold text-slate-900">Validité</dt>
@@ -132,8 +131,8 @@ export default async function VerifyByContractNumberPage({
                     <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-4">
                       <dt className="font-semibold text-slate-900">Validité</dt>
                       <dd className="text-slate-800">
-                        du {ic.validFrom.toLocaleDateString("fr-FR")} au{" "}
-                        {ic.validUntil.toLocaleDateString("fr-FR")}
+                        du {ic.validFrom.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })} au{" "}
+                        {ic.validUntil.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })}
                       </dd>
                     </div>
                   )

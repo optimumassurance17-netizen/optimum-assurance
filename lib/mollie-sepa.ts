@@ -17,6 +17,7 @@ import { stringMapFromUnknown } from "@/lib/card-link-lifetime"
 import { nextSepaInstallmentNumber } from "@/lib/client-echeances"
 import { sendEcheancePaidReceipt } from "@/lib/echeance-receipt"
 import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
+import { accountNeedsExplicitSepaReview, hasManualDecennaleOpening, sepaCalendarNeedsReview } from "@/lib/manual-activation-sepa"
 
 export { normalizeIban } from "@/lib/iban"
 
@@ -39,6 +40,7 @@ export async function setupSepaSubscriptionAfterT1Card(
     raisonSociale: string
     iban: string
     titulaireCompte: string
+    contractNumber: string
     primeAnnuelle: number
     periodicite?: string | null
     signatureDate?: string
@@ -57,6 +59,8 @@ export async function setupSepaSubscriptionAfterT1Card(
       // Sérialise les notifications d'ouverture du même compte, y compris sans ligne existante.
       const lock = createHash("sha256").update(`sepa-opening:${params.userId}`).digest()
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${lock.readInt32BE(0)}::integer, ${lock.readInt32BE(4)}::integer)`
+      if (await hasManualDecennaleOpening(params.userId, params.contractNumber, tx) ||
+          await accountNeedsExplicitSepaReview(params.userId, tx)) return { ok: true }
       const existing = await tx.sepaSubscription.findUnique({ where: { userId: params.userId } })
       if (existing) {
         // Les anciens calendriers sont datés du traitement initial, donc après l'encaissement.
@@ -181,6 +185,9 @@ export async function registerDecennaleSepaMandate(
   const titulaire = params.titulaireCompte.trim() || params.raisonSociale.trim()
   if (!titulaire) return { ok: false, error: "Le titulaire du compte est requis" }
 
+  if (await accountNeedsExplicitSepaReview(params.userId)) {
+    return { ok: false, status: 409, error: "Ce dossier peut signer un mandat indépendant, sans programmer de prélèvement." }
+  }
   const now = params.now ?? new Date()
   const periodicite = periodiciteDecennale(params.periodicite)
   const existing = await prisma.sepaSubscription.findUnique({ where: { userId: params.userId } })
@@ -347,10 +354,10 @@ export async function recordCollectedSepaDebit(payment: RemoteSepaPayment, expec
   if (expectedUserId && metadata.userId && metadata.userId !== expectedUserId) return false
 
   const recorded = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`mollie-sepa-receipt:${payment.id}`}))`
     const sub = await tx.sepaSubscription.findFirst({
       where: {
         sepaPendingPaymentId: payment.id,
-        status: { not: "cancelled" },
         id: metadata.sepaSubscriptionId || undefined,
         userId: expectedUserId || metadata.userId || undefined,
       },
@@ -358,13 +365,21 @@ export async function recordCollectedSepaDebit(payment: RemoteSepaPayment, expec
     })
     if (!sub) return null
 
+    const existing = await tx.payment.findUnique({
+      where: { molliePaymentId: payment.id },
+      select: { userId: true, status: true },
+    })
+    if (existing && (existing.userId !== sub.userId || existing.status === "paid")) return null
     const remotePaidAt = payment.paidAt ? new Date(payment.paidAt) : null
     const paidAt = remotePaidAt && Number.isFinite(remotePaidAt.getTime()) ? remotePaidAt : new Date()
-    const claimed = await tx.sepaSubscription.updateMany({
-      where: currentSepaCalendar(sub),
-      data: nextSepaCalendar(sub, paidAt),
-    })
-    if (claimed.count !== 1) return null
+    if (sub.status !== "cancelled") {
+      const keepSchedule = await sepaCalendarNeedsReview(sub, tx)
+      const claimed = await tx.sepaSubscription.updateMany({
+        where: currentSepaCalendar(sub),
+        data: keepSchedule ? { sepaPendingPaymentId: null } : nextSepaCalendar(sub, paidAt),
+      })
+      if (claimed.count !== 1) return null
+    }
 
     const details = {
       ...metadata,

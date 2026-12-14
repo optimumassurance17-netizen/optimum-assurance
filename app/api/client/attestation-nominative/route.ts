@@ -44,6 +44,7 @@ async function assertDecennalePaymentUpToDate(userId: string): Promise<void> {
         userId,
         type: "attestation",
         status: "valide",
+        manualCertificate: { is: null },
       },
       select: { id: true },
       orderBy: { createdAt: "desc" },
@@ -53,6 +54,7 @@ async function assertDecennalePaymentUpToDate(userId: string): Promise<void> {
         userId,
         productType: "decennale",
         status: { in: ["active", "approved"] },
+        manualActivation: { is: null },
         OR: [
           { paidAt: { not: null } },
           { lifecyclePayments: { some: { status: "paid" } } },
@@ -97,6 +99,7 @@ export async function POST(request: NextRequest) {
         userId: session.user.id,
         type: "attestation",
         status: "valide",
+        manualCertificate: { is: null },
       },
       orderBy: { createdAt: "desc" },
       select: { numero: true, data: true, status: true },
@@ -111,6 +114,7 @@ export async function POST(request: NextRequest) {
         userId: session.user.id,
         productType: "decennale",
         status: { in: ["active", "approved"] },
+        manualActivation: { is: null },
       },
       orderBy: [{ validUntil: "desc" }, { createdAt: "desc" }],
       select: {

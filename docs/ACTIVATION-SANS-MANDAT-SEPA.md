@@ -1,0 +1,36 @@
+# Activation d’un contrat sans mandat SEPA
+
+Dans **Gestion → fiche client → Contrats**, ouvrez **Activer le contrat sans mandat SEPA**.
+Ce bouton sert à enregistrer une décision de prise d’effet déjà accordée par l’assureur,
+avec la référence écrite de son accord, un motif et le mode de règlement prévu.
+Il n’est pas disponible pour les demandes ou les devis ; en particulier, le registre Supabase
+`rcpro_quotes` ne contient pas de contrats RC professionnelle activables.
+
+Le parcours concerne les contrats plateforme décennale, dommages-ouvrage, RC fabricant et
+assurance titre, ainsi que les contrats décennale signés stockés dans la GED. La signature
+du contrat doit être archivée. La date d’effet est une date civile de Paris, sans rétroactivité.
+Une date contractuelle déjà fixée dans un contrat plateforme est conservée.
+L’attestation et sa vérification publique ne sont disponibles qu’en période de garantie
+et restent soumises aux états de suspension/résiliation.
+
+L’activation ne crée aucun encaissement, mandat, prélèvement ou échéancier. Utilisez
+**Demandes de règlement** pour générer un lien de paiement séparé ou le pointage existant
+après réception effective d’un règlement. **Relancer la signature du mandat SEPA** envoie
+un lien vers un formulaire réservé au compte du client. Ce mandat peut être enregistré
+indépendamment du règlement : il ne programme aucun débit et ne modifie pas la garantie.
+
+Les échéanciers SEPA historiques sont liés au compte. Pour un compte avec une activation
+manuelle décennale, un échéancier que l’on peut rattacher à un autre contrat par son premier
+encaissement conserve son fonctionnement. Si le rattachement est ambigu, aucun nouveau
+prélèvement automatique n’est lancé sans vérification ; les paiements déjà lancés restent
+rapprochables. Les états de suspension et de résiliation existants ne sont pas levés.
+
+## Déploiement et recette
+
+Appliquer la migration additive `20261214154500_manual_contract_activation` avec
+`npx prisma migrate deploy` avant de déployer le code, conformément à la procédure du projet.
+Aucune ligne de contrat existante n’est modifiée par la migration. Après la migration, vérifier
+un dossier signé de chaque produit, une date future, la relance de mandat, les PDF/QR, le
+journal et l’absence de création d’un encaissement. La suite intégrée utilise une base
+PostgreSQL locale ; les appels Mollie et Resend doivent être vérifiés uniquement dans un
+environnement de recette, avec leurs accès de test.

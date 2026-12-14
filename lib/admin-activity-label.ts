@@ -35,6 +35,9 @@ const ACTION_LABELS: Record<string, string> = {
   manual_payment_cancel: "Annulation de la demande vérifiée chez Mollie",
   manual_payment_copied: "Lien de règlement récupéré pour copie",
   manual_payment_verify: "Demande de règlement vérifiée chez Mollie",
+  manual_activation_without_sepa: "Contrat activé manuellement sans mandat SEPA",
+  manual_activation_sepa_reminder: "Relance du mandat SEPA indépendant envoyée",
+  manual_activation_standalone_sepa_mandate: "Mandat SEPA indépendant signé",
   status_change: "Statut de document modifié",
   resiliation: "Document résilié",
   attestation_decennale_generated_by_admin: "Attestation décennale générée",
@@ -98,6 +101,9 @@ const DOCUMENT_TYPE_LABELS: Record<string, string> = {
 const SAFE_USER_ID = /^[A-Za-z0-9_-]{8,80}$/
 
 export function adminActivityLabel(action: string, details?: string | null): string {
+  if (action === "manual_activation_sepa_reminder" && readActivityDetails(details)?.sent === false) {
+    return "Relance du mandat SEPA indépendant : e-mail non confirmé"
+  }
   if (action === "signature_relance_manuelle") {
     const sent = readActivityDetails(details)?.emailSent
     if (sent === false || sent === "false") return "Relance de signature : e-mail non envoyé"

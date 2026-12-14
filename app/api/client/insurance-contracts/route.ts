@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma"
 import type { InsuranceContractListItem } from "@/lib/insurance-contract-types"
 import { doQuotePaymentAllowed } from "@/lib/do-quote-signature-rules"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
+import { manualCoveragePresentation, manualCoverageSelect } from "@/lib/manual-contract-activation-presentation"
 
 /**
  * Contrats plateforme (Prisma) liés à l'utilisateur connecté.
@@ -31,6 +32,7 @@ export async function GET() {
         paidAt: true,
         rejectedReason: true,
         signedQuoteStorageKey: true,
+        ...manualCoverageSelect,
     } as const
     const [other, doContracts] = await Promise.all([
       prisma.insuranceContract.findMany({
@@ -46,6 +48,7 @@ export async function GET() {
       }),
     ])
 
+    const now = new Date()
     const contracts: InsuranceContractListItem[] = [...other, ...doContracts].map((c) => ({
       id: c.id,
       contractNumber: c.contractNumber,
@@ -60,6 +63,8 @@ export async function GET() {
       paidAt: c.paidAt?.toISOString() ?? null,
       rejectedReason: c.rejectedReason,
       quoteSigned: doQuotePaymentAllowed(c.productType, c.signedQuoteStorageKey),
+      signedQuoteAvailable: Boolean(c.signedQuoteStorageKey?.trim()),
+      manualCoverage: manualCoveragePresentation(c, now),
     }))
 
     return NextResponse.json({ contracts: sortBySubscriptionOrder(contracts) })

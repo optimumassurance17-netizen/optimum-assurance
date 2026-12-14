@@ -1,7 +1,8 @@
 import type { MollieClient } from "@mollie/api-client"
 import { loadUncoveredContratExcerpts } from "@/lib/client-dossier-excerpt"
-import { installmentFromPaymentMetadata } from "@/lib/client-echeances"
+import { installmentFromPaymentMetadata, stringRecordFromMetadata } from "@/lib/client-echeances"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
+import { accountsNeedingExplicitSepaReview, hasManualDecennaleOpening } from "@/lib/manual-activation-sepa"
 import { registerDecennaleSepaMandate } from "@/lib/mollie-sepa"
 import { prisma } from "@/lib/prisma"
 import { nextInstallmentToCollect, readSepaIbanFromMetadata } from "@/lib/sepa-schedule"
@@ -25,15 +26,15 @@ export async function enrollDecennaleContractsWithStoredIban(
   mollie: MollieClient,
   now = new Date()
 ): Promise<{ enrolled: number; errors: string[] }> {
-  const covered = await prisma.sepaSubscription.findMany({
+  const [covered, manualUsers] = await Promise.all([prisma.sepaSubscription.findMany({
     where: { mollieMandateId: { not: null }, NOT: { status: "cancelled" } },
     select: { userId: true, mollieMandateId: true },
-  })
-  const coveredUsers = covered.flatMap((row) => (row.mollieMandateId?.trim() ? [row.userId] : []))
+  }), accountsNeedingExplicitSepaReview(now)])
+  const coveredUsers = [...manualUsers, ...covered.flatMap((row) => (row.mollieMandateId?.trim() ? [row.userId] : []))]
 
   const documents = await loadUncoveredContratExcerpts(coveredUsers, 2000)
 
-  const contratByUser = new Map<string, { data: string; createdAt: Date }>()
+  const contratByUser = new Map<string, { numero: string; data: string; createdAt: Date }>()
   const oldestAt = new Map<string, number>()
   for (const document of documents) {
     if (!isDecennaleContractData(document.data)) continue
@@ -63,6 +64,9 @@ export async function enrollDecennaleContractsWithStoredIban(
     }
   >()
   for (const payment of payments) {
+    const declaredContract = stringRecordFromMetadata(payment.metadata).contractNumero?.trim()
+    // Un ancien paiement ne vaut pas autorisation pour un autre contrat du client.
+    if (declaredContract && declaredContract !== contratByUser.get(payment.userId)?.numero) continue
     const stored = readSepaIbanFromMetadata(payment.metadata)
     if (!stored) continue
     const installment = installmentFromPaymentMetadata(payment.metadata)
@@ -119,6 +123,7 @@ export async function enrollDecennaleContractsWithStoredIban(
     const contrat = contratByUser.get(userId)
     const user = userById.get(userId)
     if (!contrat || !user?.email) continue
+    if (await hasManualDecennaleOpening(userId, contrat.numero)) continue
     const prime =
       stored.primeAnnuelle ?? positiveNumber(parseJsonObject(contrat.data).primeAnnuelle)
     if (!prime) {

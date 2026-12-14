@@ -11,6 +11,8 @@ import { loadAccelerantLogoImage } from "@/lib/pdf/shared/accelerantLogo"
 import { drawClausesPaginated } from "@/lib/pdf/shared/drawClauses"
 import { assuranceTitreRegimeLines } from "@/lib/conditions-particulieres"
 import type { AssuranceTitreContractConfig } from "@/lib/assurance-titre-contract-config"
+import { MANUAL_ATTESTATION_COPY, MANUAL_POLICY_COPY } from "@/lib/manual-contract-activation-presentation"
+import { drawAttestationQrRow, embedVerificationQr } from "@/lib/pdf/shared/qrCode"
 
 export type AssuranceTitreDocumentData = {
   clientName: string
@@ -154,17 +156,18 @@ function buildPropertyLines(config: AssuranceTitreContractConfig): string[] {
   return lines
 }
 
-function buildGuaranteeLines(config: AssuranceTitreContractConfig): string[] {
+function buildGuaranteeLines(config: AssuranceTitreContractConfig, manualCoverage: boolean): string[] {
   return [
     "Garantie étudiée sur la base des déclarations du souscripteur et des pièces transmises.",
     "Couverture selon les conditions particulières, limites et exclusions prévues au dossier signé.",
-    "Activation après validation assureur et encaissement du règlement correspondant.",
+    manualCoverage ? MANUAL_POLICY_COPY : "Activation après validation assureur et encaissement du règlement correspondant.",
     buildCoveragePeriodLabel(config),
   ]
 }
 
 export async function generateAssuranceTitrePolicyPdf(
-  data: AssuranceTitreDocumentData
+  data: AssuranceTitreDocumentData,
+  { manualCoverage = false }: { manualCoverage?: boolean } = {}
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create()
   const { font, fontBold } = await embedStandardFonts(pdfDoc)
@@ -206,7 +209,7 @@ export async function generateAssuranceTitrePolicyPdf(
 
   state = assureSpace(state, 190)
   state = drawSectionTitle(state, "Garantie et conditions", fontBold)
-  state = drawBullets(state, buildGuaranteeLines(data.config), font)
+  state = drawBullets(state, buildGuaranteeLines(data.config, manualCoverage), font)
 
   state = assureSpace(state, 170)
   state = drawSectionTitle(state, "Prime et règlement", fontBold)
@@ -215,7 +218,8 @@ export async function generateAssuranceTitrePolicyPdf(
     [
       `Prime HT : ${formatEuro(data.config.primeAnnuelleHt)}.`,
       `Prime TTC : ${formatEuro(data.config.primeAnnuelleTtc)}.`,
-      "Règlement prévu en une seule échéance via virement bancaire sécurisé (Mollie).",
+      manualCoverage ? "Règlement selon les modalités convenues dans le dossier contractuel."
+        : "Règlement prévu en une seule échéance via virement bancaire sécurisé (Mollie).",
     ],
     font
   )
@@ -243,7 +247,8 @@ export async function generateAssuranceTitrePolicyPdf(
 }
 
 export async function generateAssuranceTitreCertificatePdf(
-  data: AssuranceTitreDocumentData
+  data: AssuranceTitreDocumentData,
+  { manualCoverage = false }: { manualCoverage?: boolean } = {}
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create()
   const { font, fontBold } = await embedStandardFonts(pdfDoc)
@@ -253,12 +258,18 @@ export async function generateAssuranceTitreCertificatePdf(
     return {
       page,
       y: drawOptimumHeader(page, font, fontBold, "ATTESTATION DE GARANTIE — Assurance titre",
-        continuation ? "Suite de l’attestation" : "Document émis après signature et enregistrement du paiement",
+        continuation ? "Suite de l’attestation"
+          : manualCoverage ? "Document officiel" : "Document émis après signature et enregistrement du paiement",
         accelerantLogo),
     }
   }
 
   let state: DrawState = { ...makePage(), nextPage: () => makePage(true) }
+  if (manualCoverage) {
+    const url = `${SITE_URL}/verify/${encodeURIComponent(data.referenceContrat)}`
+    const qr = await embedVerificationQr(pdfDoc, url)
+    state.y = drawAttestationQrRow(state.page, qr, font, fontBold, state.y, url)
+  }
   state = drawParagraph(state, `Contrat : ${data.referenceContrat}`, fontBold, 10, 13)
   state = drawParagraph(state, `Souscripteur : ${data.clientName}`, font, 9, 12)
   state = drawParagraph(
@@ -294,7 +305,7 @@ export async function generateAssuranceTitreCertificatePdf(
       "Garantie activée sous réserve du strict respect des conditions particulières signées.",
       "Les limitations, exclusions, plafonds et franchises figurent dans le dossier contractuel remis au client.",
       buildCoveragePeriodLabel(data.config),
-      `Prime acquittée : ${formatEuro(data.config.primeAnnuelleTtc)} TTC.`,
+      manualCoverage ? MANUAL_ATTESTATION_COPY : `Prime acquittée : ${formatEuro(data.config.primeAnnuelleTtc)} TTC.`,
     ],
     font
   )

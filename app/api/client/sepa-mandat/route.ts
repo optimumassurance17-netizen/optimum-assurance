@@ -8,6 +8,7 @@ import { isDecennaleContractData, isDecennalePendingSignatureData, parseJsonObje
 import { isDecennaleAttestationType } from "@/lib/decennale-impaye"
 import { hasCurrentDecennaleFirstPayment } from "@/lib/decennale-payment-progress"
 import { getIbanValidationMessage, normalizeIban } from "@/lib/iban"
+import { hasManualDecennaleOpening } from "@/lib/manual-activation-sepa"
 import { registerDecennaleSepaMandate } from "@/lib/mollie-sepa"
 import { prisma } from "@/lib/prisma"
 import { decennaleCanStartFollowingDebit, nextInstallmentToCollect, sepaMandateIsUsable } from "@/lib/sepa-schedule"
@@ -88,6 +89,9 @@ export async function POST(request: NextRequest) {
     const contrat = contrats.find((row) => row.status !== "resilie" && isDecennaleContractData(row.data))
     if (!contrat) {
       return NextResponse.json({ error: "Aucun contrat décennale en cours." }, { status: 409 })
+    }
+    if (await hasManualDecennaleOpening(userId, contrat.numero)) {
+      return NextResponse.json({ error: "Ce contrat peut signer un mandat indépendant depuis l’espace client, sans programmer de prélèvement." }, { status: 409 })
     }
     const currentContract = { numero: contrat.numero, createdAt: contrat.createdAt }
     const firstPaymentDone = hasCurrentDecennaleFirstPayment(payments, currentContract)

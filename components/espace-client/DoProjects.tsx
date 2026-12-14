@@ -42,9 +42,9 @@ export function DoProjects({
             const souscriptionHref = doProjectHref("/souscription-dommage-ouvrage", project.id)
             const signature = contract && pendingSignatures.find((item) => item.contractNumero === contract.contractNumber)
             const actionable = contract && (contract.status === CONTRACT_STATUS.approved || contract.status === CONTRACT_STATUS.pending_validation)
-            const status = contract
+            const status = contract?.manualCoverage?.label ?? (contract
               ? actionable && !contract.quoteSigned ? "Devis à signer" : frenchStatusLabel(contract.status)
-              : project.contractId ? "Devis émis" : "Demande reçue"
+              : project.contractId ? "Devis émis" : "Demande reçue")
             return (
               <li key={project.id} id={`do-project-${project.id}`} className="scroll-mt-24 rounded-xl border border-blue-100 bg-white p-4">
                 <h3 className="font-bold">{project.title}</h3>
@@ -56,12 +56,14 @@ export function DoProjects({
                   {project.estimationNumber && (
                     <a className={linkStyle} href={`/api/client/do-projects/${encodeURIComponent(project.id)}/estimation`}>Estimation PDF</a>
                   )}
-                  {project.canContinueOnline && <Link className={linkStyle} href={souscriptionHref}>Continuer la souscription</Link>}
+                  {project.canContinueOnline && !contract?.manualCoverage && <Link className={linkStyle} href={souscriptionHref}>Continuer la souscription</Link>}
                   <Link className={linkStyle} href={etudeHref}>{project.hasEtudeSaved ? "Modifier" : "Compléter"} le questionnaire</Link>
                   <Link className={linkStyle} href={`${etudeHref}#pieces-do`}>Pièces du chantier</Link>
                   {contract && (
                     <InsuranceContractPdfLinks contractId={contract.id} contractNumber={contract.contractNumber}
-                      status={contract.status} productType="do" quoteSigned={contract.quoteSigned} />
+                      status={contract.status} productType="do" quoteSigned={contract.quoteSigned}
+                      paidAt={contract.paidAt} signedQuoteAvailable={contract.signedQuoteAvailable}
+                      manualCoverage={contract.manualCoverage} />
                   )}
                   {actionable && !contract.quoteSigned && (signature ? (
                     <a className={linkStyle} href={signature.signatureLink}>Signer le devis</a>
@@ -78,7 +80,7 @@ export function DoProjects({
             <li key={contract.id} className="rounded-xl border border-blue-100 bg-white p-4">
               <h3 className="font-bold">{contract.projectName || "Chantier dommage ouvrage"}</h3>
               {contract.projectAddress && <p className="text-sm">{contract.projectAddress}</p>}
-              <p className="mb-2 text-sm"><strong>{frenchStatusLabel(contract.status)}</strong> · {contract.contractNumber}</p>
+                <p className="mb-2 text-sm"><strong>{contract.manualCoverage?.label ?? frenchStatusLabel(contract.status)}</strong> · {contract.contractNumber}</p>
               <a className={linkStyle} href={`#contrat-plateforme-${contract.id}`}>Voir les documents et actions</a>
             </li>
           ))}

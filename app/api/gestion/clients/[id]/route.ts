@@ -10,6 +10,9 @@ import { asJsonObject } from "@/lib/json-object"
 import { fetchUserDocumentReviews } from "@/lib/user-document-review"
 import { loadContratExcerpts, loadPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
+import { signedDecennaleStart } from "@/lib/decennale-company-contracts"
+import { manualActivationStart } from "@/lib/manual-contract-activation-policy"
+import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
 import { LOCAL_SIGNED_DOCUMENT_TYPE } from "@/lib/esign/local-signature-fallback"
 import { extractStructuredActivities } from "@/lib/activity-hierarchy-format"
 import {
@@ -22,10 +25,12 @@ import { reconcilePaidMolliePayments } from "@/lib/mollie-paid-reconciliation"
 import { ClientAccountProtectedError, clientDeleteErrorMessage, deleteClientAccount } from "@/lib/client-account"
 import { purgeClientExternalResidue } from "@/lib/purge-client-residue"
 import { describeSepaReadiness } from "@/lib/sepa-readiness"
+import { STANDALONE_SEPA_MANDATE_ACTION } from "@/lib/manual-activation-sepa"
 import { attachSepaNotices, molliePaymentIsOpen, paymentEcheanceLabel, stringRecordFromMetadata } from "@/lib/client-echeances"
 import { buildGestionPaymentHistory, otherPendingCardPayments, platformPaymentLabel, type GestionPaymentLink } from "@/lib/gestion-payment-history"
 import { readRemoteCardLink } from "@/lib/gestion-card-link"
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
+import { isInsurancePlatformProductType } from "@/lib/insurance-product"
 import { mollieExpectedAmountForInsuranceContract, premiumMatchesMollieAmount } from "@/lib/insurance-contract-service"
 import { stringMapFromUnknown } from "@/lib/card-link-lifetime"
 import { describeClientActivity } from "@/lib/admin-activity-label"
@@ -74,6 +79,63 @@ async function withSchemaDriftFallback<T>(fn: () => Promise<T>, fallbackValue: T
       return fallbackValue
     }
     throw error
+  }
+}
+
+async function fetchClientInsuranceContracts(userId: string) {
+  const query = {
+    where: { userId },
+    select: {
+      id: true,
+      contractNumber: true,
+      productType: true,
+      doProjectId: true,
+      createdAt: true,
+      status: true,
+      premium: true,
+      paidAt: true,
+      validFrom: true,
+      insurerValidatedAt: true,
+      signedQuoteStorageKey: true,
+      clientName: true,
+      siret: true,
+      address: true,
+      activitiesJson: true,
+      projectName: true,
+      projectAddress: true,
+      constructionNature: true,
+      storedDocuments: {
+        where: { type: "certificate" },
+        take: 1,
+        select: { id: true },
+      },
+    },
+    orderBy: { createdAt: "asc" },
+  } satisfies Prisma.InsuranceContractFindManyArgs
+
+  try {
+    return await prisma.insuranceContract.findMany({
+      ...query,
+      select: {
+        ...query.select,
+        manualActivation: {
+          select: {
+            id: true,
+            effectiveDate: true,
+            coverageUntil: true,
+            paymentMode: true,
+            reason: true,
+            createdAt: true,
+            insurerApprovalReference: true,
+          },
+        },
+      },
+    })
+  } catch (error) {
+    if (!isSchemaDriftError(error, ["InsuranceContractManualActivation"])) throw error
+    // Tant que la migration n’est pas appliquée, les contrats restent visibles et l’action est indisponible.
+    const contracts = await prisma.insuranceContract.findMany(query)
+    return contracts.map((contract) => ({ ...contract, manualActivation: undefined }))
   }
 }
 
@@ -185,36 +247,7 @@ export async function GET(
         select: { id: true, type: true, filename: true, size: true, createdAt: true, doProjectScope: true },
         orderBy: { type: "asc" },
       }),
-      withSchemaDriftFallback(
-        () =>
-          prisma.insuranceContract.findMany({
-            where: { userId: id },
-            select: {
-              id: true,
-              contractNumber: true,
-              productType: true,
-              doProjectId: true,
-              createdAt: true,
-              status: true,
-              premium: true,
-              paidAt: true,
-              clientName: true,
-              siret: true,
-              address: true,
-              activitiesJson: true,
-              projectName: true,
-              projectAddress: true,
-              constructionNature: true,
-              storedDocuments: {
-                where: { type: "certificate" },
-                take: 1,
-                select: { id: true },
-              },
-            },
-            orderBy: { createdAt: "asc" },
-          }),
-        []
-      ),
+      withSchemaDriftFallback(() => fetchClientInsuranceContracts(id), []),
       withSchemaDriftFallback(
         () =>
           prisma.devoirConseilLog.findMany({
@@ -275,6 +308,34 @@ export async function GET(
     const devoirConseilIds = devoirConseilLogs.map((row) => row.id)
     const insuranceContractIds = insuranceContracts.map((row) => row.id)
     const documentIds = documents.map((row) => row.id)
+
+    const manualDocumentActivations = await withSchemaDriftFallback(
+      () => prisma.insuranceContractManualActivation.findMany({
+        where: { document: { is: { userId: id } } },
+        select: {
+          id: true, documentId: true, effectiveDate: true, coverageUntil: true, createdAt: true,
+          paymentMode: true, reason: true, insurerApprovalReference: true,
+          certificateDocument: { select: { id: true, status: true } },
+        },
+      }), [],
+    )
+    const manualSepaIds = [
+      ...insuranceContracts.flatMap((row) => row.manualActivation ? [row.manualActivation.id] : []),
+      ...manualDocumentActivations.map(({ id: activationId }) => activationId),
+    ]
+    const standaloneMandates = manualSepaIds.length ? await withSchemaDriftFallback(
+      () => prisma.adminActivityLog.findMany({
+        where: {
+          action: STANDALONE_SEPA_MANDATE_ACTION,
+          targetType: "insurance_contract_manual_activation",
+          targetId: { in: manualSepaIds },
+        },
+        select: { targetId: true, createdAt: true },
+        orderBy: { createdAt: "asc" },
+      }),
+      [],
+    ) : []
+    const standaloneMandateByActivation = new Map(standaloneMandates.map((row) => [row.targetId, row.createdAt]))
 
     const ddaScopes: { targetType: string; targetId: { in: string[] } }[] = []
     if (devoirConseilIds.length > 0) {
@@ -456,6 +517,12 @@ export async function GET(
       // Une invitation supprimée n'est plus dans pendingIds. Conserver les annulations historiques.
       { targetType: "pending_signature", action: "pending_signature_cancelled", details: { contains: `"userId":${JSON.stringify(id)}` } },
     ]
+    if (insuranceContractIds.length > 0) {
+      activityWhere.push({ action: "manual_activation_without_sepa", targetType: "insurance_contract", targetId: { in: insuranceContractIds } })
+    }
+    if (manualSepaIds.length > 0) {
+      activityWhere.push({ action: STANDALONE_SEPA_MANDATE_ACTION, targetType: "insurance_contract_manual_activation", targetId: { in: manualSepaIds } })
+    }
     if (pendingIds.length > 0) {
       activityWhere.push({ targetType: "pending_signature", targetId: { in: pendingIds } })
     }
@@ -520,6 +587,31 @@ export async function GET(
       })
     )
 
+    const today = calendarDateInParis()
+    const activationByDocument = new Map(manualDocumentActivations.map(({ documentId, certificateDocument, ...activation }) =>
+      [documentId, { activation, certificateDocument }] as const))
+    const platformNumbers = new Set(insuranceContracts.map((contract) => contract.contractNumber))
+    const legacyDecennaleContracts = contratExcerpts.flatMap((row) => {
+      const manual = activationByDocument.get(row.id)
+      if ((!manual && (!row.hasLocalSignature || !isDecennaleContractData(row.data))) || platformNumbers.has(row.numero)) return []
+      const signedDate = signedDecennaleStart(parseJsonObject(row.data), row.createdAt)
+      const paidAt = payments.findLast((payment) => {
+        const metadata = parseLogDetails(payment.metadata)
+        return payment.status === "paid" && payment.paidAt && metadata?.contractNumero === row.numero
+      })?.paidAt
+      return [{
+        id: row.id, contractNumber: row.numero,
+        status: manual && row.status === "valide" && manual.certificateDocument?.status === "valide" ? CONTRACT_STATUS.active : row.status,
+        certificateId: manual?.certificateDocument?.id ?? null,
+        validFrom: signedDate > today ? manualActivationStart(signedDate) : null,
+        paidAt: paidAt ?? null,
+        manualActivation: manual ? {
+          ...manual.activation,
+          standaloneMandateRecordedAt: standaloneMandateByActivation.get(manual.activation.id)?.toISOString() ?? null,
+        } : null,
+        manualActivationAvailability: !manual && row.status === "valide" ? "eligible" as const : undefined,
+      }]
+    })
     return NextResponse.json({
       user,
       devisAutonomy,
@@ -529,11 +621,36 @@ export async function GET(
       signature,
       activity,
       documentRequests,
-      insuranceContracts: insuranceContracts.map(({ storedDocuments, paidAt, ...contract }) => ({
-        ...contract,
-        paidAt: paidAt ? paidAt.toISOString() : null,
-        hasCertificate: storedDocuments.length > 0,
-      })),
+      legacyDecennaleContracts,
+      insuranceContracts: insuranceContracts.map(({
+        storedDocuments, paidAt, validFrom, insurerValidatedAt, signedQuoteStorageKey, manualActivation, ...contract
+      }) => {
+        const activationStatus = isInsurancePlatformProductType(contract.productType) &&
+          (contract.status === CONTRACT_STATUS.approved || contract.status === CONTRACT_STATUS.paid)
+        const manualActivationAvailability = manualActivation === null && activationStatus
+          ? !insurerValidatedAt ? "approval_required"
+            : !signedQuoteStorageKey?.trim() ? "signature_required"
+            : validFrom && calendarDateInParis(validFrom) < today ? "date_not_eligible"
+            : "eligible"
+          : undefined
+        return {
+          ...contract,
+          paidAt: paidAt ? paidAt.toISOString() : null,
+          validFrom: validFrom ? validFrom.toISOString() : null,
+          hasCertificate: storedDocuments.length > 0,
+          manualActivationAvailability,
+          manualActivation: manualActivation ? {
+            id: manualActivation.id,
+            effectiveDate: manualActivation.effectiveDate.toISOString(),
+            coverageUntil: manualActivation.coverageUntil.toISOString(),
+            paymentMode: manualActivation.paymentMode,
+            reason: manualActivation.reason,
+            createdAt: manualActivation.createdAt.toISOString(),
+            insurerApprovalReference: manualActivation.insurerApprovalReference,
+            standaloneMandateRecordedAt: standaloneMandateByActivation.get(manualActivation.id)?.toISOString() ?? null,
+          } : manualActivation,
+        }
+      }),
       payments: paymentsForClient,
       otherPaymentLinks,
       avenantFees,

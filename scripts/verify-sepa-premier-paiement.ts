@@ -11,10 +11,14 @@ async function main() {
   let failWrite = false
   let transactions = Promise.resolve()
   let doesHoldLock = false
+  let activatedManually = false
   const tx = {
     $executeRaw: async (sql: TemplateStringsArray) => {
       assert.match(sql.join("?"), /pg_advisory_xact_lock/)
       doesHoldLock = true
+    },
+    insuranceContractManualActivation: {
+      findFirst: async () => activatedManually ? { id: "activation" } : null,
     },
     sepaSubscription: {
       findUnique: async () => {
@@ -79,6 +83,7 @@ async function main() {
   } as unknown as MollieClient
   const params = {
     userId: "user1", email: "test@example.com", raisonSociale: "Client de test",
+    contractNumber: "DEC-2026-001",
     iban: "FR1420041010050500013M02606", titulaireCompte: "Client de test", primeAnnuelle: 900,
     paymentId: "tr_first", paidAt: firstPaidAt, periodicite: "mensuel",
   }
@@ -86,6 +91,13 @@ async function main() {
     assert.ok(state)
     return state
   }
+
+  activatedManually = true
+  assert.deepEqual(await setupSepaSubscriptionAfterT1Card(mollie, params), { ok: true })
+  assert.equal(state, null)
+  assert.equal(mandateCalls, 0)
+  assert.equal(customerCalls, 0)
+  activatedManually = false
 
   failWrite = true
   const failed = await setupSepaSubscriptionAfterT1Card(mollie, params)

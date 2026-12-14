@@ -6,6 +6,7 @@ import { extractOptimizedExclusionLines } from "@/lib/optimized-exclusions"
 import { readAssuranceTitreContractConfig } from "@/lib/assurance-titre-contract-config"
 import { afficherValiditeDecennale, validiteDecennaleEnCours } from "@/lib/decennale-validite"
 import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
+import { manualCoveragePresentation, manualCoverageSelect } from "@/lib/manual-contract-activation-presentation"
 
 export const dynamic = "force-dynamic"
 
@@ -26,6 +27,7 @@ export async function GET(
   try {
     contract = await prisma.insuranceContract.findUnique({
       where: { contractNumber },
+      include: { manualActivation: manualCoverageSelect.manualActivation },
     })
   } catch {
     return NextResponse.json({
@@ -44,6 +46,7 @@ export async function GET(
   }
 
   const now = new Date()
+  const manualCoverage = manualCoveragePresentation(contract, now)
   const validiteDecennale =
     contract.productType === "decennale"
       ? afficherValiditeDecennale({
@@ -57,7 +60,7 @@ export async function GET(
         dateEcheance: contract.validUntil ? isoToFrenchDate(calendarDateInParis(contract.validUntil)) : "",
       })
     : null
-  const isActive =
+  const isActive = manualCoverage?.inForce ?? (
     contract.productType === "decennale"
       ? contract.status === CONTRACT_STATUS.active && decennaleEnCours === true
       : (contract.productType === "rc_fabriquant"
@@ -65,6 +68,8 @@ export async function GET(
           : contract.status === CONTRACT_STATUS.active) &&
         contract.validUntil != null &&
         contract.validUntil > now
+  )
+  const message = isActive ? undefined : manualCoverage?.label ?? "Attestation invalide ou contrat non actif"
 
   if (!detail) {
     return NextResponse.json({
@@ -76,7 +81,7 @@ export async function GET(
       ...(validiteDecennale
         ? { dateEffet: validiteDecennale.dateEffet, dateEcheance: validiteDecennale.dateEcheance }
         : {}),
-      message: isActive ? undefined : "Attestation invalide ou contrat non actif",
+      message,
     })
   }
 
@@ -97,7 +102,7 @@ export async function GET(
   return NextResponse.json({
     valid: isActive,
     clientName: contract.clientName,
-    status: contract.status,
+    status: manualCoverage && !isActive && contract.status === CONTRACT_STATUS.active ? "inactive" : contract.status,
     displayStatus: isActive ? "active" : "inactive",
     productType: contract.productType,
     validFrom: contract.validFrom?.toISOString() ?? null,
@@ -126,6 +131,6 @@ export async function GET(
       contract.productType === "assurance_titre"
         ? titleConfig?.dossier.operationLabel ?? null
         : undefined,
-    message: isActive ? undefined : "Attestation invalide ou contrat non actif",
+    message,
   })
 }

@@ -15,6 +15,7 @@ import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayo
 import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { prepareCheckedDecennaleCertificate, renderCheckedDocumentPdf } from "@/lib/pdf/decennale/renderCheckedCertificate"
 import { isReplacedDecennaleQuote, REPLACED_DECENNALE_QUOTE_ERROR } from "@/lib/decennale-quote-replacement-rules"
+import { isManualDocumentCoverageInForce } from "@/lib/manual-contract-activation-policy"
 
 export async function GET(
   request: Request,
@@ -33,12 +34,18 @@ export async function GET(
 
     const document = await prisma.document.findFirst({
       where: { id },
+      include: { manualCertificate: { select: { effectiveDate: true, coverageUntil: true, document: { select: { status: true } } } } },
     })
     if (!document || (document.userId !== session.user.id && !isAdmin(session))) {
       return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
     }
     if (isReplacedDecennaleQuote(document) && !isAdmin(session)) {
       return NextResponse.json({ error: REPLACED_DECENNALE_QUOTE_ERROR }, { status: 410 })
+    }
+    if (document.manualCertificate && !isManualDocumentCoverageInForce(document.manualCertificate, document.status)) {
+      return NextResponse.json({ error: "Attestation indisponible : la garantie n’est pas en vigueur." }, {
+        status: 403, headers: { "Cache-Control": "private, no-store" },
+      })
     }
 
     let data: Record<string, unknown>

@@ -16,8 +16,14 @@ async function main() {
   const created: Array<{ numero: string; data: string; verificationToken: string }> = []
   let serialized: Promise<unknown> = Promise.resolve()
   let settled: { molliePaymentId: string; metadata: string } | null = null
+  let activatedManually = false
+  let overlappingManualCoverage = false
   const tx = {
     $executeRaw: async (sql: TemplateStringsArray) => assert.match(sql.join("?"), /pg_advisory_xact_lock/),
+    insuranceContractManualActivation: {
+      findFirst: async ({ where }: { where: { effectiveDate?: unknown } }) =>
+        activatedManually || (where.effectiveDate && overlappingManualCoverage) ? { id: "activation" } : null,
+    },
     $queryRaw: async (sql: TemplateStringsArray, _pattern: string, _replacement: string, userId: string, numero: string) => {
       assert.match(sql.join("?"), /regexp_replace/)
       return userId === "owner" && numero === contract.numero
@@ -71,6 +77,14 @@ async function main() {
     paidAt, amount: payment.amount, periodicite: payment.periodicite,
   }
   assert.equal(await finalizeDecennaleCardAttestation({ ...input, userId: "other" }), "review")
+  activatedManually = true
+  assert.equal(await finalizeDecennaleCardAttestation(input), "manual_activation")
+  assert.equal(created.length, 0)
+  activatedManually = false
+  overlappingManualCoverage = true
+  assert.equal(await finalizeDecennaleCardAttestation(input), "manual_activation")
+  assert.equal(created.length, 0)
+  overlappingManualCoverage = false
   invalidLayout = true
   await assert.rejects(() => finalizeDecennaleCardAttestation(input), /contrôle de mise en page/)
   assert.equal(created.length, 0)

@@ -15,6 +15,7 @@ import {
   doPropositionDetailLines,
 } from "@/lib/conditions-particulieres"
 import { createPrintFlow } from "../shared/printFlow"
+import { MANUAL_POLICY_COPY } from "@/lib/manual-contract-activation-presentation"
 
 export type DoQuotePolicyBundleMode = "proposition" | "contrat"
 
@@ -24,7 +25,8 @@ export type DoQuotePolicyBundleMode = "proposition" | "contrat"
  */
 export async function generateDOQuotePolicyBundle(
   data: InsuranceData,
-  mode: DoQuotePolicyBundleMode
+  mode: DoQuotePolicyBundleMode,
+  { manualCoverage = false }: { manualCoverage?: boolean } = {}
 ): Promise<Uint8Array> {
   validateDoQuote(data)
 
@@ -72,7 +74,8 @@ export async function generateDOQuotePolicyBundle(
     devis.text("Devis non contractuel soumis à validation assureur.", { bold: true, gap: 12, color: PDF_COLORS.primary })
   } else {
     devis.text(
-      "Le présent document matérialise le contrat d’assurance souscrit ; il s’applique conjointement aux conditions générales, sous réserve de la prise d’effet et du paiement conforme aux modalités convenues.",
+      manualCoverage ? MANUAL_POLICY_COPY
+        : "Le présent document matérialise le contrat d’assurance souscrit ; il s’applique conjointement aux conditions générales, sous réserve de la prise d’effet et du paiement conforme aux modalités convenues.",
       { bold: true, gap: 12, color: PDF_COLORS.primary }
     )
   }
@@ -124,7 +127,7 @@ export async function generateDOQuotePolicyBundle(
   if (mode === "contrat") {
     const mentions = createPrintFlow({
       ...layout, title: "MENTIONS LÉGALES ET CONTRACTUELLES",
-      reference: "Document devis et conditions particulières — contrat en vigueur",
+      reference: manualCoverage ? "Document devis et conditions particulières" : "Document devis et conditions particulières — contrat en vigueur",
     })
     for (const para of contractBundleLegalParagraphs("do")) {
       mentions.text(para, { size: 9, gap: 12 })

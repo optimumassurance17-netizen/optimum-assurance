@@ -9,6 +9,8 @@ import { PdfValidationError } from "@/lib/pdf/errors"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
 import { handlePdfError } from "@/lib/pdf/api-helpers"
 import { asJsonObject } from "@/lib/json-object"
+import { manualCoverageSelect } from "@/lib/manual-contract-activation-presentation"
+import { SignedPdfUnavailableError } from "@/lib/esign/read-signed-pdf"
 
 const ALLOWED_DOC_TYPES: DocPdfType[] = ["quote", "fic", "policy", "certificate", "invoice", "schedule"]
 
@@ -30,7 +32,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Type inconnu" }, { status: 400 })
     }
 
-    const contract = await prisma.insuranceContract.findUnique({ where: { id: body.contractId } })
+    const contract = await prisma.insuranceContract.findUnique({
+      where: { id: body.contractId },
+      include: { manualActivation: manualCoverageSelect.manualActivation },
+    })
     if (!contract) {
       return NextResponse.json({ error: "Contrat introuvable" }, { status: 404 })
     }
@@ -58,10 +63,14 @@ export async function POST(request: NextRequest) {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
+        "Cache-Control": "private, no-store",
         "Content-Disposition": `attachment; filename="${contract.contractNumber}-${body.docType}.pdf"`,
       },
     })
   } catch (e) {
+    if (e instanceof SignedPdfUnavailableError) {
+      return NextResponse.json({ error: e.message }, { status: 422, headers: { "Cache-Control": "private, no-store" } })
+    }
     const msg = e instanceof Error ? e.message : ""
     if (
       msg === "CERTIFICATE_NOT_ALLOWED" ||

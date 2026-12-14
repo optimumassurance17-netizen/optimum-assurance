@@ -78,8 +78,26 @@ model InsuranceContract {
   storedDocuments    ContractStoredDocument[]
   lifecyclePayments  ContractLifecyclePayment[]
   actionLogs         ContractActionLog[]
+  manualActivation   InsuranceContractManualActivation?
 
   @@index([productType, createdAt, id])
+}
+
+model InsuranceContractManualActivation {
+  id                       String             @id @default(cuid())
+  contractId               String?            @unique
+  contract                 InsuranceContract? @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  documentId               String?            @unique
+  document                 Document?          @relation("ActivationSource", fields: [documentId], references: [id], onDelete: Cascade)
+  certificateDocumentId    String?            @unique
+  certificateDocument      Document?          @relation("ActivationCertificate", fields: [certificateDocumentId], references: [id], onDelete: SetNull)
+  effectiveDate            DateTime
+  coverageUntil            DateTime
+  paymentMode              String
+  reason                   String
+  insurerApprovalReference String
+  actorEmail               String
+  createdAt                DateTime           @default(now())
 }
 
 model ContractStoredDocument {
@@ -258,6 +276,8 @@ model Document {
   resiliationLogs      ResiliationLog[]
   resiliationRequests  ResiliationRequest[]
   annualEditions       DecennaleAnnualEdition[]
+  manualActivation     InsuranceContractManualActivation? @relation("ActivationSource")
+  manualCertificate    InsuranceContractManualActivation? @relation("ActivationCertificate")
 
   @@index([type, createdAt, id])
   @@index([userId, type])

@@ -75,7 +75,7 @@ export async function coverageLinesForDoUser(userId: string): Promise<string[]> 
 /** Relit la demande de devis DO du client pour compléter l'attestation, sans écrire en base. */
 export async function loadDoAttestationFacts(
   contract: Pick<InsuranceContract, "productType" | "userId" | "projectAddress" | "activitiesJson" | "address"> &
-    Partial<Pick<InsuranceContract, "doProjectId">>
+    Partial<Pick<InsuranceContract, "doProjectId">> & { manualActivation?: { effectiveDate: Date } | null }
 ): Promise<DoAttestationFactsLoaded> {
   const activities = parseActivitiesJson(contract.activitiesJson)
   if (contract.productType !== "do") {
@@ -91,7 +91,7 @@ export async function loadDoAttestationFacts(
   let source: DoClientSource | null = null
   if (contract.doProjectId) {
     const project = await prisma.devisDommageOuvrageLead.findUnique({
-      where: { id: contract.doProjectId },
+      where: { id: contract.doProjectId, ...(contract.manualActivation ? { userId: contract.userId } : {}) },
       select: { data: true, etudeJson: true, coutTotal: true },
     })
     if (project) {
@@ -123,7 +123,7 @@ export async function loadDoAttestationFacts(
 }
 
 /** Copie en mémoire : le PDF affiche le chantier, le plafond et les lots choisis. */
-export async function prepareDoContractForPdf<T extends InsuranceContract>(contract: T): Promise<T> {
+export async function prepareDoContractForPdf<T extends InsuranceContract & { manualActivation?: { effectiveDate: Date } | null }>(contract: T): Promise<T> {
   if (contract.productType !== "do") return contract
   const facts = await loadDoAttestationFacts(contract)
   const prepared = applyDoAttestationFacts(contract, facts)

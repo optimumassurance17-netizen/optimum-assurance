@@ -26,9 +26,14 @@ import {
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import {
   canValidateDoPaymentManually,
-  doPaymentStatusLabel,
   ValidateDoPaymentButton,
 } from "@/components/gestion/ValidateDoPaymentButton"
+import {
+  ClientContractActivation,
+  getManualCoverageState,
+  type ClientContractManualActivation,
+  type ClientContractManualActivationAvailability,
+} from "@/components/gestion/ClientContractActivation"
 import { ValidateRcPaymentButton } from "@/components/gestion/ValidateRcPaymentButton"
 import { ClientPaymentPanel, type ClientPaymentHistoryRow } from "@/components/gestion/ClientPaymentPanel"
 import { ClientManualPaymentPanel } from "@/components/gestion/ClientManualPaymentPanel"
@@ -265,7 +270,10 @@ interface ClientData {
     status?: string
     premium?: number
     paidAt?: string | null
+    validFrom?: string | null
     hasCertificate?: boolean
+    manualActivation?: ClientContractManualActivation | null
+    manualActivationAvailability?: ClientContractManualActivationAvailability
     clientName?: string
     siret?: string | null
     address?: string | null
@@ -275,6 +283,16 @@ interface ClientData {
     constructionNature?: string | null
   }[]
   canGenerateDecennaleAttestation?: boolean
+  legacyDecennaleContracts?: {
+    id: string
+    certificateId: string | null
+    contractNumber: string
+    status: string
+    paidAt: string | null
+    validFrom: string | null
+    manualActivation: ClientContractManualActivation | null
+    manualActivationAvailability?: ClientContractManualActivationAvailability
+  }[]
   payments: ClientPaymentHistoryRow[]
   otherPaymentLinks?: GestionPaymentLink[]
   avenantFees: { id: string; amount: number; status: string; createdAt: string }[]
@@ -347,7 +365,7 @@ const typeLabels: Record<string, string> = {
   facture_decennale: "Facture acquittée décennale",
 }
 
-function contractPdfLinks(contract: { id: string; productType: string; status?: string }): { href: string; label: string }[] {
+function contractPdfLinks(contract: NonNullable<ClientData["insuranceContracts"]>[number]): { href: string; label: string }[] {
   const links: { href: string; label: string }[] = []
   const separateDoPolicy = contract.productType === "do" && contract.status === CONTRACT_STATUS.active
   if (insuranceProductHasBundledQuotePolicy(contract.productType) && !separateDoPolicy) {
@@ -363,8 +381,12 @@ function contractPdfLinks(contract: { id: string; productType: string; status?: 
     links.push({ href: `/api/contracts/${contract.id}/pdf/fic`, label: "FIC" })
   }
   if (contract.status === CONTRACT_STATUS.active) {
-    links.push({ href: `/api/contracts/${contract.id}/pdf/certificate`, label: "Attestation" })
-    links.push({ href: `/api/contracts/${contract.id}/pdf/invoice`, label: "Facture" })
+    if (!contract.manualActivation || getManualCoverageState(contract.manualActivation, contract.status) === "in-force") {
+      links.push({ href: `/api/contracts/${contract.id}/pdf/certificate`, label: "Attestation" })
+    }
+    if (!contract.manualActivation || contract.paidAt) {
+      links.push({ href: `/api/contracts/${contract.id}/pdf/invoice`, label: "Facture" })
+    }
   }
   return links
 }
@@ -594,6 +616,29 @@ export default function ClientDetailPage() {
   }
   const documentRequests = data.documentRequests ?? []
   const insuranceContracts = data.insuranceContracts ?? []
+  const legacyContracts = data.legacyDecennaleContracts ?? []
+  async function rememberManualActivation(contractId: string, activation: ClientContractManualActivation, source: "platform" | "document" = "platform") {
+    const collection = source === "document" ? "legacyDecennaleContracts" : "insuranceContracts"
+    setData((current) => current?.user.id === clientId ? {
+      ...current,
+      [collection]: current[collection]?.map((row) => row.id === contractId
+        ? { ...row, status: CONTRACT_STATUS.active, manualActivation: activation } : row),
+    } : current)
+    try {
+      const response = await fetch(`/api/gestion/clients/${encodeURIComponent(clientId)}`, { cache: "no-store" })
+      if (!response.ok) return
+      const updated = await readResponseJson<ClientData>(response)
+      if (updated.user?.id === clientId && updated[collection]?.some((row) => row.id === contractId && row.manualActivation)) {
+        setData((current) => current?.user.id === clientId ? {
+          ...current,
+          [collection]: updated[collection],
+          activity: updated.activity,
+        } : current)
+      }
+    } catch {
+      // L’activation est déjà confirmée par le POST. La conserver si la lecture de la fiche échoue.
+    }
+  }
   const pendingDoQuote = describePendingDoQuote({
     hasDoContract: insuranceContracts.some((contract) => contract.productType === "do" && !contract.doProjectId),
     initialJson: user.doInitialQuestionnaireJson,
@@ -1290,14 +1335,17 @@ export default function ClientDetailPage() {
             busy={echeanceBusy !== null}
             creating={Boolean(prochaineEcheanceImpayee && echeanceBusy === `${prochaineEcheanceImpayee.id}:carte`)}
             sepaInProgress={sepaEnCours}
-            canPayFromClientSpace={insuranceContracts.some(({ status, productType }) =>
-              status === CONTRACT_STATUS.approved || (status === CONTRACT_STATUS.active && productType === "rc_fabriquant")
+            canPayFromClientSpace={insuranceContracts.some(({ status, productType, manualActivation, paidAt }) =>
+              status === CONTRACT_STATUS.approved ||
+              (status === CONTRACT_STATUS.active && productType === "rc_fabriquant" && (!manualActivation || paidAt))
             )}
             onCopy={(url) => void copyPaymentLink(url)}
             onCreate={() => {
               if (prochaineEcheanceImpayee) void handleEcheance(prochaineEcheanceImpayee.id, "carte")
             }}
           />
+        </div>
+        <div id="demandes-reglement-client" hidden={!visibleIn("paiements", "demandes-reglement")} className="scroll-mt-24">
           {user.id === clientId && <ClientManualPaymentPanel
             key={`demandes-paiement-${clientId}`}
             clientId={clientId}
@@ -1768,6 +1816,7 @@ export default function ClientDetailPage() {
             <h2 className="text-lg font-semibold text-white">Devis DO à préparer</h2>
             <p className="text-sm text-gray-300">
               La fiche existe et la demande est enregistrée. Le contrat dommage ouvrage n&apos;est pas encore créé.
+              La demande ne peut pas être activée à cette étape.
               La prime affichée est indicative.
             </p>
             <ul className="text-sm text-gray-200 space-y-1">
@@ -2222,10 +2271,16 @@ export default function ClientDetailPage() {
           )}
         </section>
 
-        {insuranceContracts.length > 0 ? (
-          <section hidden={!visibleIn("contrats")} id="assurances-client" className="scroll-mt-24">
-            <h2 className="text-lg font-semibold text-white mb-4">Assurances</h2>
-            <div className="bg-[#252525] rounded-xl overflow-hidden border border-gray-700">
+        {(insuranceContracts.length > 0 || legacyContracts.length > 0 || workspaceTab === "contrats") && (
+          <section hidden={!visibleIn("contrats")} id="assurances-client" className="scroll-mt-24 space-y-3">
+            <h2 className="text-lg font-semibold text-white">Assurances</h2>
+            <p className="text-sm text-gray-300">
+              L’activation manuelle est proposée sur les contrats signés admissibles, pas sur les demandes ou les devis.
+              Pour un règlement séparé, ouvrez{" "}
+              <a href="#demandes-reglement-client" className="font-medium text-sky-300 underline">Demandes de règlement</a>.
+            </p>
+            {insuranceContracts.length > 0 ? (
+            <div className="bg-[#252525] rounded-xl overflow-x-auto border border-gray-700">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-700">
@@ -2252,19 +2307,27 @@ export default function ClientDetailPage() {
                     <tr key={contract.id} id={`assurance-client-${contract.id}`} className="scroll-mt-24 border-b border-gray-700/50">
                       <td className="p-4">
                         <p>{getInsuranceProductLabel(contract.productType)}</p>
-                        {contract.status ? (
+                        {contract.status || typeof contract.premium === "number" ? (
                           <p className="mt-1 text-xs text-gray-400">
-                            {doPaymentStatusLabel({
-                              productType: contract.productType,
-                              status: contract.status,
-                              paidAt: contract.paidAt ?? null,
-                              hasCertificate: contract.hasCertificate,
-                            })}
+                            {contract.manualActivation ? "Activation manuelle" : frenchStatusLabel(contract.status)}
                             {typeof contract.premium === "number"
-                              ? ` · ${contract.premium.toLocaleString("fr-FR")} €`
+                              ? `${contract.status ? " · " : ""}${contract.premium.toLocaleString("fr-FR")} €`
                               : ""}
                           </p>
                         ) : null}
+                        <ClientContractActivation
+                          key={`${clientId}:${contract.id}`}
+                          clientId={clientId}
+                          contractId={contract.id}
+                          contractNumber={contract.contractNumber}
+                          status={contract.status}
+                          paidAt={contract.paidAt}
+                          validFrom={contract.validFrom}
+                          activation={contract.manualActivation}
+                          availability={contract.manualActivationAvailability}
+                          sepa={contract.productType === "decennale" ? data.sepa : undefined}
+                          onActivated={(activation) => void rememberManualActivation(contract.id, activation)}
+                        />
                       </td>
                       <td className="p-4 font-mono">{contract.contractNumber}</td>
                       <td className="p-4">
@@ -2391,8 +2454,28 @@ export default function ClientDetailPage() {
                 </tbody>
               </table>
             </div>
+            ) : legacyContracts.length === 0 ? <p>Aucun contrat admissible sur cette fiche.</p> : null}
+            {legacyContracts.map((contract) => (
+              <article key={contract.id} className="rounded-xl border border-gray-700 bg-[#252525] p-4">
+                <h3 className="font-medium">RC Décennale · {contract.contractNumber}</h3>
+                <ClientContractActivation
+                  {...contract}
+                  clientId={clientId}
+                  contractId={contract.id}
+                  source="document"
+                  activation={contract.manualActivation}
+                  availability={contract.manualActivationAvailability}
+                  sepa={data.sepa}
+                  onActivated={(activation) => void rememberManualActivation(contract.id, activation, "document")}
+                />
+                {contract.certificateId && contract.manualActivation && getManualCoverageState(contract.manualActivation, contract.status) === "in-force" && (
+                  <a className="mt-2 inline-block text-xs font-medium text-sky-300 underline"
+                    href={`/api/documents/${encodeURIComponent(contract.certificateId)}/pdf`}>Télécharger l’attestation</a>
+                )}
+              </article>
+            ))}
           </section>
-        ) : workspaceTab === "contrats" ? <p>Aucun contrat plateforme sur cette fiche. Consultez les documents pour les contrats archivés.</p> : null}
+        )}
 
         <section hidden={!visibleIn("documents", "devis", "contrats")} id="documents-client" className="scroll-mt-24">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-3">

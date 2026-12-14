@@ -16,6 +16,8 @@ import { SITE_URL } from "@/lib/site-url"
 import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayout"
 import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
+import { isManualContractCoverageInForce } from "@/lib/manual-contract-activation-policy"
+import { manualCoverageSelect } from "@/lib/manual-contract-activation-presentation"
 
 const blocked = (reason: string) => ({ kind: "blocked" as const, reason })
 const text = (value: unknown) => typeof value === "string" ? value.trim() : ""
@@ -25,12 +27,14 @@ const isGeneralDecennale = (data: Record<string, unknown>) =>
 
 const selectDocument = {
   id: true, numero: true, data: true, userId: true, status: true,
+  manualCertificate: { select: { id: true } },
   user: { select: { email: true, raisonSociale: true, siret: true } },
 } satisfies Prisma.DocumentSelect
 
 type Attestation = Prisma.DocumentGetPayload<{ select: typeof selectDocument }>
 
 async function evaluate(document: Attestation, now: Date, db: Prisma.TransactionClient = prisma) {
+  if (document.manualCertificate) return blocked("Attestation délivrée sur accord spécifique de l’assureur : renouvellement à vérifier.")
   const data = parseJsonObject(document.data)
   if (!isGeneralDecennale(data)) return blocked("Attestation décennale générale non identifiable.")
   if (document.status !== "valide") return blocked("Attestation suspendue, résiliée ou non valide.")
@@ -262,7 +266,9 @@ export async function annualEditionIsActive(row: {
     }))
   }
   if (kind !== "platform") return false
-  return !!(await prisma.insuranceContract.findFirst({
-    where: { id, userId: row.document.userId, status: "active", productType: "decennale" }, select: { id: true },
-  }))
+  const platform = await prisma.insuranceContract.findFirst({
+    where: { id, userId: row.document.userId, status: "active", productType: "decennale" },
+    select: { status: true, ...manualCoverageSelect },
+  })
+  return Boolean(platform && (!platform.manualActivation || isManualContractCoverageInForce(platform)))
 }

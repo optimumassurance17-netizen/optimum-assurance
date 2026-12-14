@@ -217,7 +217,33 @@ function sampleAssuranceTitreContract(): InsuranceContract {
   } as unknown as InsuranceContract
 }
 
+async function assertManualActivationCertificates() {
+  const now = Date.now()
+  const validFrom = new Date(now - 86400_000)
+  const validUntil = new Date(now + 2 * 86400_000)
+  const base = {
+    status: "active", paidAt: null, insurerValidatedAt: null, validFrom, validUntil,
+    manualActivation: { effectiveDate: validFrom },
+  }
+  const dec = sampleDecennaleData()
+  const doData = sampleDoData()
+  for (const product of [
+    { ...sampleRcFabContract(), productType: "decennale", contractNumber: dec.contractNumber, activitiesJson: JSON.stringify(dec.activities) },
+    { ...sampleRcFabContract(), productType: "do", contractNumber: doData.contractNumber,
+      projectName: doData.projectName!, projectAddress: doData.projectAddress! },
+    sampleRcFabContract(),
+    sampleAssuranceTitreContract(),
+  ]) {
+    const text = await extractPdfText(await renderContractPdf({ ...product, ...base }, "certificate"))
+    assert.match(text, /garantie en vigueur avec l.accord de l.assureur/i, product.productType)
+    assert.match(text, /ne vaut pas\s+quittance/i, product.productType)
+    assert.match(text, /\/verify\//i, product.productType)
+    assert.doesNotMatch(text, /paiement reçu|prime acquitt.e|enregistrement du paiement|non pay. \/ non actif/i, product.productType)
+  }
+}
+
 async function main(): Promise<void> {
+  await assertManualActivationCertificates()
   const exclusionLines = generateOptimizedExclusions(["Maçonnerie", "Électricité", "Couverture", "Photovoltaïque"]).lines.join("\n")
   assert.doesNotMatch(exclusionLines, /activites declarees|etancheite|desordres|a ete /i)
   assert.match(exclusionLines, /activités déclarées/)
