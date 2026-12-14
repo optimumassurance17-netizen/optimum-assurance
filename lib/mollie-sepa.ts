@@ -59,8 +59,7 @@ export async function setupSepaSubscriptionAfterT1Card(
       // Sérialise les notifications d'ouverture du même compte, y compris sans ligne existante.
       const lock = createHash("sha256").update(`sepa-opening:${params.userId}`).digest()
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${lock.readInt32BE(0)}::integer, ${lock.readInt32BE(4)}::integer)`
-      if (await hasManualDecennaleOpening(params.userId, params.contractNumber, tx) ||
-          await accountNeedsExplicitSepaReview(params.userId, tx)) return { ok: true }
+      if (await hasManualDecennaleOpening(params.userId, params.contractNumber, tx)) return { ok: true }
       const existing = await tx.sepaSubscription.findUnique({ where: { userId: params.userId } })
       if (existing) {
         // Les anciens calendriers sont datés du traitement initial, donc après l'encaissement.

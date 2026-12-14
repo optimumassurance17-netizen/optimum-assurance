@@ -11,6 +11,7 @@ import { parseJsonObject } from "@/lib/decennale-contract-data"
 import { selectDecennaleForPayment } from "@/lib/decennale-company-contracts"
 import { prisma } from "@/lib/prisma"
 import { buildSignatureSessionFromContrat } from "@/lib/decennale-session-from-contrat"
+import { hasManualDecennaleOpening } from "@/lib/manual-activation-sepa"
 
 /**
  * Indique si le client connecté peut poursuivre mandat SEPA + 1er paiement CB (décennale)
@@ -29,6 +30,9 @@ export async function GET() {
     const { contract: contrat, ambiguous } = selectDecennaleForPayment(contrats)
     if (!contrat) {
       return NextResponse.json({ available: false, reason: ambiguous ? "contrats_a_verifier" : "pas_de_contrat_decennale" })
+    }
+    if (await hasManualDecennaleOpening(userId, contrat.numero)) {
+      return NextResponse.json({ available: false, reason: "contrat_active_en_gestion" })
     }
 
     const contratData = parseJsonObject(contrat.data)
