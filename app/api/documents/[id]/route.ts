@@ -102,6 +102,9 @@ export async function GET(
       : null
     const annualEditionId = annualEdition && await annualEditionIsActive({ ...annualEdition, document })
       ? annualEdition.id : null
+    const manualOpening = document.type === "contrat" && Boolean(
+      await prisma.insuranceContractManualActivation.findUnique({ where: { documentId: id }, select: { id: true } }),
+    )
     return NextResponse.json({
       id: document.id,
       userId: document.userId,
@@ -113,6 +116,7 @@ export async function GET(
       data,
       allowDevisEdition,
       annualEditionId,
+      ...(manualOpening ? { manualOpening: true } : {}),
     })
   } catch (error) {
     console.error("Erreur récupération document:", error)

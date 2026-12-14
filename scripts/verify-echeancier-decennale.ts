@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { generateQuarterlyScheduleInsurancePdf, readSchedulePrime } from "../lib/insurance-contract-schedule-pdf"
 import { insuranceContractScheduleDownloadable } from "../lib/insurance-product"
+import { clientPlatformDocumentTypes } from "../lib/client-platform-documents"
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -62,7 +63,12 @@ assert(list.includes("/echeancier"), "la liste client propose l'échéancier du 
 assert(list.includes("isDecennaleContractData"), "l'échéancier du dossier ne sort que pour la décennale")
 const gestion = readFileSync(new URL("../app/gestion/clients/[id]/page.tsx", import.meta.url), "utf8")
 assert(gestion.includes("DownloadPdfLink"), "la gestion télécharge le PDF au lieu d'ouvrir une page JSON")
-assert(list.includes("insuranceContractScheduleDownloadable"), "la liste reprend les contrats décennale acceptés")
+assert(list.includes("clientPlatformDocumentTypes"), "la liste utilise les règles de documents plateforme")
+const decennale = { status: "active", productType: "decennale", validFrom: null, validUntil: null, paidAt: null, storedDocuments: [] }
+assert(clientPlatformDocumentTypes(decennale).includes("schedule"), "la liste reprend les contrats décennale acceptés")
+assert(!clientPlatformDocumentTypes({
+  ...decennale, manualActivation: { effectiveDate: new Date() }, storedDocuments: [{ type: "schedule" }],
+}).includes("schedule"), "une activation manuelle ne présente pas un échéancier SEPA")
 
 const download = readFileSync(new URL("../components/gestion/DownloadPdfLink.tsx", import.meta.url), "utf8")
 assert(download.includes("setTimeout"), "le fichier reste disponible le temps du téléchargement")
