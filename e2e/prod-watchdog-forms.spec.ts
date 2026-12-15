@@ -47,7 +47,7 @@ for (const scenario of [
   test(`le contrôle Watchdog rejette la page HTTP 200 : ${scenario.name}`, async ({ page, baseURL }) => {
     const url = new URL(scenario.path, baseURL).href
     await page.route(url, (route) =>
-      route.fulfill({ contentType: "text/html", body: `<main>${scenario.html}</main>` }))
+      route.fulfill({ contentType: "text/html; charset=utf-8", body: `<main>${scenario.html}</main>` }))
 
     await expect(checkPublicForm(page, url, 500)).rejects.toThrow(scenario.error)
   })

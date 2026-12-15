@@ -27,8 +27,16 @@ export async function checkPublicForm(page, url, timeout = 8_000) {
 
   const main = page.getByRole("main")
   const form = main.locator("form")
-  const checkVisible = (locator, message) => expect(locator, message).toBeVisible({ timeout })
-  const checkEnabled = (locator, message) => expect(locator, message).toBeEnabled({ timeout })
+  // Hors du runner Playwright, le rapport d’incident a besoin de son propre libellé.
+  const check = async (locator, message, assertion) => {
+    try {
+      await assertion(expect(locator))
+    } catch (cause) {
+      throw new Error(message, { cause })
+    }
+  }
+  const checkVisible = (locator, message) => check(locator, message, (value) => value.toBeVisible({ timeout }))
+  const checkEnabled = (locator, message) => check(locator, message, (value) => value.toBeEnabled({ timeout }))
 
   if (pathname === "/devis-dommage-ouvrage") {
     const loading = main.getByText(/^Chargement(?:…|\.{3})$/).filter({ visible: true })
@@ -38,10 +46,10 @@ export async function checkPublicForm(page, url, timeout = 8_000) {
       if (await loading.count()) throw new Error("DO : formulaire bloqué sur « Chargement… »")
       throw error
     }
-    await expect(loading, "DO : l’écran « Chargement… » reste affiché").toHaveCount(0, { timeout })
+    await check(loading, "DO : l’écran « Chargement… » reste affiché", (value) => value.toHaveCount(0, { timeout }))
     const firstField = form.getByRole("combobox", { name: /Qualité du maître d[’']ouvrage/i })
     await checkVisible(firstField, "DO : premier champ « Qualité du maître d’ouvrage » absent")
-    await expect(firstField, "DO : le premier champ n’est pas obligatoire").toHaveJSProperty("required", true, { timeout })
+    await check(firstField, "DO : le premier champ n’est pas obligatoire", (value) => value.toHaveJSProperty("required", true, { timeout }))
     await checkEnabled(firstField, "DO : premier champ désactivé")
     const next = form.getByRole("button", { name: /^Suivant(?:\s*→)?$/ })
     await checkVisible(next, "DO : bouton « Suivant » absent")
@@ -52,18 +60,18 @@ export async function checkPublicForm(page, url, timeout = 8_000) {
     await checkVisible(form, "Contact : formulaire absent")
     const email = form.getByRole("textbox", { name: /^E-?mail\s*\*?$/i })
     await checkVisible(email, "Contact : champ e-mail absent")
-    await expect(email, "Contact : le champ e-mail doit avoir le type email").toHaveAttribute("type", "email", { timeout })
+    await check(email, "Contact : le champ e-mail doit avoir le type email", (value) => value.toHaveAttribute("type", "email", { timeout }))
     await checkEnabled(email, "Contact : champ e-mail désactivé")
     const message = form.getByRole("textbox", { name: /^Message\s*\*?$/i })
     await checkVisible(message, "Contact : champ message absent")
     await checkEnabled(message, "Contact : champ message désactivé")
     const submit = form.getByRole("button", { name: "Envoyer", exact: true })
     await checkVisible(submit, "Contact : bouton « Envoyer » absent")
-    await expect(submit, "Contact : « Envoyer » n’est pas un bouton de soumission").toHaveJSProperty("type", "submit", { timeout })
+    await check(submit, "Contact : « Envoyer » n’est pas un bouton de soumission", (value) => value.toHaveJSProperty("type", "submit", { timeout }))
     await checkEnabled(submit, "Contact : bouton « Envoyer » désactivé")
     const assistance = main.getByRole("region", { name: "Assistance client" }).getByRole("link", { name: /WhatsApp/i })
     await checkVisible(assistance, "Contact : lien WhatsApp d’assistance absent")
-    await expect(assistance, "Contact : destination du lien WhatsApp incorrecte").toHaveAttribute("href", "/api/whatsapp/assistance", { timeout })
+    await check(assistance, "Contact : destination du lien WhatsApp incorrecte", (value) => value.toHaveAttribute("href", "/api/whatsapp/assistance", { timeout }))
     return
   }
   throw new Error(`navigateur : contrôle de formulaire non défini pour ${pathname}`)
