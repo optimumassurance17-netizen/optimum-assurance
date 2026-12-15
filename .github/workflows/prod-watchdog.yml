@@ -35,7 +35,8 @@ jobs:
       - name: Installer Playwright et Chromium
         run: |
           npm ci --ignore-scripts
-          npx playwright install --with-deps chromium --only-shell
+          # Le runner Ubuntu fournit les bibliothèques de Chrome ; inutile de rafraîchir APT.
+          npx playwright install chromium --only-shell
 
       - name: Run production watchdog
         id: watchdog
