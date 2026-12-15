@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type BrowserContext } from "@playwright/test"
 import { checkPublicForm, makeReadOnlyContext } from "../scripts/prod-watchdog-forms.mjs"
 
 const doPath = "/devis-dommage-ouvrage"
@@ -6,7 +6,7 @@ const draftKey = "optimum-devis-do-brouillon"
 
 for (const path of [doPath, "/contact"]) {
   test(`le contrôle Watchdog accepte la page saine ${path}`, async ({ browser, baseURL }) => {
-    const context = await makeReadOnlyContext(browser)
+    const context: BrowserContext = await makeReadOnlyContext(browser)
     try {
       await checkPublicForm(await context.newPage(), new URL(path, baseURL).href)
     } finally {
@@ -55,7 +55,7 @@ for (const scenario of [
 
 test("DO : sauvegarde et reprise d’un brouillon fictif sur la preview locale, sans soumission", async ({ browser, baseURL }) => {
   const url = new URL(doPath, baseURL)
-  const context = await makeReadOnlyContext(browser)
+  const context: BrowserContext = await makeReadOnlyContext(browser)
   try {
     await context.route("**/*", (route) =>
       new URL(route.request().url()).origin === url.origin ? route.fallback() : route.abort())
