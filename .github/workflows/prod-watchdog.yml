@@ -23,12 +23,19 @@ permissions:
 jobs:
   watchdog:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
+          cache: npm
+
+      - name: Installer Playwright et Chromium
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium --only-shell
 
       - name: Run production watchdog
         id: watchdog

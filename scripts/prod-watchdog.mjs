@@ -92,14 +92,16 @@ const checks = [
     name: "devis-dommage-ouvrage",
     path: "/devis-dommage-ouvrage",
     contentType: /text\/html/i,
-    // Le formulaire DO est chargé côté navigateur ; le test Playwright vérifie son montage.
-    mustContain: ["Devis en ligne", "Brouillon auto-sauvegardé"],
+    // Le formulaire et son brouillon ne sont pas des marqueurs du HTML initial.
+    mustContain: ["Dommage ouvrage — Devis en ligne"],
+    browserForm: true,
   },
   {
     name: "contact-client",
     path: "/contact",
     contentType: /text\/html/i,
-    mustContain: ["Nous contacter", "/api/whatsapp/assistance", "Décrivez votre demande"],
+    mustContain: ["Contact et assistance Optimum Assurance"],
+    browserForm: true,
   },
   {
     name: "client-space",
@@ -125,6 +127,18 @@ function countLoc(body) {
   return (body.match(/<loc>/g) || []).length
 }
 
+let browserPromise
+async function runBrowserForm(url) {
+  const { checkPublicForm, makeReadOnlyContext } = await import("./prod-watchdog-forms.mjs")
+  browserPromise ??= import("@playwright/test").then(({ chromium }) => chromium.launch())
+  const context = await makeReadOnlyContext(await browserPromise)
+  try {
+    await checkPublicForm(await context.newPage(), url)
+  } finally {
+    await context.close()
+  }
+}
+
 async function runCheck(check) {
   const url = `${baseUrl}${check.path}`
   const started = Date.now()
@@ -137,7 +151,6 @@ async function runCheck(check) {
     redirect: "follow",
   })
   const body = await res.text()
-  const ms = Date.now() - started
   const contentType = res.headers.get("content-type") || ""
 
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`)
@@ -161,8 +174,16 @@ async function runCheck(check) {
     }
   }
   if (check.validate) await check.validate({ body, res })
+  if (check.browserForm) {
+    const expectedUrl = new URL(url)
+    const finalUrl = new URL(res.url)
+    if (finalUrl.origin !== expectedUrl.origin || finalUrl.pathname !== expectedUrl.pathname) {
+      throw new Error(`${url} -> page inattendue après redirection (${finalUrl.pathname})`)
+    }
+    await runBrowserForm(url)
+  }
 
-  return { name: check.name, url, status: res.status, contentType, ms, ok: true }
+  return { name: check.name, url, status: res.status, contentType, ms: Date.now() - started, ok: true }
 }
 
 const results = []
@@ -178,6 +199,11 @@ for (const check of checks) {
     failures.push({ name: check.name, path: check.path, message })
     console.log(`❌ ${check.name} ${message}`)
   }
+}
+
+if (browserPromise) {
+  const browser = await browserPromise.catch(() => null) // Un échec de démarrage figure déjà dans les résultats.
+  await browser?.close()
 }
 
 const report = {
