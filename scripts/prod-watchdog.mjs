@@ -12,7 +12,20 @@ const checks = [
   {
     name: "health",
     path: "/api/health",
+    timeoutMs: 25_000,
     contentType: /application\/json/i,
+    describeHttpFailure: ({ body, res }) => {
+      if (res.status !== 503 || !/application\/json/i.test(res.headers.get("content-type") ?? "")) return
+      let health
+      try {
+        health = JSON.parse(body)
+      } catch {
+        return
+      }
+      if (health?.databaseFailure === "pool-timeout") return "délai d’obtention d’une connexion Prisma dépassé"
+      if (health?.titleQuestionnaireColumns === "missing") return "colonnes du questionnaire assurance titre manquantes"
+      if (health?.database === "disconnected") return "vérification PostgreSQL impossible"
+    },
     validate: async ({ body }) => {
       const json = JSON.parse(body)
       if (json.status !== "ok") throw new Error(`health.status=${json.status}`)
@@ -29,6 +42,9 @@ const checks = [
         )
       }
       if (json.sirene?.insee !== "configured") throw new Error("sirene.insee manquant")
+      if (json.databaseProbeRetried === true) {
+        return { warning: "connexion Prisma rétablie au second essai" }
+      }
     },
   },
   {
@@ -153,7 +169,10 @@ async function runCheck(check) {
   const body = await res.text()
   const contentType = res.headers.get("content-type") || ""
 
-  if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`)
+  if (!res.ok) {
+    const reason = check.describeHttpFailure?.({ body, res })
+    throw new Error(`${url} -> HTTP ${res.status}${reason ? ` (${reason})` : ""}`)
+  }
   if (check.contentType && !check.contentType.test(contentType)) {
     throw new Error(`${url} -> content-type inattendu: ${contentType}`)
   }
@@ -173,7 +192,7 @@ async function runCheck(check) {
       throw new Error(`${url} -> ${locCount} <loc>, attendu >= ${check.minLocCount}`)
     }
   }
-  if (check.validate) await check.validate({ body, res })
+  const validation = await check.validate?.({ body, res })
   if (check.browserForm) {
     const expectedUrl = new URL(url)
     const finalUrl = new URL(res.url)
@@ -183,7 +202,7 @@ async function runCheck(check) {
     await runBrowserForm(url)
   }
 
-  return { name: check.name, url, status: res.status, contentType, ms: Date.now() - started, ok: true }
+  return { name: check.name, url, status: res.status, contentType, ms: Date.now() - started, ok: true, ...validation }
 }
 
 const results = []
@@ -194,6 +213,7 @@ for (const check of checks) {
     const result = await runCheck(check)
     results.push(result)
     console.log(`✅ ${result.name} ${result.status} ${result.ms}ms ${result.url}`)
+    if (result.warning) console.warn(`⚠️ ${result.name} : ${result.warning}`)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     failures.push({ name: check.name, path: check.path, message })

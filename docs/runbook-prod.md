@@ -41,6 +41,8 @@ Ce document sert de procedure standard pour deployer, verifier et surveiller la 
 ## 4) Surveillance quotidienne (exploitation)
 
 - Verifier les derniers runs CI de `main`.
+- Pour `/api/health`, le statut `503` reste bloquant. Le motif `databaseFailure: "pool-timeout"` indique que la sonde de lecture n’a toujours pas obtenu de connexion Prisma après un second essai. Si la connexion revient au second essai, le Watchdog garde un avertissement dans son rapport.
+- Si ces délais se répètent, corréler l’heure et l’identifiant de requête dans Vercel avec les métriques de connexions et d’attente PostgreSQL/Supavisor. Vérifier la saturation et le mode de connexion avant de changer la taille du pool ; augmenter la limite Prisma sans vérifier la capacité serveur peut aggraver la saturation.
 - Verifier les logs Vercel sur:
   - `/connexion`
   - `/devis`

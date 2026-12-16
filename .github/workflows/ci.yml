@@ -56,6 +56,9 @@ jobs:
       - name: Vérification des déclenchements de l’autoréparation
         run: node --test scripts/journey-autorepair.test.mjs
 
+      - name: Vérification de la reprise de la sonde de santé
+        run: npx tsx --test scripts/health-database-probe.test.ts
+
       - name: Vérification de l’assistant du site
         run: |
           npx tsx --test scripts/assistant-guide.test.ts

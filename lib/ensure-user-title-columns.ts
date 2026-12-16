@@ -18,13 +18,9 @@ async function findUserTitleQuestionnaireColumns() {
 }
 
 /** Une sonde publique ne doit jamais pouvoir effectuer une migration. */
-export async function inspectUserTitleQuestionnaireColumns(): Promise<"ok" | "missing" | "failed"> {
-  try {
-    const present = await findUserTitleQuestionnaireColumns()
-    return TITLE_COLUMNS.every((name) => present.has(name)) ? "ok" : "missing"
-  } catch {
-    return "failed"
-  }
+export async function inspectUserTitleQuestionnaireColumns(): Promise<"ok" | "missing"> {
+  const present = await findUserTitleQuestionnaireColumns()
+  return TITLE_COLUMNS.every((name) => present.has(name)) ? "ok" : "missing"
 }
 
 /**

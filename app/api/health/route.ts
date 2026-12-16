@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
-import { prisma } from "@/lib/prisma"
 import { inspectUserTitleQuestionnaireColumns } from "@/lib/ensure-user-title-columns"
+import { readDatabaseHealth } from "@/lib/health-database-probe"
 import { getSireneEnvStatus } from "@/lib/sirene"
 import vercelConfig from "@/vercel.json"
 
@@ -52,39 +52,27 @@ export async function GET() {
   }
   const ged = gedEnv()
   const sirene = getSireneEnvStatus()
-  try {
-    await prisma.$queryRaw`SELECT 1`
-    const titleQuestionnaireColumns = await inspectUserTitleQuestionnaireColumns()
-    const schemaReady = titleQuestionnaireColumns === "ok"
-    return NextResponse.json({
-      status: schemaReady ? "ok" : "error",
-      timestamp: new Date().toISOString(),
-      database: "connected",
-      titleQuestionnaireColumns,
-      email: {
-        resend: resendConfigured() ? "configured" : "missing",
-        from: emailFromConfigured() ? "configured" : "missing",
-      },
-      crons,
-      ged,
-      sirene,
-    }, { status: schemaReady ? 200 : 503 })
-  } catch (error) {
-    console.error("Health check failed:", error)
-    return NextResponse.json(
-      {
-        status: "error",
-        timestamp: new Date().toISOString(),
-        database: "disconnected",
-        email: {
-          resend: resendConfigured() ? "configured" : "missing",
-          from: emailFromConfigured() ? "configured" : "missing",
-        },
-        crons,
-        ged,
-        sirene,
-      },
-      { status: 503 }
-    )
+  // La lecture du catalogue vérifie à la fois la connexion et les colonnes attendues.
+  const probe = await readDatabaseHealth(inspectUserTitleQuestionnaireColumns)
+  if ("error" in probe) {
+    console.error("Health check failed:", probe.reason, probe.error)
+  } else if (probe.retried) {
+    console.warn("Health database pool timeout recovered on retry")
   }
+  const schemaReady = probe.titleQuestionnaireColumns === "ok"
+  return NextResponse.json({
+    status: schemaReady ? "ok" : "error",
+    timestamp: new Date().toISOString(),
+    ...("error" in probe
+      ? { database: "disconnected", databaseFailure: probe.reason, titleQuestionnaireColumns: "failed" }
+      : { database: "connected", titleQuestionnaireColumns: probe.titleQuestionnaireColumns }),
+    ...(probe.retried ? { databaseProbeRetried: true } : {}),
+    email: {
+      resend: resendConfigured() ? "configured" : "missing",
+      from: emailFromConfigured() ? "configured" : "missing",
+    },
+    crons,
+    ged,
+    sirene,
+  }, { status: schemaReady ? 200 : 503 })
 }
