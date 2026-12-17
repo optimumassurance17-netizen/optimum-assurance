@@ -79,7 +79,8 @@ assert.match(emptyProgrammatic, /<loc>https:\/\/www\.optimum-assurance\.fr<\/loc
 assert.equal(emptyProgrammatic.includes("/assurance-decennale/"), false)
 assert.throws(() => renderUrlset([]), /balise url/)
 
-const staticPaths = buildStaticSitemapEntries().map((entry) => new URL(entry.url).pathname)
+const staticUrls = buildStaticSitemapEntries().map((entry) => new URL(entry.url))
+const staticPaths = staticUrls.map(({ pathname }) => pathname)
 for (const required of [
   "/assurance-decennale",
   "/assurance-decennale/activites",
@@ -103,7 +104,7 @@ assert.deepEqual(
 )
 for (const { slug, path, etudePath } of ACTIVITES_SUR_ETUDE_SEO) {
   assert.equal(staticPaths.filter((entry) => entry === path).length, 1, `sitemap sans URL canonique unique : ${path}`)
-  assert.ok(!staticPaths.includes(etudePath), `URL de formulaire à paramètres dans le sitemap : ${etudePath}`)
+  assert.ok(!staticUrls.some(({ pathname, search }) => pathname + search === etudePath), `URL de formulaire à paramètres dans le sitemap : ${etudePath}`)
   assert.ok(!METIERS_SEO.some((entry) => entry.slug === slug), `collision avec une activité existante : ${slug}`)
 }
 
