@@ -32,7 +32,7 @@ Documentation de référence pour les parcours **dommage ouvrage (DO)** et **ass
 | 6. **Paiement** | `/paiement` | **Première échéance et frais applicables au dossier** en **carte bancaire (Mollie)** ; les échéances suivantes suivent le calendrier du contrat. |
 | 7. **Confirmation** | `/confirmation` | Attestation disponible lorsque le paiement est confirmé et les conditions du dossier sont remplies. |
 
-**Étude personnalisée** pour les profils hors tarification automatique, notamment certaines sinistralités ou activités non listées (`/etude/domaine`).
+**Étude personnalisée** pour les profils hors tarification automatique, notamment certaines sinistralités ou activités non listées (`/etude/domaine`). Le devis propose des liens directs pour déclarer la dératisation, la désinsectisation et le traitement des bois contre les termites et autres xylophages. Dans le formulaire, ces activités et les méthodes utilisées peuvent être cochées ensemble, sans tarif ni garantie automatiques. Les intitulés déjà tarifés restent inchangés.
 
 **Stepper UI** : Devis → Souscription → Compte → Signature → IBAN & SEPA → Paiement.
 

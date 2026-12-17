@@ -1,12 +1,40 @@
 "use client"
 
-import { useState } from "react"
+import { Suspense, useState, type FormEvent } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { Header } from "@/components/Header"
 import { ClientSpaceCreationPanel } from "@/components/ClientSpaceCreationPanel"
+import { ACTIVITES_SUR_ETUDE, METHODES_NUISIBLES_SUR_ETUDE } from "@/lib/activites-sur-etude"
 import { readResponseJson } from "@/lib/read-response-json"
 
 const MIN_DESCRIPTION = 20
+
+function ActivitesSurEtudeInputs() {
+  const activitePresaisie = useSearchParams()?.get("activite") ?? null
+  return (
+    <div key={activitePresaisie} className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-900">
+      <fieldset className="space-y-2">
+        <legend className="mb-2 font-semibold">Lutte contre les nuisibles et traitement des bois</legend>
+        {ACTIVITES_SUR_ETUDE.map(({ id, label, exemples }) => (
+          <label key={id} className="flex items-start gap-2">
+            <input type="checkbox" name="activiteSurEtude" value={id} defaultChecked={activitePresaisie === id} className="mt-1" />
+            <span>{label} <span className="text-slate-600">— {exemples}</span></span>
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="flex flex-wrap gap-x-4 gap-y-2">
+        <legend className="mb-2 font-semibold">Méthodes utilisées (facultatif)</legend>
+        {METHODES_NUISIBLES_SUR_ETUDE.map((methode) => (
+          <label key={methode} className="flex items-center gap-2">
+            <input type="checkbox" name="methodeNuisibles" value={methode} />
+            {methode}
+          </label>
+        ))}
+      </fieldset>
+    </div>
+  )
+}
 
 export default function EtudeDomainePage() {
   const [email, setEmail] = useState("")
@@ -20,16 +48,27 @@ export default function EtudeDomainePage() {
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (!email.trim() || !email.includes("@")) {
       setError("Veuillez entrer une adresse email valide.")
       return
     }
-    if (descriptionActivite.trim().length < MIN_DESCRIPTION) {
+    const formData = new FormData(e.currentTarget)
+    const activitesCochees = formData.getAll("activiteSurEtude")
+    const methodesCochees = formData.getAll("methodeNuisibles")
+    const activites = ACTIVITES_SUR_ETUDE.filter(({ id }) => activitesCochees.includes(id))
+    const methodes = METHODES_NUISIBLES_SUR_ETUDE.filter((methode) => methodesCochees.includes(methode))
+    const description = descriptionActivite.trim()
+    if (activites.length === 0 && description.length < MIN_DESCRIPTION) {
       setError(`Décrivez votre activité ou domaine en au moins ${MIN_DESCRIPTION} caractères pour que nous puissions étudier votre dossier.`)
       return
     }
+    const descriptionPourEtude = [
+      activites.length > 0 ? `Activités déclarées : ${activites.map(({ label }) => label).join(", ")}.` : "",
+      methodes.length > 0 ? `Méthodes utilisées : ${methodes.join(", ")}.` : "",
+      description,
+    ].filter(Boolean).join("\n")
     setError(null)
     setSubmitting(true)
     try {
@@ -43,7 +82,7 @@ export default function EtudeDomainePage() {
           siret: siret.replace(/\D/g, "").slice(0, 14) || undefined,
           data: {
             type: "domaine_non_liste",
-            descriptionActivite: descriptionActivite.trim(),
+            descriptionActivite: descriptionPourEtude,
             telephone: telephone.trim() || undefined,
             chiffreAffairesApprox: caNum != null && !Number.isNaN(caNum) && caNum > 0 ? caNum : undefined,
             commentaire: commentaire.trim() || undefined,
@@ -131,21 +170,25 @@ export default function EtudeDomainePage() {
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-5">
+            <Suspense fallback={null}>
+              <ActivitesSurEtudeInputs />
+            </Suspense>
             <div>
               <label htmlFor="desc" className="block text-sm font-medium text-black mb-2">
-                Décrivez votre activité ou métier <span className="text-[#2563eb]">*</span>
+                Décrivez votre activité ou métier
               </label>
               <textarea
                 id="desc"
                 value={descriptionActivite}
                 onChange={(e) => setDescriptionActivite(e.target.value)}
                 rows={5}
-                required
-                minLength={MIN_DESCRIPTION}
-                placeholder="Ex. : installation de panneaux solaires sur toiture, rénovation de monuments historiques, activité mixte gros œuvre / second œuvre…"
+                aria-describedby="desc-aide"
+                placeholder="Ex. : traitement de punaises de lit, intervention sur charpente, rénovation de monuments historiques…"
                 className="w-full border border-[#d4d4d4] rounded-xl px-4 py-3 focus:ring-2 focus:ring-[#2563eb]/50 focus:border-[#2563eb] outline-none bg-[#e4e4e4] text-[#0a0a0a] placeholder:text-[#404040]"
               />
-              <p className="text-xs text-[#333333] mt-1">Minimum {MIN_DESCRIPTION} caractères.</p>
+              <p id="desc-aide" className="text-xs text-[#333333] mt-1">
+                Si vous n’avez pas coché d’activité, saisissez au moins {MIN_DESCRIPTION} caractères.
+              </p>
             </div>
 
             <div>
