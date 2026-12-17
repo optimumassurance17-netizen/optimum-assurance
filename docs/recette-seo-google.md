@@ -7,6 +7,7 @@
 | Accueil | `/` |
 | Décennale et devis | `/assurance-decennale`, `/devis-assurance-decennale-en-ligne`, `/devis` |
 | Métiers | `/assurance-decennale/photovoltaique`, `/assurance-decennale/plombier`, `/assurance-decennale/electricien`, `/assurance-decennale/macon`, `/assurance-decennale/couvreur` |
+| Activités sur étude | `/assurance-decennale/deratisation`, `/assurance-decennale/desinsectisation`, `/assurance-decennale/traitement-des-bois` |
 | Responsabilité civile | `/devis/rcpro`, `/devis-rc-fabriquant` |
 | Dommages-ouvrage et devis | `/dommage-ouvrage`, `/devis-dommage-ouvrage` |
 | Assurance titre | `/assurance-titre` |
@@ -23,6 +24,8 @@ La TRC est une option du dossier dommages-ouvrage, pas une offre autonome. Aucun
 5. Pour les destinations prioritaires, ouvrir **Inspection de l’URL**, **Tester l’URL publiée**, contrôler l’indexabilité et la canonique, puis **Demander une indexation** après validation. Utiliser **Indexation des pages** pour surveiller les doublons, erreurs et exclusions ; ne pas demander l’indexation des variantes à paramètres, de l’espace client ou des résultats individuels.
 6. Contrôler les graphes avec le [validateur Schema.org](https://validator.schema.org/) et vérifier l’éligibilité des éléments compatibles dans le [test des résultats enrichis Google](https://search.google.com/test/rich-results). Un `Service` valide n’implique pas un résultat enrichi. Google choisit ses extraits et ses liens annexes.
 7. Relever clics, impressions et CTR par page et requête dans **Performances**. Dans **Signaux Web essentiels**, vérifier les mesures de terrain au 75e percentile (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1). Lighthouse mobile permet un diagnostic de laboratoire ; le TBT ne valide pas l’INP.
+
+Pour les activités sur étude, inspecter les trois fiches canoniques ci-dessus. Les liens `/etude/domaine?activite=…` servent à présélectionner une activité dans le formulaire et ne sont pas des URLs à soumettre.
 
 ## Propositions Google Ads (aucune campagne créée)
 

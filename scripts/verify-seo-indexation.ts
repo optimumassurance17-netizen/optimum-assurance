@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { ACTIVITES_SUR_ETUDE_SEO } from "../lib/activites-sur-etude-seo"
 import { ACTIVITE_CATALOGUE } from "../lib/decennale-activites-catalogue"
 import { DO_SEO } from "../lib/dommage-ouvrage-seo"
 import { METIERS_SEO } from "../lib/metiers-seo"
@@ -94,6 +95,16 @@ for (const required of [
   "/etude/domaine",
 ]) {
   assert.ok(staticPaths.includes(required), `sitemap statique sans ${required}`)
+}
+
+assert.deepEqual(
+  ACTIVITES_SUR_ETUDE_SEO.map(({ slug }) => slug),
+  ["deratisation", "desinsectisation", "traitement-des-bois"]
+)
+for (const { slug, path, etudePath } of ACTIVITES_SUR_ETUDE_SEO) {
+  assert.equal(staticPaths.filter((entry) => entry === path).length, 1, `sitemap sans URL canonique unique : ${path}`)
+  assert.ok(!staticPaths.includes(etudePath), `URL de formulaire à paramètres dans le sitemap : ${etudePath}`)
+  assert.ok(!METIERS_SEO.some((entry) => entry.slug === slug), `collision avec une activité existante : ${slug}`)
 }
 
 assert.equal(
