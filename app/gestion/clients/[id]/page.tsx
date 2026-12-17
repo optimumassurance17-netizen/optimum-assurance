@@ -959,6 +959,12 @@ export default function ClientDetailPage() {
           <div className="mb-4 space-y-3">
             <h1 className="text-xl font-semibold text-white">Fiche client</h1>
             <div className="flex flex-wrap gap-2 [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:text-left" role="toolbar" aria-label="Actions de la fiche client">
+              <Link
+                href={`/gestion/renouvellements-attestations?client=${encodeURIComponent(clientId)}`}
+                className="rounded-lg border border-blue-600 bg-blue-950 px-3 py-2 text-sm font-medium text-blue-100 hover:bg-blue-900"
+              >
+                Générer l’attestation de l’année suivante
+              </Link>
               <button
                 type="button"
                 onClick={async () => {

@@ -279,10 +279,38 @@ model DecennaleAnnualEdition {
   nextAttemptAt     DateTime @default(now())
   sentAt            DateTime?
   needsReview       Boolean  @default(false)
+  /// Null pour la campagne historique 2027 ; les nouvelles périodes sont datées explicitement.
+  periodStart       String?
+  periodEnd         String?
+  renewalEvidence   String?  @db.Text
+  contractNumber    String?
+  versions          DecennaleAnnualVersion[]
 
   @@unique([documentId, year])
   @@unique([contractKey, year])
   @@index([year, needsReview, sentAt, nextAttemptAt])
+}
+
+/// Les PDF émis et leurs QR restent identiques après correction ou changement de modèle.
+model DecennaleAnnualVersion {
+  id                 String                 @id @default(cuid())
+  editionId          String?
+  edition            DecennaleAnnualEdition? @relation(fields: [editionId], references: [id], onDelete: SetNull)
+  revision           Int
+  reference          String                 @unique
+  verificationToken  String                 @unique
+  pdf                Bytes
+  issuedAt           DateTime               @default(now())
+  issuedBy           String
+  correctionReason   String?
+  supersededAt       DateTime?
+  publishedAt        DateTime?
+  sendFirstAttemptAt DateTime?
+  lastSendAttemptAt  DateTime?
+  sentAt             DateTime?
+  recipient          String?
+
+  @@unique([editionId, revision])
 }
 
 model Payment {

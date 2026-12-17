@@ -33,7 +33,7 @@ async function updateCampaign(form: FormData) {
     }
     if (action === "remove") {
       const { count } = await prisma.decennaleAnnualEdition.deleteMany({
-        where: { documentId: id, year: ANNUAL_YEAR, firstAttemptAt: null },
+        where: { documentId: id, year: ANNUAL_YEAR, firstAttemptAt: null, periodStart: null },
       })
       success = count > 0
     }
@@ -48,6 +48,7 @@ const labels = {
   queued: "Programmé", sending: "Envoi en cours de vérification ou de réessai",
   sent: "Accepté par le service d’envoi", review: "Envoi à vérifier dans Resend",
   pdfReview: "Contrôle PDF en échec — aucun envoi",
+  renewal: "Géré dans le renouvellement annuel",
 }
 
 export default async function Attestations2027Page({ searchParams }: {
@@ -64,6 +65,7 @@ export default async function Attestations2027Page({ searchParams }: {
   return (
     <main className="mx-auto max-w-5xl space-y-5 px-4 py-8 text-slate-900">
       <Link href="/gestion" className="text-blue-700 underline">Retour à Gestion</Link>
+      <Link href="/gestion/renouvellements-attestations" className="block text-blue-700 underline">Renouvellement annuel des attestations</Link>
       <h1 className="text-2xl font-semibold">Attestations décennales 2027</h1>
       <p>Vérifiez la liste avant l’envoi. Les éditions autorisées sont envoyées automatiquement par e-mail à partir du 15 décembre 2026 si les échéances sont toujours à jour. Le numéro d’attestation est conservé.</p>
       <section aria-labelledby="surveillance-pdf" className="rounded-lg border p-4">
