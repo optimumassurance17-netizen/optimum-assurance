@@ -6,3 +6,10 @@ export const ACTIVITES_SUR_ETUDE = [
 ] as const
 
 export const METHODES_NUISIBLES_SUR_ETUDE = ["Pulvérisation chimique", "Vapeur", "Cryogénie"] as const
+
+// Un seul taux sur le CA annuel déclaré, même si plusieurs activités sont cochées.
+export const TAUX_ACTIVITES_SUR_ETUDE = 0.023
+export const TAUX_ACTIVITES_SUR_ETUDE_LIBELLE = new Intl.NumberFormat("fr-FR", {
+  style: "percent",
+  maximumFractionDigits: 1,
+}).format(TAUX_ACTIVITES_SUR_ETUDE)

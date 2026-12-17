@@ -5,20 +5,51 @@ import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { Header } from "@/components/Header"
 import { ClientSpaceCreationPanel } from "@/components/ClientSpaceCreationPanel"
-import { ACTIVITES_SUR_ETUDE, METHODES_NUISIBLES_SUR_ETUDE } from "@/lib/activites-sur-etude"
+import {
+  ACTIVITES_SUR_ETUDE,
+  METHODES_NUISIBLES_SUR_ETUDE,
+  TAUX_ACTIVITES_SUR_ETUDE,
+  TAUX_ACTIVITES_SUR_ETUDE_LIBELLE,
+} from "@/lib/activites-sur-etude"
 import { readResponseJson } from "@/lib/read-response-json"
 
 const MIN_DESCRIPTION = 20
+const formatEuros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" })
 
-function ActivitesSurEtudeInputs() {
+type ActiviteSurEtudeId = (typeof ACTIVITES_SUR_ETUDE)[number]["id"]
+type ChiffreAffairesProps = {
+  caSaisi: string
+  caAnnuel: number | undefined
+  setCaSaisi: (valeur: string) => void
+}
+
+function ActivitesSurEtudeInputs(props: ChiffreAffairesProps) {
   const activitePresaisie = useSearchParams()?.get("activite") ?? null
+  const activiteInitiale = ACTIVITES_SUR_ETUDE.find(({ id }) => id === activitePresaisie)?.id
+  return <ActivitesSurEtudeChoix key={activiteInitiale} activiteInitiale={activiteInitiale} {...props} />
+}
+
+function ActivitesSurEtudeChoix({ activiteInitiale, caAnnuel, caSaisi, setCaSaisi }: ChiffreAffairesProps & {
+  activiteInitiale: ActiviteSurEtudeId | undefined
+}) {
+  const [activites, setActivites] = useState<ActiviteSurEtudeId[]>(activiteInitiale ? [activiteInitiale] : [])
   return (
-    <div key={activitePresaisie} className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-900">
+    <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-900">
       <fieldset className="space-y-2">
         <legend className="mb-2 font-semibold">Lutte contre les nuisibles et traitement des bois</legend>
         {ACTIVITES_SUR_ETUDE.map(({ id, label, exemples }) => (
           <label key={id} className="flex items-start gap-2">
-            <input type="checkbox" name="activiteSurEtude" value={id} defaultChecked={activitePresaisie === id} className="mt-1" />
+            <input
+              type="checkbox"
+              name="activiteSurEtude"
+              value={id}
+              checked={activites.includes(id)}
+              onChange={(e) => {
+                const checked = e.target.checked
+                setActivites((actuelles) => checked ? [...actuelles, id] : actuelles.filter((actuelle) => actuelle !== id))
+              }}
+              className="mt-1"
+            />
             <span>{label} <span className="text-slate-600">— {exemples}</span></span>
           </label>
         ))}
@@ -32,6 +63,31 @@ function ActivitesSurEtudeInputs() {
           </label>
         ))}
       </fieldset>
+      <div>
+        <label htmlFor="ca-domaine" className="block text-sm font-medium text-black mb-2">
+          Chiffre d&apos;affaires annuel estimé (€) <span className="text-[#333333] font-normal">(facultatif)</span>
+        </label>
+        <input
+          id="ca-domaine"
+          type="text"
+          inputMode="numeric"
+          value={caSaisi}
+          onChange={(e) => setCaSaisi(e.target.value.replace(/[^\d\s]/g, ""))}
+          placeholder="Ex. 120000"
+          className="w-full border border-[#d4d4d4] rounded-xl px-4 py-3 focus:ring-2 focus:ring-[#2563eb]/50 focus:border-[#2563eb] outline-none bg-[#e4e4e4] text-[#0a0a0a]"
+        />
+      </div>
+      {activites.length > 0 && (
+        <div className="border-t border-slate-200 pt-3">
+          <p>Tarif indicatif : {TAUX_ACTIVITES_SUR_ETUDE_LIBELLE} du chiffre d&apos;affaires annuel, appliqué une seule fois.</p>
+          <p role="status" className="mt-1 font-semibold">
+            {caAnnuel === undefined
+              ? "Renseignez votre chiffre d’affaires pour obtenir une estimation."
+              : `Estimation annuelle : ${formatEuros.format(caAnnuel * TAUX_ACTIVITES_SUR_ETUDE)}`}
+          </p>
+          <p className="mt-1 text-slate-600">Le devis définitif et les garanties sont soumis à étude.</p>
+        </div>
+      )}
     </div>
   )
 }
@@ -47,6 +103,8 @@ export default function EtudeDomainePage() {
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const caSaisi = Number(chiffreAffairesApprox.replace(/\s/g, ""))
+  const caAnnuel = Number.isSafeInteger(caSaisi) && caSaisi > 0 ? caSaisi : undefined
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -72,7 +130,6 @@ export default function EtudeDomainePage() {
     setError(null)
     setSubmitting(true)
     try {
-      const caNum = chiffreAffairesApprox.trim() ? Number(chiffreAffairesApprox.replace(/\s/g, "")) : undefined
       const res = await fetch("/api/etude", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -84,7 +141,7 @@ export default function EtudeDomainePage() {
             type: "domaine_non_liste",
             descriptionActivite: descriptionPourEtude,
             telephone: telephone.trim() || undefined,
-            chiffreAffairesApprox: caNum != null && !Number.isNaN(caNum) && caNum > 0 ? caNum : undefined,
+            chiffreAffairesApprox: caAnnuel,
             commentaire: commentaire.trim() || undefined,
           },
         }),
@@ -171,7 +228,7 @@ export default function EtudeDomainePage() {
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <Suspense fallback={null}>
-              <ActivitesSurEtudeInputs />
+              <ActivitesSurEtudeInputs caSaisi={chiffreAffairesApprox} setCaSaisi={setChiffreAffairesApprox} caAnnuel={caAnnuel} />
             </Suspense>
             <div>
               <label htmlFor="desc" className="block text-sm font-medium text-black mb-2">
@@ -246,21 +303,6 @@ export default function EtudeDomainePage() {
                   className="w-full border border-[#d4d4d4] rounded-xl px-4 py-3 focus:ring-2 focus:ring-[#2563eb]/50 focus:border-[#2563eb] outline-none bg-[#e4e4e4] text-[#0a0a0a] font-mono"
                 />
               </div>
-            </div>
-
-            <div>
-              <label htmlFor="ca-domaine" className="block text-sm font-medium text-black mb-2">
-                Chiffre d&apos;affaires annuel estimé (€) <span className="text-[#333333] font-normal">(facultatif)</span>
-              </label>
-              <input
-                id="ca-domaine"
-                type="text"
-                inputMode="numeric"
-                value={chiffreAffairesApprox}
-                onChange={(e) => setChiffreAffairesApprox(e.target.value.replace(/[^\d\s]/g, ""))}
-                placeholder="Ex. 120000"
-                className="w-full border border-[#d4d4d4] rounded-xl px-4 py-3 focus:ring-2 focus:ring-[#2563eb]/50 focus:border-[#2563eb] outline-none bg-[#e4e4e4] text-[#0a0a0a]"
-              />
             </div>
 
             <div>
