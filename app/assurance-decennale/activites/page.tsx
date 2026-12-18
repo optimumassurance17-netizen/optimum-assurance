@@ -4,6 +4,7 @@ import { Header } from "@/components/Header"
 import { Breadcrumb } from "@/components/Breadcrumb"
 import { ActivitesCatalogueList } from "@/components/ActivitesCatalogueList"
 import { ACTIVITES_AVEC_TARIFS } from "@/lib/activites-btp"
+import { ACTIVITES_SUR_ETUDE_SEO } from "@/lib/activites-sur-etude-seo"
 import {
   ACTIVITE_CATALOGUE,
   activiteAnchorId,
@@ -120,6 +121,21 @@ export default function ActivitesDecennalePage() {
           </Link>
           .
         </p>
+
+        <section id="activites-sur-etude" className="mb-10 scroll-mt-24 rounded-2xl border border-blue-200 bg-blue-50 p-6">
+          <h2 className="mb-3 text-xl font-bold text-slate-950">Nuisibles et traitement des bois : activités sur étude</h2>
+          <p className="mb-3 text-sm text-slate-800">
+            Consultez les fiches pour préparer votre demande. Ces fiches ne remplacent pas les intitulés du tarificateur.
+          </p>
+          <ul className="space-y-2 text-sm text-slate-800">
+            {ACTIVITES_SUR_ETUDE_SEO.map(({ id, path, label, exemples }) => (
+              <li key={id}>
+                <Link href={path} className="font-semibold text-blue-700 hover:underline">{label}</Link>
+                {" — "}{exemples}
+              </li>
+            ))}
+          </ul>
+        </section>
 
         <section className="mb-10 rounded-2xl border border-[#e5e5e5] bg-white p-6">
           <h2 className="text-xl font-bold text-[#0a0a0a] mb-3">Exclusions communes à toutes les activités</h2>
