@@ -130,5 +130,5 @@ export async function completeExistingDecennaleSignature(input: {
       details: JSON.stringify({ signatureRequestId: pending.signatureRequestId, documentHash: proof.documentHash, signedAt }),
     } })
   })
-  return { documentHash: proof.documentHash, signedDocumentUrl: `/api/contracts/${encodeURIComponent(data.insuranceContractId)}/pdf/quote?download=1` }
+  return { documentHash: proof.documentHash, signedDocumentUrl: `/api/contracts/${encodeURIComponent(data.insuranceContractId)}/pdf/quote?download=1&connexion=1` }
 }

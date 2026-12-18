@@ -12,7 +12,7 @@ async function login(request: APIRequestContext, email: string, password: string
   expect((await (await request.get("/api/auth/session")).json()).user?.email).toBe(email)
 }
 
-test("Gestion envoie et relance la signature d’un contrat existant sans mandat ni doublon", async ({ page, playwright, baseURL }) => {
+test("Gestion envoie et relance la signature d’un contrat existant sans mandat ni doublon", async ({ page, request, playwright, baseURL }) => {
   test.setTimeout(60_000)
   const db = new PrismaClient()
   const ref = randomUUID()
@@ -71,10 +71,14 @@ test("Gestion envoie et relance la signature d’un contrat existant sans mandat
     expect(newRequestId).not.toBe(requestId)
     expect(await db.pendingSignature.count({ where: { userId: user.id } })).toBe(1)
     expect((await client.get(`/api/sign/local-pdf/${requestId}`)).status()).toBe(404)
-    const completed = await client.post("/api/sign", { data: { ...signing, documentId: newRequestId } })
+    const completed = await request.post("/api/sign", { data: { ...signing, documentId: newRequestId } })
     expect(completed.status(), await completed.text()).toBe(200)
     const signed = await completed.json()
     expect(signed.signedDocumentUrl).toContain(`/api/contracts/${contract.id}/pdf/quote`)
+    const guestDownload = await request.get(signed.signedDocumentUrl, { maxRedirects: 0 })
+    const loginUrl = new URL(guestDownload.headers().location, baseURL)
+    expect(loginUrl.pathname).toBe("/connexion")
+    expect(loginUrl.searchParams.get("callbackUrl")).toBe(`/api/contracts/${contract.id}/pdf/quote?download=1`)
     const pdf = await client.get(signed.signedDocumentUrl)
     expect(pdf.headers()["content-type"]).toBe("application/pdf")
     expect(pdf.headers()["content-disposition"]).toContain("contrat-signe.pdf")

@@ -60,6 +60,7 @@ export default async function SignDocumentPage({ params, searchParams }: PagePro
         documentId={preview.documentId}
         documentSignedUrl={`/api/sign/local-pdf/${preview.documentId}`}
         afterSignRedirect={afterSignRedirect}
+        signedPdfRequiresAccount={preview.existingDecennaleContract}
         notice={signaturePageNotice(afterSignRedirect)}
       />
     </main>

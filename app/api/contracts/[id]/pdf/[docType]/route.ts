@@ -64,6 +64,14 @@ export async function GET(
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
+      if (request.nextUrl.searchParams.get("connexion") === "1") {
+        const { id, docType } = await params
+        if (docType === "quote") {
+          const login = new URL("/connexion", request.nextUrl)
+          login.searchParams.set("callbackUrl", `/api/contracts/${encodeURIComponent(id)}/pdf/quote?download=1`)
+          return NextResponse.redirect(login, { headers: { "Cache-Control": "private, no-store" } })
+        }
+      }
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
     }
 

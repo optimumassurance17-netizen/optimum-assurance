@@ -26,11 +26,12 @@ type Props = {
   documentSignedUrl: string
   /** Après succès, redirection (chemin interne) au lieu de l’écran de téléchargement seul. */
   afterSignRedirect?: string
+  signedPdfRequiresAccount?: boolean
   /** Mention affichée au-dessus du document à signer. */
   notice?: string
 }
 
-export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRedirect, notice }: Props) {
+export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRedirect, signedPdfRequiresAccount, notice }: Props) {
   const sigRef = useRef<SignatureCanvasHandle>(null)
   const [email, setEmail] = useState("")
   const [agreed, setAgreed] = useState(false)
@@ -107,11 +108,13 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
       <div className="rounded-2xl border border-emerald-200 bg-emerald-50/90 p-8 shadow-sm">
         <h2 className="text-xl font-bold text-emerald-900">Document signé</h2>
         <p className="mt-2 text-sm text-emerald-900/90">
-          Votre signature a été enregistrée. Vous pouvez télécharger le PDF signé.
+          Votre signature a été enregistrée. {signedPdfRequiresAccount
+            ? "Connectez-vous à votre compte client pour télécharger le PDF signé."
+            : "Vous pouvez télécharger le PDF signé."}
         </p>
         <a
           href={successUrl}
-          download
+          download={signedPdfRequiresAccount ? undefined : true}
           className="mt-6 inline-flex items-center justify-center rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-800"
         >
           Télécharger le PDF signé
