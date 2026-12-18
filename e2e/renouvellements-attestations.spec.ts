@@ -19,7 +19,7 @@ test("les renouvellements ne sont ni interrogeables ni modifiables sans accès G
   expect((await request.post(endpoint, { data: { action: "batch" } })).status()).toBe(403)
 })
 
-test("Gestion confirme, prévisualise et génère un lot ; seuls les clients concernés accèdent aux PDF", async ({ page, playwright, baseURL }) => {
+test("Chaque fiche donne accès au renouvellement ; Gestion génère individuellement et par lot", async ({ page, playwright, baseURL }) => {
   test.setTimeout(110_000)
   const adminEmail = process.env.E2E_ADMIN_EMAIL
   const adminPassword = process.env.E2E_ADMIN_PASSWORD
@@ -29,6 +29,8 @@ test("Gestion confirme, prévisualise et génère un lot ; seuls les clients con
   const inDecember = calendarDateInParis(now).slice(5, 7) === "12"
   const next = nextCertificateYear(now)
   const period = annualCertificatePeriod(inDecember ? next : next - 1)
+  const shortcutYear = next === 2027 || next === 2028 ? 2027 : next
+  const shortcutLabel = shortcutYear === 2027 ? "Générer l’attestation 2027" : "Générer l’attestation de l’année suivante"
   const paidAt = new Date(`${period.year - 1}-12-01T00:00:00Z`)
   const userIds: string[] = []
   const customer = await playwright.request.newContext({ baseURL })
@@ -69,30 +71,54 @@ test("Gestion confirme, prévisualise et génère un lot ; seuls les clients con
   try {
     const first = await seed("Client annuel fictif A")
     const second = await seed("Client annuel fictif B")
+    const third = await seed("Client annuel fictif C")
     const blocked = await seed("Client annuel fictif suspendu", "suspendu")
+    const withoutAttestation = await prisma.user.create({ data: {
+      email: `${randomUUID()}@example.test`, passwordHash: "fixture", raisonSociale: "Client fictif sans attestation",
+    } })
+    userIds.push(withoutAttestation.id)
     await login(page.request, adminEmail!, adminPassword!)
     await page.addInitScript(() => localStorage.setItem("optimum-cookies-consent", "1"))
-    await page.goto(`/gestion/renouvellements-attestations?client=${first.user.id}`)
+    await page.goto(`/gestion/clients/${withoutAttestation.id}`)
+    await page.getByRole("link", { name: shortcutLabel, exact: true }).click()
+    await expect(page.getByLabel("Année")).toHaveValue(String(shortcutYear))
+    await expect(page.getByText("Génération impossible : aucune attestation décennale générale d’origine à renouveler pour cette sélection.")).toBeVisible()
+
+    await page.goto(`/gestion/clients/${first.user.id}`)
+    const shortcut = page.getByRole("link", { name: shortcutLabel, exact: true })
+    if (shortcutYear === 2027) {
+      await expect(shortcut).toHaveAttribute("href", `/gestion/renouvellements-attestations?client=${first.user.id}&year=2027`)
+    }
+    await shortcut.click()
     await expect(page.getByRole("heading", { name: "Renouvellement annuel des attestations" })).toBeVisible()
-    if (!inDecember) await page.getByLabel("Année").selectOption(String(period.year))
+    await expect(page.getByLabel("Année")).toHaveValue(String(shortcutYear))
+    await expect(page.getByLabel("Début de validité")).toHaveValue(`${shortcutYear}-01-01`)
+    await expect(page.getByLabel("Fin de validité")).toHaveValue(`${shortcutYear}-12-31`)
+    if (shortcutYear !== period.year) await page.getByLabel("Année").selectOption(String(period.year))
     await page.getByRole("button", { name: "Prévisualiser le PDF" }).click()
+    const generate = page.getByRole("button", { name: `Générer l’attestation ${period.year}`, exact: true })
+    await expect(generate).toHaveCount(0)
     await expect(page.getByTitle("Aperçu de l’attestation annuelle")).toBeVisible({ timeout: 20_000 })
     await page.getByRole("button", { name: "Fermer l’aperçu" }).click()
     await page.getByRole("button", { name: "Enregistrer la confirmation assureur" }).click()
     await page.getByLabel(/référence de l’accord de l’assureur/i).fill("Accord fictif A — maintien des garanties")
     await page.getByRole("button", { name: "Confirmer", exact: true }).click()
     await expect(page.getByText("Confirmation assureur enregistrée.")).toBeVisible()
-    const confirmation = await page.request.post(endpoint, { data: {
-      action: "confirm", documentId: second.attestation.id, period, evidence: "Accord fictif B — maintien des garanties",
-    } })
-    expect(await confirmation.json()).toMatchObject({ ok: true })
+    await generate.click()
+    await expect(page.getByText("Attestation générée et archivée.")).toBeVisible()
+    for (const candidate of [second, third]) {
+      const confirmation = await page.request.post(endpoint, { data: {
+        action: "confirm", documentId: candidate.attestation.id, period, evidence: "Accord fictif — maintien des garanties",
+      } })
+      expect(await confirmation.json()).toMatchObject({ ok: true })
+    }
     const batch = await page.request.post(endpoint, { data: {
-      action: "batch", ids: [first.attestation.id, second.attestation.id, blocked.attestation.id, first.attestation.id],
+      action: "batch", ids: [first.attestation.id, second.attestation.id, third.attestation.id, blocked.attestation.id, first.attestation.id],
       period, publish: true, send: false,
     } })
     const result = await batch.json()
-    expect(result).toMatchObject({ generated: 2, existing: 0, sent: 0, blocked: 1, errors: 0 })
-    expect(result.rows).toHaveLength(3)
+    expect(result).toMatchObject({ generated: 2, existing: 1, sent: 0, blocked: 1, errors: 0 })
+    expect(result.rows).toHaveLength(4)
     const batchSend = await page.request.post(endpoint, { data: {
       action: "batch", ids: [first.attestation.id, second.attestation.id], period, publish: true, send: true,
     } })

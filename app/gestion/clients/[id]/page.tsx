@@ -51,6 +51,7 @@ import { isPerDocumentDevisEditionType } from "@/lib/devis-edition"
 import { frenchStatusLabel } from "@/lib/status-labels"
 import { QUOTE_EXPIRED_ERROR, isDisplayedQuoteExpired } from "@/lib/quote-validity"
 import { isReplacedDecennaleQuote } from "@/lib/decennale-quote-replacement-rules"
+import { nextCertificateYear } from "@/lib/annual-certificate-period"
 
 function prettyQuestionnaireJson(raw: string | null | undefined): string {
   if (!raw?.trim()) return ""
@@ -946,6 +947,10 @@ export default function ClientDetailPage() {
     }
   }
 
+  const nextAnnualYear = nextCertificateYear()
+  const offer2027 = nextAnnualYear === 2027 || nextAnnualYear === 2028
+  const annualRenewalsHref = `/gestion/renouvellements-attestations?client=${encodeURIComponent(clientId)}`
+
   return (
     <main className="gestion-app min-h-screen bg-[#1a1a1a] text-gray-200">
       <header className="border-b border-gray-700 px-6 py-4">
@@ -960,10 +965,10 @@ export default function ClientDetailPage() {
             <h1 className="text-xl font-semibold text-white">Fiche client</h1>
             <div className="flex flex-wrap gap-2 [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:text-left" role="toolbar" aria-label="Actions de la fiche client">
               <Link
-                href={`/gestion/renouvellements-attestations?client=${encodeURIComponent(clientId)}`}
+                href={offer2027 ? `${annualRenewalsHref}&year=2027` : annualRenewalsHref}
                 className="rounded-lg border border-blue-600 bg-blue-950 px-3 py-2 text-sm font-medium text-blue-100 hover:bg-blue-900"
               >
-                Générer l’attestation de l’année suivante
+                {offer2027 ? "Générer l’attestation 2027" : "Générer l’attestation de l’année suivante"}
               </Link>
               <button
                 type="button"

@@ -19,10 +19,10 @@ const endpoint = "/api/gestion/renouvellements-attestations"
 const button = "rounded-lg border border-blue-700 px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50"
 const field = "rounded-lg border border-slate-400 px-2 py-1 text-slate-950"
 
-export function AnnualCertificateRenewalPanel({ clientId, nextYear }: { clientId?: string; nextYear: number }) {
-  const [year, setYear] = useState(nextYear)
-  const [start, setStart] = useState(`${nextYear}-01-01`)
-  const [end, setEnd] = useState(`${nextYear}-12-31`)
+export function AnnualCertificateRenewalPanel({ clientId, nextYear, initialYear }: { clientId?: string; nextYear: number; initialYear: number }) {
+  const [year, setYear] = useState(initialYear)
+  const [start, setStart] = useState(`${initialYear}-01-01`)
+  const [end, setEnd] = useState(`${initialYear}-12-31`)
   const [after, setAfter] = useState("")
   const [reload, setReload] = useState(0)
   const [listing, setListing] = useState<Listing>()
@@ -140,7 +140,7 @@ export function AnnualCertificateRenewalPanel({ clientId, nextYear }: { clientId
         </section>
       )}
       {!listing && !error && <p role="status">Recherche des contrats…</p>}
-      {listing?.rows.length === 0 && <p>Aucune attestation décennale générale d’origine à renouveler pour cette sélection.</p>}
+      {listing?.rows.length === 0 && <p>Génération impossible : aucune attestation décennale générale d’origine à renouveler pour cette sélection.</p>}
       <ul className="space-y-3">
         {listing?.rows.map((row) => {
           const latest = row.versions[0]
@@ -161,7 +161,7 @@ export function AnnualCertificateRenewalPanel({ clientId, nextYear }: { clientId
                 {!row.confirmed && <button type="button" className={button} disabled={busy} onClick={() => {
                   setEditionInput({ id: row.id, action: "confirm" }); setDetails("")
                 }}>Enregistrer la confirmation assureur</button>}
-                {row.confirmed && !latest && <button type="button" className={button} disabled={busy} onClick={() => void submit("issue", { documentId: row.id })}>Générer l’attestation</button>}
+                {row.confirmed && !latest && <button type="button" className={button} disabled={busy} onClick={() => void submit("issue", { documentId: row.id })}>Générer l’attestation {year}</button>}
                 {latest && <>
                   {!latest.publishedAt && <button type="button" className={button} disabled={busy} onClick={() => void submit("publish", { versionId: latest.id })}>Publier dans l’espace client</button>}
                   {!latest.sentAt && <button type="button" className={button} disabled={busy} onClick={() => {
