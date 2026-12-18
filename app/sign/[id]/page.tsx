@@ -30,7 +30,6 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 export default async function SignDocumentPage({ params, searchParams }: PageProps) {
   const { id } = await params
   const sp = await searchParams
-  const afterSignRedirect = normalizeInternalNext(sp.next)
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
 
   const preview = await resolveSignPreview(id)
@@ -49,6 +48,8 @@ export default async function SignDocumentPage({ params, searchParams }: PagePro
     )
   }
 
+  // La signature d’un contrat existant s’arrête au reçu, même si le lien comporte un ancien `next`.
+  const afterSignRedirect = preview.existingDecennaleContract ? undefined : normalizeInternalNext(sp.next)
   return (
     <main className="mx-auto max-w-4xl px-4 py-10">
       <header className="mb-8">

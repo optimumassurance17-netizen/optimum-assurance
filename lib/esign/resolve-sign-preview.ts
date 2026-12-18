@@ -7,9 +7,10 @@ import {
 } from "@/lib/esign/local-signature-fallback"
 import { prisma } from "@/lib/prisma"
 import { isQuoteExpired } from "@/lib/quote-validity"
+import { isExistingDecennaleSignature } from "@/lib/esign/existing-decennale-signature-data"
 
 export type SignPreview =
-  | { kind: "local"; documentId: string }
+  | { kind: "local"; documentId: string; existingDecennaleContract?: true }
   | { kind: "expired" }
   | { kind: "missing" }
 
@@ -34,5 +35,5 @@ export async function resolveSignPreview(id: string): Promise<SignPreview> {
     return { kind: "missing" }
   }
   if (isQuoteExpired(pending.createdAt)) return { kind: "expired" }
-  return { kind: "local", documentId: id }
+  return { kind: "local", documentId: id, ...(isExistingDecennaleSignature(pendingData) ? { existingDecennaleContract: true } : {}) }
 }

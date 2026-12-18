@@ -50,6 +50,7 @@ import { MANUAL_ATTESTATION_UNAVAILABLE } from "@/lib/manual-contract-activation
 import { PdfValidationError } from "@/lib/pdf/errors"
 import { SignedPdfUnavailableError } from "@/lib/esign/read-signed-pdf"
 import { asJsonObject } from "@/lib/json-object"
+import { LOCAL_DOCUMENT_KEY_PREFIX, LOCAL_SIGNED_DOCUMENT_TYPE, readContractObject } from "@/lib/esign/local-signature-fallback"
 
 type ContractForPdf = InsuranceContract & { manualActivation?: { effectiveDate: Date } | null }
 
@@ -217,8 +218,6 @@ async function generateSimpleInvoicePdf(c: ContractForPdf): Promise<Uint8Array> 
 export type DocPdfType = "quote" | "fic" | "policy" | "certificate" | "invoice" | "schedule"
 
 async function loadSignedQuotePdfBytes(storageKey: string, contract: ContractForPdf): Promise<Uint8Array> {
-  const { LOCAL_DOCUMENT_KEY_PREFIX, LOCAL_SIGNED_DOCUMENT_TYPE, readContractObject } =
-    await import("@/lib/esign/local-signature-fallback")
   if (storageKey.startsWith(LOCAL_DOCUMENT_KEY_PREFIX)) {
     const { readSignedPdf } = await import("@/lib/esign/read-signed-pdf")
     const id = storageKey.slice(LOCAL_DOCUMENT_KEY_PREFIX.length).trim()
@@ -236,7 +235,7 @@ async function loadSignedQuotePdfBytes(storageKey: string, contract: ContractFor
     const context = asJsonObject(stored?.context)
     if (contract.productType === "do"
       ? stored?.insuranceContractId !== contract.id
-      : contract.manualActivation && context.contractNumber !== contract.contractNumber) {
+      : (contract.manualActivation || contract.productType === "decennale") && context.contractNumber !== contract.contractNumber) {
       throw new SignedPdfUnavailableError()
     }
     return readSignedPdf(stored)
@@ -299,6 +298,15 @@ function toAssuranceTitreDossierData(c: ContractForPdf) {
   } as const
 }
 
+export function renderExistingDecennaleContractForSignature(c: InsuranceContract): Promise<Uint8Array> {
+  const data = contractToInsuranceData(c)
+  return generateDecennaleQuotePolicyBundle({
+    ...data,
+    startDate: c.validFrom ? isoToFrenchDate(calendarDateInParis(c.validFrom)) : "À confirmer avant la prise d’effet",
+    endDate: c.validUntil ? isoToFrenchDate(calendarDateInParis(c.validUntil)) : "À confirmer avant la prise d’effet",
+  }, "signature")
+}
+
 export async function renderContractPdf(c: ContractForPdf, docType: DocPdfType): Promise<Uint8Array> {
   const manualCoverage = Boolean(c.manualActivation)
   if (docType === "schedule") {
@@ -319,7 +327,8 @@ export async function renderContractPdf(c: ContractForPdf, docType: DocPdfType):
   if (docType === "quote") {
     const signedKey = c.signedQuoteStorageKey?.trim()
     if (manualCoverage && !signedKey) throw new SignedPdfUnavailableError()
-    if (signedKey && (manualCoverage || c.productType === "do" || c.productType === "rc_fabriquant" || c.productType === "assurance_titre")) {
+    if (signedKey && (manualCoverage || c.productType === "do" || c.productType === "rc_fabriquant" || c.productType === "assurance_titre" ||
+      (c.productType === "decennale" && signedKey.startsWith(LOCAL_DOCUMENT_KEY_PREFIX)))) {
       return loadSignedQuotePdfBytes(signedKey, c)
     }
     if (c.productType === "rc_fabriquant") {

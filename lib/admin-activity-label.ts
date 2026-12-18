@@ -23,6 +23,8 @@ const ACTION_LABELS: Record<string, string> = {
   signature_relance_manuelle: "Signature électronique relancée",
   cron_signature_reminder_client_sent: "Rappel de signature envoyé",
   signature_send_from_devis: "Invitation de signature envoyée",
+  signature_contrat_existant_ouverte: "Signature du contrat existant ouverte",
+  signature_contrat_existant_invitation: "Envoi de l’invitation à signer le contrat existant",
   pending_signature_cancelled: "Demande de signature annulée",
   crm_suivi_updated: "Suivi CRM modifié",
   crm_do_request_created: "Nouvelle demande dommages-ouvrage enregistrée",

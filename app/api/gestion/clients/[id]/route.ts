@@ -104,6 +104,12 @@ async function fetchClientInsuranceContracts(userId: string) {
       projectName: true,
       projectAddress: true,
       constructionNature: true,
+      actionLogs: {
+        where: { action: "signature_contrat_existant_terminee" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { createdAt: true },
+      },
       storedDocuments: {
         where: { type: "certificate" },
         take: 1,
@@ -564,7 +570,9 @@ export async function GET(
     ])
     const signature = describeClientSignature({
       documents,
-      insuranceContracts,
+      insuranceContracts: insuranceContracts
+        .filter((contract) => contract.productType !== "decennale" || contract.signedQuoteStorageKey?.trim())
+        .map((contract) => ({ ...contract, createdAt: contract.actionLogs[0]?.createdAt ?? contract.createdAt })),
       pending: pendingSignatures,
       siteUrl: SITE_URL,
       reminderLogs: signatureReminderLogs,
@@ -623,7 +631,7 @@ export async function GET(
       documentRequests,
       legacyDecennaleContracts,
       insuranceContracts: insuranceContracts.map(({
-        storedDocuments, paidAt, validFrom, insurerValidatedAt, signedQuoteStorageKey, manualActivation, ...contract
+        storedDocuments, paidAt, validFrom, insurerValidatedAt, signedQuoteStorageKey, manualActivation, actionLogs: _actionLogs, ...contract
       }) => {
         const activationStatus = isInsurancePlatformProductType(contract.productType) &&
           (contract.status === CONTRACT_STATUS.approved || contract.status === CONTRACT_STATUS.paid)

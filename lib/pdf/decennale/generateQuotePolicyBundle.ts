@@ -14,7 +14,7 @@ import { createPrintFlow } from "../shared/printFlow"
 import { QUOTE_VALIDITY_DAYS } from "@/lib/quote-validity"
 import { MANUAL_POLICY_COPY } from "@/lib/manual-contract-activation-presentation"
 
-export type DecennaleQuotePolicyBundleMode = "proposition" | "contrat"
+export type DecennaleQuotePolicyBundleMode = "proposition" | "contrat" | "signature"
 
 /**
  * PDF unique : devis décennale + conditions particulières.
@@ -32,12 +32,14 @@ export async function generateDecennaleQuotePolicyBundle(
   const accelerantLogo = await loadAccelerantLogoImage(pdfDoc)
 
   const layout = { pdf: pdfDoc, font, bold: fontBold, logo: accelerantLogo }
+  const toSign = mode === "signature"
+  const contractDocument = mode !== "proposition"
   const devisTitle =
-    mode === "contrat"
+    contractDocument
       ? "CONTRAT D’ASSURANCE — Responsabilité civile décennale"
       : "DEVIS — Assurance responsabilité civile décennale"
   const devisSub =
-    mode === "contrat"
+    contractDocument
       ? "Document unique : devis et conditions particulières"
       : "Assurance décennale professionnelle"
 
@@ -54,7 +56,7 @@ export async function generateDecennaleQuotePolicyBundle(
   devis.text(data.address, { gap: 12 })
   devis.heading("Activités déclarées")
   devis.text(data.activities!.join(", "), { gap: 12 })
-  devis.heading("Prime TTC (indicative)")
+  devis.heading(toSign ? "Prime annuelle TTC" : "Prime TTC (indicative)")
   devis.text(formatEuro(data.premium), { size: 12, bold: true, gap: 8, color: PDF_COLORS.primary })
 
   if (mode === "proposition") {
@@ -62,7 +64,8 @@ export async function generateDecennaleQuotePolicyBundle(
     devis.text("Devis non contractuel soumis à validation assureur.", { bold: true, gap: 12, color: PDF_COLORS.primary })
   } else {
     devis.text(
-      manualCoverage ? MANUAL_POLICY_COPY
+      toSign ? "Contrat présenté à la signature. La signature seule ne vaut ni prise d’effet des garanties, ni encaissement, ni autorisation de prélèvement."
+        : manualCoverage ? MANUAL_POLICY_COPY
         : "Le présent document matérialise le contrat d’assurance souscrit ; il s’applique conjointement aux conditions générales, sous réserve de la prise d’effet et du paiement conforme aux modalités convenues.",
       { bold: true, gap: 12, color: PDF_COLORS.primary }
     )
@@ -75,10 +78,10 @@ export async function generateDecennaleQuotePolicyBundle(
   )
 
   const cpTitle =
-    mode === "contrat"
+    contractDocument
       ? "CONDITIONS PARTICULIÈRES — Assurance décennale (contrat)"
       : "CONDITIONS PARTICULIÈRES — Assurance décennale"
-  const cpSub = mode === "contrat" ? "Intégrées au document unique avec le devis" : "Contrat RC décennale"
+  const cpSub = contractDocument ? "Intégrées au document unique avec le devis" : "Contrat RC décennale"
 
   const conditions = createPrintFlow({ ...layout, title: cpTitle, reference: cpSub })
   conditions.text(`Contrat N° ${data.contractNumber}`, { size: 11, bold: true })
@@ -90,12 +93,12 @@ export async function generateDecennaleQuotePolicyBundle(
     "Optimum Courtage agit par délégation de Accelerant Insurance.",
     `Assuré : ${data.clientName}${data.siret ? ` — SIRET ${data.siret}` : ""}.`,
     `Adresse : ${data.address}.`,
-    `Période : du ${data.startDate} au ${data.endDate}.`,
+    ...(toSign ? [`Date de prise d’effet : ${data.startDate}.`, `Échéance : ${data.endDate}.`] : [`Période : du ${data.startDate} au ${data.endDate}.`]),
     `Activités garanties : ${data.activities!.join(", ")}.`,
     `Prime annuelle TTC : ${formatEuro(data.premium)}.`,
-    manualCoverage ? "Paiement : selon les modalités convenues dans le dossier contractuel."
+    manualCoverage || toSign ? "Paiement : selon les modalités convenues dans le dossier contractuel."
       : "Paiement : prélèvement SEPA selon mandat et échéances contractuelles.",
-    ...decennaleConditionsParticulieresLines(),
+    ...decennaleConditionsParticulieresLines().filter((line) => !toSign || !line.startsWith("Paiement :")),
     `Devoir de conseil : ${DEVOIR_CONSEIL_DECENNALE_PDF}`,
     "Le souscripteur atteste l’exactitude de ses déclarations. Signature et paiement valent engagement sous réserve d’acceptation du risque par l’assureur.",
     `Conditions générales et attestations : ${SITE_URL}/cgv — ${SITE_URL}/conditions-attestations`,
@@ -103,10 +106,10 @@ export async function generateDecennaleQuotePolicyBundle(
 
   for (const clause of clauses) conditions.text(clause, { size: 9, gap: 8 })
 
-  if (mode === "contrat") {
+  if (contractDocument) {
     const mentions = createPrintFlow({
       ...layout, title: "MENTIONS LÉGALES ET CONTRACTUELLES",
-      reference: manualCoverage ? "Document devis et conditions particulières" : "Document devis et conditions particulières — contrat en vigueur",
+      reference: manualCoverage || toSign ? "Document devis et conditions particulières" : "Document devis et conditions particulières — contrat en vigueur",
     })
     for (const para of contractBundleLegalParagraphs("decennale")) {
       mentions.text(para, { size: 9, gap: 12 })
@@ -119,7 +122,7 @@ export async function generateDecennaleQuotePolicyBundle(
     fontBold,
     accelerantLogo,
     activities: data.activities ?? [],
-    documentLabel: mode === "contrat" ? "Contrat" : "Devis",
+    documentLabel: contractDocument ? "Contrat" : "Devis",
   })
 
   return finalizeWithFooters(pdfDoc, font, fontBold)

@@ -19,6 +19,7 @@ import { requireMatchingSignerEmail } from "@/lib/esign/signature-recipient"
 import { completeDoQuoteSignature } from "@/lib/esign/complete-do-quote-signature"
 import { isDoQuoteSignatureData } from "@/lib/do-quote-signature-rules"
 import { DecennaleQuoteError } from "@/lib/decennale-quote-replacement.server"
+import { completeExistingDecennaleSignature } from "@/lib/existing-decennale-signature"
 
 export { LocalSignatureError } from "@/lib/esign/local-signature-error"
 
@@ -35,6 +36,9 @@ export async function completeLocalSignature(input: LocalSignatureInput) {
   const raw = readContractObject(input.pending.contractData)
   if (isDoQuoteSignatureData(raw)) {
     return completeDoQuoteSignature(input)
+  }
+  if (raw?.existingDecennaleSignature === true) {
+    return completeExistingDecennaleSignature(input)
   }
   if (!raw || raw.doQuoteFlow === true || (!isLocalCustomPdfContract(raw) && !isLocalFallbackContract(raw))) {
     throw new LocalSignatureError("Demande de signature introuvable.", 404)

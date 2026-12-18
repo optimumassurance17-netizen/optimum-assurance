@@ -5,6 +5,7 @@ import { isAdmin } from "@/lib/admin"
 import { prisma } from "@/lib/prisma"
 import { pdfBytesResponse } from "@/lib/esign/pdf-bytes-response"
 import { SignedPdfUnavailableError } from "@/lib/esign/read-signed-pdf"
+import { LOCAL_DOCUMENT_KEY_PREFIX } from "@/lib/esign/local-signature-fallback"
 import { renderContractPdf, type DocPdfType } from "@/lib/insurance-contract-pdf"
 import { generateQuarterlyScheduleInsurancePdf } from "@/lib/insurance-contract-schedule-pdf"
 import { prepareDoContractForPdf } from "@/lib/do-attestation-source"
@@ -87,10 +88,12 @@ export async function GET(
     const bundleDevisCp =
       insuranceProductHasBundledQuotePolicy(contract.productType) &&
       (docType === "quote" || docType === "policy")
-    const signedQuote = (contract.productType === "do" || contract.manualActivation) &&
-      docType === "quote" && contract.signedQuoteStorageKey?.trim()
+    const signedKey = contract.signedQuoteStorageKey?.trim()
+    const signedQuote = docType === "quote" && signedKey &&
+      (contract.productType === "do" || contract.manualActivation ||
+        (contract.productType === "decennale" && signedKey.startsWith(LOCAL_DOCUMENT_KEY_PREFIX)))
     const filename = signedQuote
-      ? `${contract.contractNumber}-devis-signe.pdf`
+      ? `${contract.contractNumber}-${contract.productType === "decennale" ? "contrat" : "devis"}-signe.pdf`
       : bundleDevisCp
       ? `${contract.contractNumber}-devis-et-cp.pdf`
       : docType === "fic"

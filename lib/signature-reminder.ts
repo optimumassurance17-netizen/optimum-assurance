@@ -1,5 +1,6 @@
 import { DO_QUOTE_AFTER_SIGN_PATH, signatureFlowFromPendingData, signatureFlowLabel } from "@/lib/do-quote-signature-rules"
 import { isDisplayedQuoteExpired } from "@/lib/quote-validity"
+import { isExistingDecennaleSignature } from "@/lib/esign/existing-decennale-signature-data"
 
 function asObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
@@ -34,6 +35,7 @@ function internalPath(value: unknown, fallback: string): string {
 
 /** Page ouverte après la signature. La décennale continue au mandat, le devis DO à l'espace client. */
 export function signatureResumeNextPath(data: Record<string, unknown>): string {
+  if (isExistingDecennaleSignature(data)) return "/espace-client"
   const flow = signatureFlowFromPendingData(data)
   if (flow === "do_quote") return internalPath(data.afterSignNextPath, DO_QUOTE_AFTER_SIGN_PATH)
   if (flow === "custom_pdf") return internalPath(data.afterSignNextPath, "/espace-client")

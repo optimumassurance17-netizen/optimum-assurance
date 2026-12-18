@@ -34,6 +34,7 @@ import {
   type ClientContractManualActivation,
   type ClientContractManualActivationAvailability,
 } from "@/components/gestion/ClientContractActivation"
+import { ExistingDecennaleSignatureButton } from "@/components/gestion/ExistingDecennaleSignatureButton"
 import { ValidateRcPaymentButton } from "@/components/gestion/ValidateRcPaymentButton"
 import { ClientPaymentPanel, type ClientPaymentHistoryRow } from "@/components/gestion/ClientPaymentPanel"
 import { ClientManualPaymentPanel } from "@/components/gestion/ClientManualPaymentPanel"
@@ -2349,6 +2350,9 @@ export default function ClientDetailPage() {
                       <td className="p-4 font-mono">{contract.contractNumber}</td>
                       <td className="p-4">
                         <div className="flex flex-col items-start gap-2">
+                          {contract.productType === "decennale" && contract.manualActivationAvailability === "signature_required" && (
+                            <ExistingDecennaleSignatureButton key={`${clientId}:${contract.id}`} clientId={clientId} contractId={contract.id} />
+                          )}
                           <DocumentRequestButton
                             insuranceContractId={contract.id}
                             onResult={rememberDocumentRequest}

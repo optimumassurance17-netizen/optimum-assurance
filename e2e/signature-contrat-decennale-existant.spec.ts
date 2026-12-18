@@ -1,0 +1,104 @@
+import { randomUUID } from "node:crypto"
+import { expect, test, type APIRequestContext } from "@playwright/test"
+import bcrypt from "bcryptjs"
+import { PDFDocument } from "pdf-lib"
+import { PrismaClient } from "../lib/prisma-client"
+
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+async function login(request: APIRequestContext, email: string, password: string) {
+  const { csrfToken } = await (await request.get("/api/auth/csrf")).json()
+  await request.post("/api/auth/callback/credentials", { form: { csrfToken, email, password, json: "true" } })
+  expect((await (await request.get("/api/auth/session")).json()).user?.email).toBe(email)
+}
+
+test("Gestion envoie et relance la signature d’un contrat existant sans mandat ni doublon", async ({ page, playwright, baseURL }) => {
+  test.setTimeout(60_000)
+  const db = new PrismaClient()
+  const ref = randomUUID()
+  const password = randomUUID()
+  const user = await db.user.create({
+    data: { email: `${ref}@example.test`, passwordHash: await bcrypt.hash(password, 10), raisonSociale: "Entreprise de recette" },
+  })
+  const client = await playwright.request.newContext({ baseURL })
+  const fiche = `/gestion/clients/${user.id}`
+  const gestion = `/api/gestion/clients/${user.id}`
+  try {
+    const contract = await db.insuranceContract.create({ data: {
+      userId: user.id, contractNumber: `CTR-${ref}`, clientName: user.raisonSociale!, address: "15 rue de la Recette, 75001 Paris",
+      productType: "decennale", status: "approved", insurerValidatedAt: new Date(), premium: 1250,
+      activitiesJson: JSON.stringify(["Maçonnerie"]),
+    } })
+    const open = `${gestion}/contrats/${contract.id}/signature`
+    await login(client, user.email, password)
+    expect((await client.post(open, { data: { confirmed: true } })).status()).toBe(403)
+    await login(page.request, process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!)
+    expect((await page.request.post(open, { data: { confirmed: false } })).status()).toBe(400)
+    expect((await page.request.post(open.replace(user.id, randomUUID()), { data: { confirmed: true } })).status()).toBe(404)
+    expect((await (await page.request.get(gestion)).json()).signature.signed).toBe(false)
+
+    await page.goto(`${fiche}#assurances-client`)
+    page.once("dialog", dialog => dialog.accept())
+    await page.getByRole("button", { name: "Envoyer le contrat à signer" }).click()
+    const linkInput = page.getByRole("textbox", { name: "Lien sécurisé de signature" })
+    await expect(linkInput).toBeVisible()
+    const link = new URL(await linkInput.inputValue())
+    const requestId = link.pathname.split("/").at(-1)!
+    expect(link.searchParams.get("next")).toBe("/espace-client")
+    const repeat = await page.request.post(open, { data: { confirmed: true } })
+    expect(await repeat.json()).toMatchObject({ signatureLink: link.href, alreadyOpen: true })
+    expect(await db.pendingSignature.count({ where: { userId: user.id } })).toBe(1)
+    const relance = await page.request.post(`${gestion}/relance-signature`, { data: { signatureRequestId: requestId } })
+    expect(await relance.json()).toMatchObject({ emailSent: false, signatureLink: link.href })
+    expect(await (await client.get("/api/client/pending-signatures")).json()).toMatchObject({
+      items: [expect.objectContaining({ signatureRequestId: requestId, signatureLink: `${link.pathname}${link.search}` })],
+    })
+
+    await page.goto(`${link.pathname}?next=/mandat-sepa`)
+    await expect(page.getByText(/vous pourrez télécharger le document signé/i)).toBeVisible()
+    await expect(page.getByText(/le parcours continue vers le mandat/i)).toHaveCount(0)
+    const originalPdf = await client.get(`/api/sign/local-pdf/${requestId}`)
+    expect(originalPdf.headers()["content-type"]).toBe("application/pdf")
+    expect((await PDFDocument.load(await originalPdf.body())).getPageCount()).toBeGreaterThan(1)
+
+    const signing = { documentId: requestId, signature: png, email: user.email, agreed: true }
+    expect((await client.post("/api/sign", { data: { ...signing, email: "autre@example.test" } })).status()).toBe(403)
+    await db.insuranceContract.update({ where: { id: contract.id }, data: { premium: 1350 } })
+    expect((await client.post("/api/sign", { data: signing })).status()).toBe(409)
+    const reopen = await (await page.request.post(open, { data: { confirmed: true } })).json()
+    const newRequestId = new URL(reopen.signatureLink).pathname.split("/").at(-1)!
+    expect(newRequestId).not.toBe(requestId)
+    expect(await db.pendingSignature.count({ where: { userId: user.id } })).toBe(1)
+    expect((await client.get(`/api/sign/local-pdf/${requestId}`)).status()).toBe(404)
+    const completed = await client.post("/api/sign", { data: { ...signing, documentId: newRequestId } })
+    expect(completed.status(), await completed.text()).toBe(200)
+    const signed = await completed.json()
+    expect(signed.signedDocumentUrl).toContain(`/api/contracts/${contract.id}/pdf/quote`)
+    const pdf = await client.get(signed.signedDocumentUrl)
+    expect(pdf.headers()["content-type"]).toBe("application/pdf")
+    expect(pdf.headers()["content-disposition"]).toContain("contrat-signe.pdf")
+    expect((await PDFDocument.load(await pdf.body())).getPageCount()).toBeGreaterThan(1)
+    expect((await client.post("/api/sign", { data: { ...signing, documentId: newRequestId } })).status()).toBe(404)
+    expect((await page.request.post(open, { data: { confirmed: true } })).status()).toBe(409)
+    expect(await db.insuranceContract.findMany({ where: { userId: user.id } })).toMatchObject([{
+      id: contract.id, contractNumber: contract.contractNumber, status: "approved", premium: 1350,
+      validFrom: null, paidAt: null, signedQuoteStorageKey: expect.stringMatching(/^local-document:/),
+    }])
+    expect(await db.document.count({ where: { userId: user.id, type: "signature_locale" } })).toBe(1)
+    expect(await db.document.count({ where: { userId: user.id, type: "contrat" } })).toBe(0)
+    expect(await db.pendingSignature.count({ where: { userId: user.id } })).toBe(0)
+    expect(await db.sepaSubscription.findUnique({ where: { userId: user.id } })).toBeNull()
+    expect(await db.contractLifecyclePayment.count({ where: { contractId: contract.id } })).toBe(0)
+    expect(await (await page.request.get(gestion)).json()).toMatchObject({
+      signature: { signed: true },
+      insuranceContracts: [expect.objectContaining({ id: contract.id, manualActivationAvailability: "eligible" })],
+    })
+  } finally {
+    await client.dispose()
+    await db.adminActivityLog.deleteMany({ where: { targetType: "user", targetId: user.id } })
+    await db.pendingSignature.deleteMany({ where: { userId: user.id } })
+    await db.insuranceContract.deleteMany({ where: { userId: user.id } })
+    await db.user.delete({ where: { id: user.id } })
+    await db.$disconnect()
+  }
+})
