@@ -4,10 +4,11 @@ import { readDoDocumentAttestation } from "@/lib/do-attestation-facts"
 import { afficherValiditeDecennale, validiteDecennaleEnCours } from "@/lib/decennale-validite"
 import { ANNUAL_END, ANNUAL_START } from "@/lib/decennale-2027"
 import { annualEditionIsActive } from "@/lib/decennale-2027-service"
-import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
+import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
 import { parseJsonObject } from "@/lib/decennale-contract-data"
 import { isManualDocumentCoverageInForce } from "@/lib/manual-contract-activation-policy"
 import { manualCertificateSelect } from "@/lib/manual-contract-activation-presentation"
+import { annualCertificateVersionSelect, annualRenewalVerificationStatus } from "@/lib/annual-certificate-service"
 
 export const dynamic = "force-dynamic"
 export const metadata = {
@@ -34,6 +35,26 @@ export default async function VerificationPage({
   params: Promise<{ token: string }>
 }) {
   const { token } = await params
+
+  if (/^renew-[a-f0-9]{48}$/.test(token)) {
+    const version = await prisma.decennaleAnnualVersion.findUnique({
+      where: { verificationToken: token }, select: annualCertificateVersionSelect,
+    })
+    if (!version) notFound()
+    const status = await annualRenewalVerificationStatus(version)
+    const edition = version.edition
+    return (
+      <main className="mx-auto my-12 max-w-lg rounded-xl border bg-white p-8 text-slate-900">
+        <h1 className="text-xl font-semibold">{status}</h1>
+        <p className="mt-4">Attestation décennale — Référence {version.reference}</p>
+        {edition?.contractNumber && <p className="mt-2">Police n° {edition.contractNumber}</p>}
+        {edition?.periodStart && edition.periodEnd && (
+          <p className="mt-2">Période : du {isoToFrenchDate(edition.periodStart)} au {isoToFrenchDate(edition.periodEnd)}.</p>
+        )}
+        <p className="mt-6 text-sm text-slate-600">Optimum Assurance — Vérification d’attestation</p>
+      </main>
+    )
+  }
 
   if (/^ann-[a-f0-9]{40}$/.test(token)) {
     const annual = await prisma.decennaleAnnualEdition.findUnique({

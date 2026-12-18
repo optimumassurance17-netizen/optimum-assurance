@@ -17,6 +17,7 @@ import { calculerTarif, type DevisResult } from "@/lib/tarification"
 import type { DevisData } from "@/lib/types"
 import { STORAGE_KEYS } from "@/lib/types"
 import { ACTIVITES_AVEC_TARIFS } from "@/lib/activites-btp"
+import { ACTIVITES_SUR_ETUDE, TAUX_ACTIVITES_SUR_ETUDE_LIBELLE } from "@/lib/activites-sur-etude"
 import { CA_MINIMUM } from "@/lib/tarification"
 import { inputFieldBg, inputTextDark } from "@/lib/form-input-styles"
 import { getMetierPrefillActivites } from "@/lib/metier-devis-prefill"
@@ -773,10 +774,21 @@ function DevisPageContent() {
               </p>
             )}
             <div className="mt-5 p-4 rounded-xl border border-blue-600/30 bg-blue-50">
-              <p className="text-sm font-semibold text-slate-900 mb-1">Vous ne trouvez pas votre activité dans la liste ?</p>
+              <p className="text-sm font-semibold text-slate-900 mb-1">Activités sur étude personnalisée</p>
               <p className="text-sm text-[#171717] mb-3">
-                Décrivez votre domaine : notre équipe étudie les cas spécifiques et vous recontacte sous 24 h.
+                Pour les activités ci-dessous, le tarif indicatif est de {TAUX_ACTIVITES_SUR_ETUDE_LIBELLE} du chiffre d&apos;affaires annuel.
+                Le devis définitif et les garanties sont soumis à étude.
               </p>
+              <ul className="mb-3 list-disc space-y-1 pl-5 text-sm text-slate-900">
+                {ACTIVITES_SUR_ETUDE.map(({ id, label, exemples }) => (
+                  <li key={id}>
+                    <Link href={`/etude/domaine?activite=${id}`} className="font-semibold text-blue-700 hover:underline">
+                      {label}
+                    </Link>
+                    {" — "}{exemples}
+                  </li>
+                ))}
+              </ul>
               <Link
                 href="/etude/domaine"
                 className="inline-flex items-center gap-2 text-blue-600 font-semibold text-sm hover:underline"

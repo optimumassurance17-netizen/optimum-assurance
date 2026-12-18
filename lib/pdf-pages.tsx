@@ -339,6 +339,8 @@ export function AttestationPDFPage({
     verificationUrl?: string
     verificationQrDataUri?: string
     dateEmission?: string
+    annualContractNumber?: string
+    annualPreview?: boolean
   }
   const activities = extractStructuredActivities(d)
   const optimizedExclusions = extractOptimizedExclusionLines(d)
@@ -349,6 +351,12 @@ export function AttestationPDFPage({
     <Page size="A4" style={pdfTheme.page}>
       <DecennaleAttestationHeading numero={numero} qr={d.verificationQrDataUri} url={d.verificationUrl} startId={layoutId && `${layoutId}-start`} />
       <View style={[pdfTheme.attestCard, { padding: 14 }]}>
+        {d.annualPreview && (
+          <Text style={[attestationParagraph, { fontFamily: "Helvetica-Bold", color: "#b91c1c" }]}>
+            APERÇU — NON VALABLE COMME ATTESTATION
+          </Text>
+        )}
+        {d.annualContractNumber && <Text style={attestationParagraph}>N° de police : {d.annualContractNumber}</Text>}
         <Text style={attestationParagraph}>La société Optimum Assurance atteste que :</Text>
         <Text hyphenationCallback={wrapLongField} style={[attestationParagraph, { fontFamily: "Helvetica-Bold", color: "#0f172a" }]}>{d.raisonSociale ?? "—"}</Text>
         <Text style={attestationParagraph}>SIRET : {d.siret ?? "—"}</Text>
@@ -375,7 +383,9 @@ export function AttestationPDFPage({
         <Text style={attestationParagraph}>
           Période de validité : du {validite.dateEffet} au {validite.dateEcheance}
         </Text>
-        <Text style={attestationParagraph}>Renouvelable automatiquement du 01/01 au 31/12 des années suivantes.</Text>
+        <Text style={attestationParagraph}>{d.annualContractNumber
+          ? "Cette attestation justifie la couverture de la seule période indiquée."
+          : "Renouvelable automatiquement du 01/01 au 31/12 des années suivantes."}</Text>
         <Text style={attestationParagraph}>Prime annuelle : {formatPdfAmount(d.primeAnnuelle ?? 0)} TTC</Text>
       </View>
       <DecennaleGarantiesPdf data={data} forAttestation />

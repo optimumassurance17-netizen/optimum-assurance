@@ -18,6 +18,7 @@ import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificate
 import { prepareCheckedDecennaleCertificate } from "@/lib/pdf/decennale/renderCheckedCertificate"
 import { isManualContractCoverageInForce } from "@/lib/manual-contract-activation-policy"
 import { manualCoverageSelect } from "@/lib/manual-contract-activation-presentation"
+import { renewalPeriodError, type AnnualCertificatePeriod } from "@/lib/annual-certificate-period"
 
 const blocked = (reason: string) => ({ kind: "blocked" as const, reason })
 const text = (value: unknown) => typeof value === "string" ? value.trim() : ""
@@ -25,20 +26,22 @@ const isGeneralDecennale = (data: Record<string, unknown>) =>
   inferDocumentProduct(data) === "decennale" && data.customUploadedDevisFlow !== true &&
   Object.keys(data).length > 0 && extractStructuredActivities(data).length > 0
 
-const selectDocument = {
+export const annualSourceSelect = {
   id: true, numero: true, data: true, userId: true, status: true,
   manualCertificate: { select: { id: true } },
   user: { select: { email: true, raisonSociale: true, siret: true } },
 } satisfies Prisma.DocumentSelect
 
-type Attestation = Prisma.DocumentGetPayload<{ select: typeof selectDocument }>
+type Attestation = Prisma.DocumentGetPayload<{ select: typeof annualSourceSelect }>
 
-async function evaluate(document: Attestation, now: Date, db: Prisma.TransactionClient = prisma) {
+export async function evaluateAnnualSource(
+  document: Attestation, now: Date, db: Prisma.TransactionClient = prisma, period?: AnnualCertificatePeriod,
+) {
   if (document.manualCertificate) return blocked("Attestation délivrée sur accord spécifique de l’assureur : renouvellement à vérifier.")
   const data = parseJsonObject(document.data)
   if (!isGeneralDecennale(data)) return blocked("Attestation décennale générale non identifiable.")
   if (document.status !== "valide") return blocked("Attestation suspendue, résiliée ou non valide.")
-  if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(document.user.email.trim())) return blocked("Adresse e-mail manquante ou invalide.")
+  if (!period && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(document.user.email.trim())) return blocked("Adresse e-mail manquante ou invalide.")
 
   const reference = text(data.contractNumero) || text(data.sourceContractNumero) ||
     text(data.sourceContractNumber) || text(data.alignedWithContractNumero)
@@ -87,22 +90,47 @@ async function evaluate(document: Attestation, now: Date, db: Prisma.Transaction
   const start = linkedPlatform ? annualDate(linkedPlatform.validFrom) : annualDate(contractData?.dateEffetIso) ?? annualDate(contractData?.dateEffet)
   const end = linkedPlatform ? annualDate(linkedPlatform.validUntil) : annualDate(contractData?.dateEcheanceIso) ?? annualDate(contractData?.dateEcheance)
   const coverage = annualCoverage(start, end)
-  if (!start || coverage === "blocked") return blocked("Les dates du contrat ne permettent pas d’établir une couverture 2027.")
+  if (period) {
+    const previousEnd = `${period.year - 1}-12-31`
+    const previousEdition = end && end < previousEnd
+      ? await db.decennaleAnnualEdition.findUnique({
+        where: { contractKey_year: { contractKey, year: period.year - 1 } },
+        select: { periodEnd: true, renewalEvidence: true, firstAttemptAt: true, snapshot: true, versions: {
+          where: { supersededAt: null }, take: 1, select: { id: true },
+        } },
+      })
+      : null
+    const priorModern = previousEdition?.periodEnd === previousEnd &&
+      !!previousEdition.renewalEvidence && previousEdition.versions.length > 0
+    const priorLegacy = period.year === ANNUAL_YEAR + 1 && previousEdition &&
+      !previousEdition.periodEnd && !!previousEdition.firstAttemptAt &&
+      annualDate(parseJsonObject(previousEdition.snapshot).dateEcheanceIso) === previousEnd
+    const error = renewalPeriodError({
+      period, contractStart: start, contractEnd: priorModern || priorLegacy ? previousEnd : end, now,
+    })
+    if (error) return blocked(error)
+  } else if (coverage === "blocked") {
+    return blocked("Les dates du contrat ne permettent pas d’établir une couverture 2027.")
+  }
+  if (!start) return blocked("Date de prise d’effet du contrat introuvable.")
 
   const [rows, payments] = await Promise.all([
     loadClientEcheances(document.userId, db),
     db.payment.findMany({
       where: { userId: document.userId, status: "paid", paidAt: { lte: now } },
-      select: { molliePaymentId: true, metadata: true, paidAt: true, status: true },
+      select: { molliePaymentId: true, metadata: true, paidAt: true, status: true, amount: true },
     }),
   ])
   const first = rows.find((row) => row.kind === "decennale" && row.installmentNumber === 1)
   const contractNumber = linkedDocument?.numero ?? linkedPlatform?.contractNumber
+  if (!contractNumber) return blocked("Numéro du contrat d’origine introuvable.")
   const paymentFloor = annualDate(linkedDocument?.createdAt) ?? start
   const due = rows.filter((row) => row.kind === "decennale" && row.dueDate &&
     (annualDate(new Date(row.dueDate)) ?? "9999") <= (annualDate(now) ?? "0000"))
   const settledInScope = due.every((row) => payments.some((payment) => {
     const meta = stringRecordFromMetadata(payment.metadata)
+    if (period && (!Number.isFinite(row.amount) || row.amount <= 0 || !Number.isFinite(payment.amount) ||
+      Math.round(payment.amount * 100) < Math.round(row.amount * 100))) return false
     if (meta.contractNumero && meta.contractNumero !== contractNumber) return false
     if (meta.sepaSubscriptionId && meta.sepaSubscriptionId !== subscription?.id) return false
     const confirmedAt = annualDate(payment.paidAt)
@@ -111,6 +139,7 @@ async function evaluate(document: Attestation, now: Date, db: Prisma.Transaction
     if (row === first && mollie && payment.molliePaymentId === text(data.molliePaymentId)) return true
     if (paymentPointageTarget(payment.metadata) !== row.id) return false
     if (manualPointageTarget(payment) === row.id) {
+      if (period && !text(meta.virementReference) && !text(meta.justificatif)) return false
       return confirmedAt >= paymentFloor && matchesPointageScope(payment.metadata, row)
     }
     if (row === first && mollie && meta.contractNumero === contractNumber &&
@@ -126,22 +155,25 @@ async function evaluate(document: Attestation, now: Date, db: Prisma.Transaction
 
   const siren = companySiren(linkedPlatform?.siret) || companySiren(contractData?.siren) ||
     companySiren(contractData?.siret) || companySiren(document.user.siret)
-  return { kind: coverage, contractKey, data, siren }
+  return {
+    kind: coverage === "blocked" ? "confirmable" as const : coverage,
+    contractKey, data, siren, contractNumber, contractData,
+  }
 }
 
 export async function listAnnualCandidates(after?: string, now = new Date()) {
   const candidates = await prisma.document.findMany({
     where: { type: "attestation", ...(after ? { id: { gt: after } } : {}) },
     orderBy: { id: "asc" }, take: 21,
-    select: { ...selectDocument, annualEditions: { where: { year: ANNUAL_YEAR },
-      select: { sentAt: true, needsReview: true, firstAttemptAt: true } } },
+    select: { ...annualSourceSelect, annualEditions: { where: { year: ANNUAL_YEAR },
+      select: { sentAt: true, needsReview: true, firstAttemptAt: true, periodStart: true } } },
   })
   const page = candidates.slice(0, 20)
   const rows = await Promise.all(page.map(async (doc) => {
     const edition = doc.annualEditions[0]
-    const result = await evaluate(doc, now)
-    const status: typeof result.kind | "sent" | "review" | "pdfReview" | "sending" | "queued" =
-      edition?.sentAt ? "sent" : edition?.needsReview ? edition.firstAttemptAt ? "review" : "pdfReview" : edition?.firstAttemptAt ? "sending"
+    const result = await evaluateAnnualSource(doc, now)
+    const status: typeof result.kind | "sent" | "review" | "pdfReview" | "sending" | "queued" | "renewal" =
+      edition?.periodStart ? "renewal" : edition?.sentAt ? "sent" : edition?.needsReview ? edition.firstAttemptAt ? "review" : "pdfReview" : edition?.firstAttemptAt ? "sending"
       : edition ? "queued" : result.kind
     return {
       id: doc.id, numero: doc.numero, userId: doc.userId,
@@ -155,9 +187,9 @@ export async function listAnnualCandidates(after?: string, now = new Date()) {
 export async function approveAnnualEdition(documentId: string, actor: string, now = new Date()): Promise<boolean> {
   if (annualDate(now)! > "2027-12-31") return false
   return prisma.$transaction(async (tx) => {
-    const doc = await tx.document.findFirst({ where: { id: documentId, type: "attestation" }, select: selectDocument })
+    const doc = await tx.document.findFirst({ where: { id: documentId, type: "attestation" }, select: annualSourceSelect })
     if (!doc) return false
-    const result = await evaluate(doc, now, tx)
+    const result = await evaluateAnnualSource(doc, now, tx)
     if (result.kind === "blocked") return false
     try {
       await assertDecennaleCompanyCoverage(tx, {
@@ -187,14 +219,14 @@ const retryWindow = 23 * 60 * 60 * 1000 // La déduplication de Resend dure 24 h
 export async function runAnnualDispatch(now = new Date(), sender = sendEmail) {
   if (!annualDispatchOpen(now)) return { sent: 0, deferred: 0, review: 0 }
   const due = await prisma.decennaleAnnualEdition.findMany({
-    where: { year: ANNUAL_YEAR, sentAt: null, needsReview: false, nextAttemptAt: { lte: now } },
+    where: { year: ANNUAL_YEAR, periodStart: null, sentAt: null, needsReview: false, nextAttemptAt: { lte: now } },
     orderBy: [{ nextAttemptAt: "asc" }, { id: "asc" }], take: 10, select: { id: true },
   })
   let sent = 0, deferred = 0, review = 0
   for (const { id } of due) {
     const claimed = await prisma.$transaction(async (tx) => {
-      const row = await tx.decennaleAnnualEdition.findUnique({ where: { id }, include: { document: { select: selectDocument } } })
-      if (!row || row.sentAt || row.needsReview || row.nextAttemptAt > now) return null
+      const row = await tx.decennaleAnnualEdition.findUnique({ where: { id }, include: { document: { select: annualSourceSelect } } })
+      if (!row || row.periodStart || row.sentAt || row.needsReview || row.nextAttemptAt > now) return null
       const locked = await tx.decennaleAnnualEdition.updateMany({
         where: { id, sentAt: null, needsReview: false, nextAttemptAt: { lte: now } },
         data: { nextAttemptAt: new Date(now.getTime() + retryInterval) },
@@ -205,7 +237,7 @@ export async function runAnnualDispatch(now = new Date(), sender = sendEmail) {
         await tx.decennaleAnnualEdition.update({ where: { id }, data: { needsReview: true } })
         return "review" as const
       }
-      const result = await evaluate(row.document, now, tx)
+      const result = await evaluateAnnualSource(row.document, now, tx)
       if (result.kind === "blocked" || result.contractKey !== row.contractKey) return null
       const snapshot = row.snapshot ?? JSON.stringify(annualSnapshot(result.data, now))
       try {

@@ -41,6 +41,8 @@ Ce document sert de procedure standard pour deployer, verifier et surveiller la 
 ## 4) Surveillance quotidienne (exploitation)
 
 - Verifier les derniers runs CI de `main`.
+- Pour `/api/health`, le statut `503` reste bloquant. Le motif `databaseFailure: "pool-timeout"` indique que la sonde de lecture n’a toujours pas obtenu de connexion Prisma après un second essai. Si la connexion revient au second essai, le Watchdog garde un avertissement dans son rapport.
+- Si ces délais se répètent, corréler l’heure et l’identifiant de requête dans Vercel avec les métriques de connexions et d’attente PostgreSQL/Supavisor. Vérifier la saturation et le mode de connexion avant de changer la taille du pool ; augmenter la limite Prisma sans vérifier la capacité serveur peut aggraver la saturation.
 - Verifier les logs Vercel sur:
   - `/connexion`
   - `/devis`
@@ -60,6 +62,14 @@ Ce document sert de procedure standard pour deployer, verifier et surveiller la 
 2. Dans **Gestion → Attestations décennales 2027**, vérifier la couverture assureur et programmer les contrats à jour. Pour une période qui finit le 31/12/2026, confirmer effectivement sa reconduction avant de programmer l’envoi. Un contrat non relié avec certitude, ambigu, en résiliation ou dont un règlement est incertain reste à vérifier.
 3. Le cron `/api/cron/attestations-decennale-2027` ne traite que les éditions programmées, à compter du 15/12/2026 (date de Paris). Il recontrôle le contrat et les règlements. Le client reçoit un lien sécurisé vers le PDF 2027 au numéro d’origine ; le PDF et le QR de l’édition précédente restent inchangés.
 4. Suivre les statuts dans Gestion. « Accepté par le service d’envoi » ne signifie pas livré. Après une réponse indéterminée, le cron réessaie avec la même clé Resend pendant moins de 24 h. Si Gestion indique « Envoi à vérifier dans Resend », vérifier le journal Resend avant toute réexpédition ; aucune nouvelle tentative automatique n’a lieu. Pour arrêter une édition avant sa première tentative, utiliser « Retirer de la campagne ».
+
+### Renouvellement annuel des attestations
+
+1. Appliquer la migration additive `20261217171000_annual_certificate_renewals` avant promotion, selon la procédure du §2. Les PDF sont archivés dans PostgreSQL (Supabase) avec RLS ; l’accès client ne passe que par l’API authentifiée. Ne pas supprimer les tables ou réattribuer les jetons QR lors d’une restauration ou d’une purge.
+2. Dans chaque fiche client, **Générer l’attestation 2027** ouvre le renouvellement du dossier avec l’année 2027 présélectionnée, sans générer ni envoyer au clic. L’année reste modifiable, et la vue **Gestion → Renouvellement annuel des attestations** permet les opérations groupées. La reconduction du 1er janvier au 31 décembre s’ouvre le 1er décembre de l’année précédente. Un contrat non identifiable ou dont les dates ne correspondent pas est bloqué. La DO liée à un chantier, les attestations nominatives et les produits sans cette échéance annuelle conservent leurs parcours.
+3. Vérifier l’accord effectif de l’assureur et saisir sa référence par police. L’aperçu n’est jamais une attestation. La génération n’envoie rien : publier séparément ou utiliser « Envoyer par e-mail », qui publie aussi le document. Les lots (jusqu’à six dossiers sélectionnés) n’utilisent que les confirmations propres à chaque police.
+4. Le QR de chaque édition reste consultable après échéance ou correction ; il indique alors « périmée » ou « remplacée ». En Gestion, sélectionner l’année pour retrouver les versions, sans modifier la police ni la première attestation. Un dossier déjà présent dans la campagne historique 2027 reste géré dans celle-ci pour éviter un doublon.
+5. Pour un envoi incertain, contrôler Resend avant de renvoyer. La reprise utilise le même destinataire et la même clé Resend dans les 23 h ; « envoyé » signifie accepté par le prestataire, pas livré. La recette reproduit les réponses Resend sans contact réel.
 
 **Surveillance de l’alignement :** chaque PDF décennale est contrôlé à la génération. Le workflow **Production Watchdog**, planifié toutes les 30 minutes, interroge `/api/health/attestation-layout`. La sonde exécute les vrais moteurs sur des dossiers fictifs (édition annuelle avec QR, export groupé avec dossier long, attestation plateforme), sans créer de document ni envoyer d’e-mail. Son résultat public ne révèle aucune donnée client.
 

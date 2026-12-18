@@ -12,6 +12,8 @@ du contrat doit être archivée. La date d’effet est une date civile de Paris,
 Une date contractuelle déjà fixée dans un contrat plateforme est conservée.
 L’attestation et sa vérification publique ne sont disponibles qu’en période de garantie
 et restent soumises aux états de suspension/résiliation.
+Une attestation délivrée sur cet accord spécifique reste consultable lorsque la garantie
+est en vigueur, mais ne sert pas de base à un renouvellement annuel automatique.
 
 L’activation ne crée aucun encaissement, mandat, prélèvement ou échéancier. Utilisez
 **Demandes de règlement** pour générer un lien de paiement séparé ou le pointage existant

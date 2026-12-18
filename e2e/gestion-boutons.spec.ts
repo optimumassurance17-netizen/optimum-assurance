@@ -709,7 +709,7 @@ test.describe("Gestion — boutons d'action", () => {
         body: JSON.stringify(buildDashboard()),
       })
     })
-    await page.route("**/api/gestion/clients/search?**", async (route) => {
+    await page.route("**/api/gestion/clients/search?q=gokse", async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -734,7 +734,12 @@ test.describe("Gestion — boutons d'action", () => {
     })
 
     await page.goto("/gestion")
-    await page.getByLabel("Recherche fiche client").fill("gokse")
+    // Le chargement affiche un autre champ de même libellé, remplacé à l’arrivée du tableau.
+    // Le scénario suivant couvre séparément la recherche avant la fin du chargement.
+    await expect(page.getByRole("toolbar", { name: "Exports du tableau de bord" })).toBeVisible()
+    const search = page.getByLabel("Recherche fiche client")
+    await search.fill("gokse")
+    await expect(search).toHaveValue("gokse")
     const result = page.getByRole("listitem").filter({ hasText: "SCI Gokse" })
     await expect(result).toBeVisible()
     await expect(result.getByRole("link", { name: "Ouvrir la fiche" })).toHaveAttribute(

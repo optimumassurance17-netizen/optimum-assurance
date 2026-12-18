@@ -22,13 +22,22 @@ permissions:
 
 jobs:
   watchdog:
-    runs-on: ubuntu-latest
+    # Playwright 1.58 ne distribue pas Chromium headless pour Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
+          cache: npm
+
+      - name: Installer Playwright et Chromium
+        run: |
+          npm ci --ignore-scripts
+          # Le runner Ubuntu fournit les bibliothèques de Chrome ; inutile de rafraîchir APT.
+          npx playwright install chromium --only-shell
 
       - name: Run production watchdog
         id: watchdog

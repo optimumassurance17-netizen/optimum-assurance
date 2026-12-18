@@ -12,7 +12,20 @@ const checks = [
   {
     name: "health",
     path: "/api/health",
+    timeoutMs: 25_000,
     contentType: /application\/json/i,
+    describeHttpFailure: ({ body, res }) => {
+      if (res.status !== 503 || !/application\/json/i.test(res.headers.get("content-type") ?? "")) return
+      let health
+      try {
+        health = JSON.parse(body)
+      } catch {
+        return
+      }
+      if (health?.databaseFailure === "pool-timeout") return "délai d’obtention d’une connexion Prisma dépassé"
+      if (health?.titleQuestionnaireColumns === "missing") return "colonnes du questionnaire assurance titre manquantes"
+      if (health?.database === "disconnected") return "vérification PostgreSQL impossible"
+    },
     validate: async ({ body }) => {
       const json = JSON.parse(body)
       if (json.status !== "ok") throw new Error(`health.status=${json.status}`)
@@ -29,6 +42,9 @@ const checks = [
         )
       }
       if (json.sirene?.insee !== "configured") throw new Error("sirene.insee manquant")
+      if (json.databaseProbeRetried === true) {
+        return { warning: "connexion Prisma rétablie au second essai" }
+      }
     },
   },
   {
@@ -92,14 +108,16 @@ const checks = [
     name: "devis-dommage-ouvrage",
     path: "/devis-dommage-ouvrage",
     contentType: /text\/html/i,
-    // Le formulaire DO est chargé côté navigateur ; le test Playwright vérifie son montage.
-    mustContain: ["Devis en ligne", "Brouillon auto-sauvegardé"],
+    // Le formulaire et son brouillon ne sont pas des marqueurs du HTML initial.
+    mustContain: ["Dommage ouvrage — Devis en ligne"],
+    browserForm: true,
   },
   {
     name: "contact-client",
     path: "/contact",
     contentType: /text\/html/i,
-    mustContain: ["Nous contacter", "/api/whatsapp/assistance", "Décrivez votre demande"],
+    mustContain: ["Contact et assistance Optimum Assurance"],
+    browserForm: true,
   },
   {
     name: "client-space",
@@ -125,6 +143,18 @@ function countLoc(body) {
   return (body.match(/<loc>/g) || []).length
 }
 
+let browserPromise
+async function runBrowserForm(url) {
+  const { checkPublicForm, makeReadOnlyContext } = await import("./prod-watchdog-forms.mjs")
+  browserPromise ??= import("@playwright/test").then(({ chromium }) => chromium.launch())
+  const context = await makeReadOnlyContext(await browserPromise)
+  try {
+    await checkPublicForm(await context.newPage(), url)
+  } finally {
+    await context.close()
+  }
+}
+
 async function runCheck(check) {
   const url = `${baseUrl}${check.path}`
   const started = Date.now()
@@ -137,10 +167,12 @@ async function runCheck(check) {
     redirect: "follow",
   })
   const body = await res.text()
-  const ms = Date.now() - started
   const contentType = res.headers.get("content-type") || ""
 
-  if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`)
+  if (!res.ok) {
+    const reason = check.describeHttpFailure?.({ body, res })
+    throw new Error(`${url} -> HTTP ${res.status}${reason ? ` (${reason})` : ""}`)
+  }
   if (check.contentType && !check.contentType.test(contentType)) {
     throw new Error(`${url} -> content-type inattendu: ${contentType}`)
   }
@@ -160,9 +192,17 @@ async function runCheck(check) {
       throw new Error(`${url} -> ${locCount} <loc>, attendu >= ${check.minLocCount}`)
     }
   }
-  if (check.validate) await check.validate({ body, res })
+  const validation = await check.validate?.({ body, res })
+  if (check.browserForm) {
+    const expectedUrl = new URL(url)
+    const finalUrl = new URL(res.url)
+    if (finalUrl.origin !== expectedUrl.origin || finalUrl.pathname !== expectedUrl.pathname) {
+      throw new Error(`${url} -> page inattendue après redirection (${finalUrl.pathname})`)
+    }
+    await runBrowserForm(url)
+  }
 
-  return { name: check.name, url, status: res.status, contentType, ms, ok: true }
+  return { name: check.name, url, status: res.status, contentType, ms: Date.now() - started, ok: true, ...validation }
 }
 
 const results = []
@@ -173,11 +213,17 @@ for (const check of checks) {
     const result = await runCheck(check)
     results.push(result)
     console.log(`✅ ${result.name} ${result.status} ${result.ms}ms ${result.url}`)
+    if (result.warning) console.warn(`⚠️ ${result.name} : ${result.warning}`)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     failures.push({ name: check.name, path: check.path, message })
     console.log(`❌ ${check.name} ${message}`)
   }
+}
+
+if (browserPromise) {
+  const browser = await browserPromise.catch(() => null) // Un échec de démarrage figure déjà dans les résultats.
+  await browser?.close()
 }
 
 const report = {

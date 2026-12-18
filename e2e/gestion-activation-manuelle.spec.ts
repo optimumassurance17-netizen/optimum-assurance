@@ -216,6 +216,17 @@ test("la décennale signée dans la GED s’active dans Gestion et reste accessi
     expect(await (await api.get(`/api/documents/${contract.id}`)).json()).toMatchObject({ manualOpening: true })
     expect((await api.get(`/api/documents/${contract.id}/echeancier`)).status()).toBe(404)
     expect(await (await api.get(`/v/${certificate.verificationToken}`)).text()).toContain("Attestation valide")
+    expect(await (await api.get("/api/documents/list")).json()).toContainEqual(
+      expect.objectContaining({ id: certificate.id, type: "attestation" }),
+    )
+    const renewals = await page.request.get(`/api/gestion/renouvellements-attestations?client=${client.id}`)
+    expect(renewals).toBeOK()
+    expect(await renewals.json()).toMatchObject({
+      rows: [expect.objectContaining({
+        id: certificate.id,
+        blocked: "Attestation délivrée sur accord spécifique de l’assureur : renouvellement à vérifier.",
+      })],
+    })
     expect(await (await api.get("/api/client/autonomy-status")).json()).toMatchObject({
       manualDecennaleCoverage: { inForce: true }, firstDecennalePaymentDone: false, sepaMandateRequired: false,
     })
