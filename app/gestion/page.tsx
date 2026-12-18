@@ -3005,10 +3005,10 @@ export default function GestionPage() {
                 Publicité
               </Link>
               <Link
-                href="/gestion/attestations-2027"
+                href="/gestion/renouvellements-attestations"
                 className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#222] text-gray-200 border border-gray-600 hover:bg-[#333]"
               >
-                Attestations décennales 2027
+                Renouvellement annuel des attestations
               </Link>
               <Link
                 href="/gestion/controle-technique"

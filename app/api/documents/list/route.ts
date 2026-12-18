@@ -10,6 +10,7 @@ import { LOCAL_SIGNED_DOCUMENT_TYPE } from "@/lib/esign/local-signature-fallback
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 import { REPLACED_DECENNALE_QUOTE_STATUS } from "@/lib/decennale-quote-replacement-rules"
 import { canIssueRcFabCertificate } from "@/lib/insurance-contract-status"
+import { annualCertificateDownloadPath, annualCertificateVersionSelect, annualRenewalVerificationStatus } from "@/lib/annual-certificate-service"
 
 export async function GET() {
   try {
@@ -19,7 +20,7 @@ export async function GET() {
     }
 
 
-    const [documents, contrats, contracts] = await Promise.all([
+    const [documents, contrats, contracts, annualVersions] = await Promise.all([
       prisma.document.findMany({
         where: {
           userId: session.user.id,
@@ -47,6 +48,14 @@ export async function GET() {
         },
         orderBy: { createdAt: "desc" },
         take: 100,
+      }),
+      prisma.decennaleAnnualVersion.findMany({
+        where: { edition: { document: { userId: session.user.id } }, publishedAt: { not: null }, supersededAt: null },
+        orderBy: { issuedAt: "desc" },
+        select: annualCertificateVersionSelect,
+      }).catch((error: unknown) => {
+        if (error && typeof error === "object" && "code" in error && ["P2021", "P2022"].includes(String(error.code))) return []
+        throw error
       }),
     ])
 
@@ -107,7 +116,19 @@ export async function GET() {
       ]
     })
 
-    const merged = sortBySubscriptionOrder([...dossierDocuments, ...generatedDocuments])
+    const annualDocuments = (await Promise.all(annualVersions.map(async (version) => {
+      const state = await annualRenewalVerificationStatus(version)
+      if (!version.edition || !["Attestation valide", "Attestation à effet futur", "Attestation périmée"].includes(state)) return null
+      return {
+        id: `annual:${version.id}`,
+        type: "attestation_annuelle",
+        numero: `${version.edition.year} — ${version.reference}`,
+        status: state === "Attestation périmée" ? "perimee" : state === "Attestation à effet futur" ? "À effet futur" : "valide",
+        createdAt: version.issuedAt,
+        href: annualCertificateDownloadPath(version.id),
+      }
+    }))).filter((version) => version !== null)
+    const merged = sortBySubscriptionOrder([...dossierDocuments, ...generatedDocuments, ...annualDocuments])
 
     return NextResponse.json(merged)
   } catch (error) {

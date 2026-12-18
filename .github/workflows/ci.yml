@@ -262,6 +262,9 @@ jobs:
       - name: Vérifier les demandes de paiement manuelles et leur journal sur PostgreSQL
         run: npx tsx scripts/verify-manual-payment-db.ts
 
+      - name: Vérifier le renouvellement des attestations et les rejeux d’e-mail sur PostgreSQL
+        run: node --require ./scripts/allow-server-only-in-tests.cjs --import tsx --test scripts/verify-annual-certificate-renewal-db.ts
+
       - name: Vérifier le pointage et l’attestation RC fabricant sur PostgreSQL
         run: npx tsx scripts/verify-rc-manual-payment-postgres.ts
 
