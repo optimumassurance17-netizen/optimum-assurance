@@ -6,6 +6,7 @@ import { isReminderUnsubscribed } from "@/lib/reminder-unsubscribe"
 import { signatureReminderPayload } from "@/lib/signature-reminder"
 import { SITE_URL } from "@/lib/site-url"
 import { isQuoteExpired, QUOTE_EXPIRED_ERROR } from "@/lib/quote-validity"
+import { existingSignatureIsCurrent } from "@/lib/esign/existing-signature-current"
 
 export type SignatureReminderSendResult =
   | { ok: true; emailSent: true; sentTo: string; signatureLink: string; message: string }
@@ -27,6 +28,9 @@ export async function sendPendingSignatureReminder(input: {
   const email = user?.email?.trim().toLowerCase() || ""
   if (!user || !email) {
     return { ok: false, error: "Aucun email client pour envoyer le rappel de signature.", status: 404 }
+  }
+  if (!(await existingSignatureIsCurrent(input.pending, email))) {
+    return { ok: false, error: "Le contrat ou l’adresse du client a changé. Envoyez un nouveau lien de signature.", status: 409 }
   }
   if (await isReminderUnsubscribed(email, "signature")) {
     return {

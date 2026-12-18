@@ -4,6 +4,10 @@ Dans **Gestion → fiche client**, utilisez le raccourci **Activation manuelle d
 puis **Activer le contrat sans mandat SEPA** sur la ligne du contrat.
 Si le bouton est grisé, le motif s’affiche dessous. Un contrat dont la signature n’est
 pas archivée renvoie au suivi des signatures : il s’agit de la signature du contrat, pas du mandat SEPA.
+Sur un contrat décennale plateforme approuvé, **Envoyer le contrat à signer** ouvre une demande
+sur le numéro existant. Si le mail n’est pas confirmé, le lien reste copiable et la demande peut
+être relancée depuis **Signatures** après actualisation de la fiche. Une modification du contrat
+ou de l’adresse du client impose un nouveau lien. La signature seule n’active pas la garantie.
 Ce bouton sert à enregistrer une décision de prise d’effet déjà accordée par l’assureur,
 avec la référence écrite de son accord, un motif et le mode de règlement prévu.
 Il n’est pas disponible pour les demandes ou les devis ; en particulier, le registre Supabase

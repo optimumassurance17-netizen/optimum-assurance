@@ -631,7 +631,7 @@ export async function GET(
       documentRequests,
       legacyDecennaleContracts,
       insuranceContracts: insuranceContracts.map(({
-        storedDocuments, paidAt, validFrom, insurerValidatedAt, signedQuoteStorageKey, manualActivation, actionLogs: _actionLogs, ...contract
+        storedDocuments, paidAt, validFrom, insurerValidatedAt, signedQuoteStorageKey, manualActivation, actionLogs, ...contract
       }) => {
         const activationStatus = isInsurancePlatformProductType(contract.productType) &&
           (contract.status === CONTRACT_STATUS.approved || contract.status === CONTRACT_STATUS.paid)
@@ -644,6 +644,7 @@ export async function GET(
         return {
           ...contract,
           paidAt: paidAt ? paidAt.toISOString() : null,
+          signedAt: actionLogs[0]?.createdAt.toISOString() ?? null,
           validFrom: validFrom ? validFrom.toISOString() : null,
           hasCertificate: storedDocuments.length > 0,
           manualActivationAvailability,

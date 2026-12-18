@@ -65,6 +65,7 @@ test("Gestion envoie et relance la signature d’un contrat existant sans mandat
     expect((await client.post("/api/sign", { data: { ...signing, email: "autre@example.test" } })).status()).toBe(403)
     await db.insuranceContract.update({ where: { id: contract.id }, data: { premium: 1350 } })
     expect((await client.post("/api/sign", { data: signing })).status()).toBe(409)
+    expect((await page.request.post(`${gestion}/relance-signature`, { data: { signatureRequestId: requestId } })).status()).toBe(409)
     const reopen = await (await page.request.post(open, { data: { confirmed: true } })).json()
     const newRequestId = new URL(reopen.signatureLink).pathname.split("/").at(-1)!
     expect(newRequestId).not.toBe(requestId)

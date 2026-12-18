@@ -8,6 +8,7 @@ import { logAdminActivity } from "@/lib/admin-activity"
 import { sendOperationsAlert } from "@/lib/operations-alert"
 import { isReminderUnsubscribed } from "@/lib/reminder-unsubscribe"
 import { signatureReminderPayload } from "@/lib/signature-reminder"
+import { existingSignatureIsCurrent } from "@/lib/esign/existing-signature-current"
 import { loadRecentPendingSignatureExcerpts } from "@/lib/client-dossier-excerpt"
 import { quoteStillValidSince } from "@/lib/quote-validity"
 
@@ -98,6 +99,7 @@ export async function GET(request: NextRequest) {
         missingUser++
         continue
       }
+      if (!(await existingSignatureIsCurrent(pending, email))) continue
       if (await isReminderUnsubscribed(email, "signature_reminder")) {
         skippedUnsubscribed++
         continue
