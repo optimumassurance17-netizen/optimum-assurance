@@ -17,6 +17,7 @@ const nextConfig: NextConfig = {
     "/api/documents/attestations-annuelles/*": pdfWorker,
     "/api/documents/export-all-pdf": pdfWorker,
     "/api/gestion/clients/*/{attestation-decennale,reprise-passe}": pdfWorker,
+    "/api/gestion/clients/*/contrats/*/activation-manuelle": pdfWorker,
     "/api/gestion/renouvellements-attestations": pdfWorker,
     "/api/gestion/documents/create": pdfWorker,
     "/api/health/attestation-layout": pdfWorker,

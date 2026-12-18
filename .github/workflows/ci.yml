@@ -275,6 +275,9 @@ jobs:
       - name: Prisma generate + Next build
         run: npm run build
 
+      - name: Vérifier le bundle Vercel de l’activation manuelle
+        run: node scripts/verify-manual-activation-bundle.mjs
+
       - name: Installer Chromium, WebKit, Firefox et Edge
         run: npx playwright install --with-deps chromium webkit firefox msedge
 
