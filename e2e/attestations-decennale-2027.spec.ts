@@ -44,8 +44,9 @@ test("Une échéance due, non vérifiée ou annulée bloque la campagne", () => 
   expect(annualInstallmentsUpToDate(rows, second)).toBe(true)
 })
 
-test("La campagne conserve le numéro, contrôle les règlements et ne renvoie pas le même e-mail", async ({ request, baseURL }) => {
+test("La campagne conserve le numéro, contrôle les règlements et ne renvoie pas le même e-mail", async ({ request, baseURL, playwright }) => {
   test.skip(!isLocal(baseURL) || !isLocal(process.env.DATABASE_URL), "Nécessite le serveur et PostgreSQL de test locaux")
+  test.setTimeout(60_000)
   const prisma = new PrismaClient()
   const before = new Date("2026-12-14T22:59:59Z")
   const start = new Date("2026-12-14T23:00:00Z")
@@ -60,6 +61,7 @@ test("La campagne conserve le numéro, contrôle les règlements et ne renvoie p
   const user = await prisma.user.create({
     data: { email: `${suffix}@example.test`, passwordHash: await bcrypt.hash(password, 10) },
   })
+  let otherUserId: string | undefined
   let monitoredAttestationId: string | undefined
   try {
     const paidAt = new Date("2026-12-05T10:00:00Z")
@@ -132,8 +134,38 @@ test("La campagne conserve le numéro, contrôle les règlements et ne renvoie p
     expect(publicResponse.ok()).toBe(true)
     expect(await publicResponse.text()).toContain(attestation.numero)
     const pdfPath = `/api/documents/attestations-annuelles/${edition.id}`
+    const annualPage = `/espace-client/attestations-annuelles/${edition.id}`
     const download = await request.get(pdfPath, { maxRedirects: 0 })
-    expect(download.headers().location).toContain("/connexion?callbackUrl=")
+    const login = new URL(download.headers().location, baseURL)
+    expect(login.pathname).toBe("/connexion")
+    expect(login.searchParams.get("callbackUrl")).toBe(annualPage)
+
+    const other = await prisma.user.create({
+      data: { email: `autre-${suffix}@example.test`, passwordHash: await bcrypt.hash(password, 10) },
+    })
+    otherUserId = other.id
+    for (const [email, loginPassword, authorized] of [
+      [process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, true],
+      [other.email, password, false],
+    ] as const) {
+      const session = await playwright.request.newContext({ baseURL })
+      try {
+        const { csrfToken } = await (await session.get("/api/auth/csrf")).json()
+        await session.post("/api/auth/callback/credentials", {
+          form: { csrfToken, email, password: loginPassword, json: "true" },
+        })
+        expect((await (await session.get("/api/auth/session")).json()).user?.email).toBe(email)
+        const landing = await session.get(annualPage)
+        expect(landing.status()).toBe(authorized ? 200 : 404)
+        if (authorized) expect(await landing.text()).toContain("Retour à Gestion")
+        const file = await session.get(pdfPath)
+        expect(file.status()).toBe(authorized ? 200 : 404)
+        if (authorized) expect(file.headers()["content-type"]).toBe("application/pdf")
+      } finally {
+        await session.dispose()
+      }
+    }
+
     const { csrfToken } = await (await request.get("/api/auth/csrf")).json()
     await request.post("/api/auth/callback/credentials", {
       form: { csrfToken, email: user.email, password, json: "true" },
@@ -142,7 +174,7 @@ test("La campagne conserve le numéro, contrôle les règlements et ne renvoie p
     expect(await (await request.get(`/api/documents/${attestation.id}`)).json()).toMatchObject({
       numero: attestation.numero, annualEditionId: edition.id,
     })
-    expect(await (await request.get(`/espace-client/attestations-annuelles/${edition.id}`)).text()).toContain("Télécharger le PDF")
+    expect(await (await request.get(annualPage)).text()).toContain("Télécharger le PDF")
     const pdfResponse = await request.get(pdfPath)
     expect(pdfResponse.headers()["content-type"]).toBe("application/pdf")
     expect(pdfResponse.headers()["content-disposition"]).toContain(`${attestation.numero}-2027.pdf`)
@@ -179,6 +211,7 @@ test("La campagne conserve le numéro, contrôle les règlements et ne renvoie p
         where: { action: "attestation_decennale_layout_failed", targetId: monitoredAttestationId },
       })
     }
+    if (otherUserId) await prisma.user.delete({ where: { id: otherUserId } })
     await prisma.user.delete({ where: { id: user.id } })
     await prisma.$disconnect()
   }
