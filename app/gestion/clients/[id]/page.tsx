@@ -1015,6 +1015,12 @@ export default function ClientDetailPage() {
               >
                 {offer2027 ? "Générer l’attestation 2027" : "Générer l’attestation de l’année suivante"}
               </Link>
+              <a
+                href="#assurances-client"
+                className="rounded-lg border border-blue-600 bg-blue-950 px-3 py-2 text-sm font-medium text-blue-100 hover:bg-blue-900"
+              >
+                Activation manuelle des contrats
+              </a>
               <button
                 type="button"
                 onClick={async () => {
@@ -2286,7 +2292,7 @@ export default function ClientDetailPage() {
           <section hidden={!visibleIn("contrats")} id="assurances-client" className="scroll-mt-24 space-y-3">
             <h2 className="text-lg font-semibold text-white">Assurances</h2>
             <p className="text-sm text-gray-300">
-              L’activation manuelle est proposée sur les contrats signés admissibles, pas sur les demandes ou les devis.
+              L’activation manuelle nécessite un contrat signé et l’accord de l’assureur. Elle ne s’applique pas sur les demandes ou les devis.
               Pour un règlement séparé, ouvrez{" "}
               <a href="#demandes-reglement-client" className="font-medium text-sky-300 underline">Demandes de règlement</a>.
             </p>

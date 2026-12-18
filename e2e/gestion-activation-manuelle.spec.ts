@@ -20,6 +20,7 @@ test("Gestion distingue la prise d’effet, le règlement et le mandat du contra
   const contractNumber = `DEC-${ref.slice(0, 8)}`
   const draftNumber = `DO-${ref.slice(0, 8)}`
   const archivedNumber = `ARCH-${ref.slice(0, 8)}`
+  const unsignedNumber = `NS-${ref.slice(0, 8)}`
   let standaloneLogId: string | undefined
   let contractId: string | undefined
   try {
@@ -48,6 +49,9 @@ test("Gestion distingue la prise d’effet, le règlement et le mandat du contra
     await db.insuranceContract.create({
       data: { ...contracts, contractNumber: draftNumber, productType: "do", status: "draft" },
     })
+    await db.insuranceContract.create({
+      data: { ...contracts, contractNumber: unsignedNumber, productType: "decennale", status: "approved", insurerValidatedAt: new Date() },
+    })
     await db.document.create({ data: { userId: client.id, type: "devis", numero: `DEV-${ref}`, data: "{}" } })
     await db.document.create({ data: { userId: client.id, type: "contrat", numero: archivedNumber, data: "{}" } })
     const { csrfToken } = await (await page.request.get("/api/auth/csrf")).json()
@@ -68,7 +72,8 @@ test("Gestion distingue la prise d’effet, le règlement et le mandat du contra
     const activationUrl = `${base}/contrats/${contract.id}/activation-manuelle`
 
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.goto(`/gestion/clients/${client.id}#fiche-contrats`)
+    await page.goto(`/gestion/clients/${client.id}`)
+    await page.getByRole("link", { name: "Activation manuelle des contrats", exact: true }).click({ timeout: 20_000 })
     await expect(page.getByRole("tab", { name: "Contrats", exact: true })).toHaveAttribute("aria-selected", "true", { timeout: 20_000 })
     const row = page.getByRole("row").filter({ hasText: contractNumber })
     await expect(row.getByText("Aucun encaissement confirmé sur ce contrat")).toBeVisible()
@@ -79,6 +84,14 @@ test("Gestion distingue la prise d’effet, le règlement et le mandat du contra
     await expect(archive).toBeVisible()
     await expect(archive.getByRole("button", { name: activateLabel })).toHaveCount(0)
     await expect(page.getByText(/pas sur les demandes ou les devis/)).toBeVisible()
+    const unsigned = page.getByRole("row").filter({ hasText: unsignedNumber })
+    const blockedButton = unsigned.getByRole("button", { name: activateLabel })
+    await expect(blockedButton).toBeVisible()
+    await expect(blockedButton).toBeDisabled()
+    await expect(blockedButton).toHaveAccessibleDescription("La signature du contrat n’est pas archivée. Le mandat SEPA n’est pas le blocage.")
+    await unsigned.getByRole("link", { name: "Voir le suivi des signatures" }).click()
+    await expect(page.locator("#signature-contrat")).toBeVisible()
+    await page.getByRole("link", { name: "Activation manuelle des contrats", exact: true }).click()
     await row.getByRole("link", { name: "Suivre le mandat SEPA" }).click()
     await expect(page.getByRole("tab", { name: "RIB et mandats SEPA" })).toHaveAttribute("aria-selected", "true")
     await page.getByRole("tab", { name: "Contrats", exact: true }).click()

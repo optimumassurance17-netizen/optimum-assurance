@@ -1,6 +1,9 @@
 # Activation d’un contrat sans mandat SEPA
 
-Dans **Gestion → fiche client → Contrats**, ouvrez **Activer le contrat sans mandat SEPA**.
+Dans **Gestion → fiche client**, utilisez le raccourci **Activation manuelle des contrats**,
+puis **Activer le contrat sans mandat SEPA** sur la ligne du contrat.
+Si le bouton est grisé, le motif s’affiche dessous. Un contrat dont la signature n’est
+pas archivée renvoie au suivi des signatures : il s’agit de la signature du contrat, pas du mandat SEPA.
 Ce bouton sert à enregistrer une décision de prise d’effet déjà accordée par l’assureur,
 avec la référence écrite de son accord, un motif et le mode de règlement prévu.
 Il n’est pas disponible pour les demandes ou les devis ; en particulier, le registre Supabase

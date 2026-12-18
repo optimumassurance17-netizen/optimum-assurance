@@ -39,6 +39,12 @@ const civilDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone
 const timestamp = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Paris" })
 const fieldClass = "mt-1 block w-full rounded-md border border-gray-500 bg-[#1a1a1a] px-3 py-2 text-white"
 const linkClass = "font-medium text-sky-300 underline underline-offset-2 hover:text-sky-200"
+const activationLabel = "Activer le contrat sans mandat SEPA"
+const activationBlockers = {
+  approval_required: "L’accord de l’assureur doit être enregistré avant l’activation manuelle.",
+  signature_required: "La signature du contrat n’est pas archivée. Le mandat SEPA n’est pas le blocage.",
+  date_not_eligible: "La date contractuelle est passée. Cette action ne permet pas une prise d’effet rétroactive.",
+}
 
 export function getManualCoverageState(activation: ClientContractManualActivation, status: string | undefined, now = Date.now()) {
   if (status !== CONTRACT_STATUS.active || (activation.coverageUntil && Date.parse(activation.coverageUntil) < now)) return "inactive"
@@ -62,6 +68,7 @@ export function ClientContractActivation({
   const [reminderBusy, setReminderBusy] = useState(false)
   const [reminder, setReminder] = useState<{ message: string; ok: boolean }>()
   const canActivate = availability === "eligible"
+  const blocker = availability && availability !== "eligible" ? activationBlockers[availability] : null
   const coverageState = activation && getManualCoverageState(activation, status)
   const contractDate = validFrom ? calendarDateInParis(new Date(validFrom)) : ""
   const today = calendarDateInParis()
@@ -194,12 +201,18 @@ export function ClientContractActivation({
       {sepa && !activation && !sepa.mandatePresent && (
         <p>Si un mandat est nécessaire, <a href="#demande-document" className={linkClass}>recontactez le client via Communications</a>. Aucune relance n’est envoyée par l’activation.</p>
       )}
-      {!activation && availability === "approval_required" && <p>La validation du contrat est requise avant l’activation manuelle.</p>}
-      {!activation && availability === "signature_required" && <p>La signature du contrat doit être finalisée avant l’activation manuelle.</p>}
-      {!activation && availability === "date_not_eligible" && <p>La date contractuelle est passée. Cette action ne permet pas une prise d’effet rétroactive.</p>}
+      {!activation && blocker && (
+        <div className="space-y-1">
+          <button type="button" disabled aria-describedby={`${helpId}-blocker`} className="cursor-not-allowed font-medium text-gray-400">
+            {activationLabel}
+          </button>
+          <p id={`${helpId}-blocker`}>{blocker}</p>
+          {availability === "signature_required" && <a href="#signature-contrat" className={linkClass}>Voir le suivi des signatures</a>}
+        </div>
+      )}
       {canActivate && !activation && (
         <>
-          <button type="button" className={linkClass} onClick={open}>Activer le contrat sans mandat SEPA</button>
+          <button type="button" className={linkClass} onClick={open}>{activationLabel}</button>
           <dialog
             ref={dialog}
             aria-labelledby={titleId}
