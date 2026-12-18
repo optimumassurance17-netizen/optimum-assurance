@@ -17,6 +17,8 @@ export type InsuranceContractListItem = {
   rejectedReason: string | null
   /** Devis DO signé. Les autres produits restent payables sans cette étape. */
   quoteSigned: boolean
+  signedQuoteAvailable?: boolean
+  manualCoverage?: { inForce: boolean; effectiveDate: string; label: string } | null
 }
 
 /** Snapshot sessionStorage après création (parcours souscription / signature). */

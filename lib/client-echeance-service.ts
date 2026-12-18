@@ -2,6 +2,7 @@ import { loadContratExcerpts, loadContratExcerptsForUsers } from "@/lib/client-d
 import { prisma } from "@/lib/prisma"
 import type { Prisma } from "@/lib/prisma-client"
 import { currentSepaCalendar, onSepaTrimestrePaid } from "@/lib/mollie-sepa"
+import { sepaCalendarNeedsReview } from "@/lib/manual-activation-sepa"
 import { isDecennaleContractData, parseJsonObject } from "@/lib/decennale-contract-data"
 import { primeEcheanceDecennale } from "@/lib/premium"
 import {
@@ -412,7 +413,7 @@ export async function applyEcheancePaidEffects(metadata: Record<string, string>,
 
   if (metadata.attestationId) {
     await db.document.updateMany({
-      where: { id: metadata.attestationId, status: "suspendu" },
+      where: { id: metadata.attestationId, status: "suspendu", manualCertificate: { is: null } },
       data: { status: "valide" },
     })
   }
@@ -424,6 +425,7 @@ export async function applyEcheancePaidEffects(metadata: Record<string, string>,
     where: { id: metadata.sepaSubscriptionId },
   })
   if (!subscription || subscription.status === "cancelled") return
+  if (await sepaCalendarNeedsReview(subscription, db)) return
 
   const sequentialPaid = (subscription.firstTrimesterPaidAt ? 1 : 0) + Math.max(0, subscription.trimestresSepaPayes)
   if (installment !== sequentialPaid + 1) return

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { createMollieClient, PaymentMethod } from "@mollie/api-client"
+import { createMollieClient, PaymentMethod, type MollieClient } from "@mollie/api-client"
 import { assertCronAuthorized } from "@/lib/cron-auth"
 import {
   createSepaTrimestrePayment,
@@ -15,11 +15,13 @@ import {
 } from "@/lib/premium"
 import { prisma } from "@/lib/prisma"
 import { loadClientEcheances } from "@/lib/client-echeance-service"
-import { decennaleInstallmentReminder, nextSepaInstallmentNumber } from "@/lib/client-echeances"
+import { decennaleInstallmentReminder, nextSepaInstallmentNumber, stringRecordFromMetadata } from "@/lib/client-echeances"
 import { readPendingChargeLock } from "@/lib/gestion-card-link"
 import { isPaymentLinkId } from "@/lib/card-link-lifetime"
 import { echeanceCardMatch, resolveOpenCardLink } from "@/lib/open-card-link"
 import { getMolliePublicBaseUrl } from "@/lib/mollie-public-base-url"
+import { sepaCalendarNeedsReview } from "@/lib/manual-activation-sepa"
+import { persistMolliePaidDocuments } from "@/lib/mollie-paid-documents"
 import { enrollDecennaleContractsWithStoredIban } from "@/lib/sepa-enroll"
 
 /**
@@ -30,6 +32,29 @@ function addMonths(d: Date, months: number): Date {
   const out = new Date(d.getTime())
   out.setMonth(out.getMonth() + months)
   return out
+}
+
+/** Réconcilie la carte déjà lancée, sans faire avancer le calendrier ni rétablir d'attestation. */
+async function reconcileHeldCard(mollie: MollieClient, userId: string, pendingId: string) {
+  const local = await prisma.payment.findUnique({ where: { molliePaymentId: pendingId, userId } })
+  if (!local) return false
+  if (local.status === "paid" && !isPaymentLinkId(pendingId)) return true
+  const cardLink = isPaymentLinkId(pendingId) ? await mollie.paymentLinks.get(pendingId) : null
+  if (cardLink && cardLink.id !== pendingId) return false
+  const payment = cardLink
+    ? await cardLink.getPayments().find((item) => item.status === "paid")
+    : await mollie.payments.get(pendingId)
+  if (!payment || (!cardLink && payment.id !== pendingId) ||
+      payment.status !== "paid" || payment.method !== PaymentMethod.creditcard ||
+      payment.amount.currency !== "EUR" || !/^\d+\.\d{2}$/.test(payment.amount.value) ||
+      Math.round(local.amount * 100) !== Math.round(Number(payment.amount.value) * 100)) return false
+  const paidAt = new Date(payment.paidAt || payment.createdAt)
+  if (!Number.isFinite(paidAt.getTime())) return false
+  await persistMolliePaidDocuments({
+    userId, paymentId: payment.id, cardLinkId: cardLink?.id ?? null,
+    amount: Number(payment.amount.value), paidAt, metadata: stringRecordFromMetadata(local.metadata), documents: [],
+  })
+  return true
 }
 
 export async function GET(request: NextRequest) {
@@ -59,6 +84,7 @@ export async function GET(request: NextRequest) {
       },
       select: {
         id: true,
+        userId: true,
         firstTrimesterPaidAt: true,
         createdAt: true,
         trimestresSepaPayes: true,
@@ -66,6 +92,7 @@ export async function GET(request: NextRequest) {
       },
     })
     for (const sub of legacyCompleted) {
+      if (await sepaCalendarNeedsReview(sub)) continue
       const anchor = sub.firstTrimesterPaidAt ?? sub.createdAt
       const months = moisEntreEcheancesDecennale(periodiciteDecennale(sub.periodicite))
       const resumedDue = addMonths(anchor, (sub.trimestresSepaPayes + 1) * months)
@@ -90,6 +117,7 @@ export async function GET(request: NextRequest) {
     const errors: string[] = []
 
     for (let sub of due) {
+      const holdDebits = await sepaCalendarNeedsReview(sub)
       const pendingId = sub.sepaPendingPaymentId
       if (pendingId) {
         try {
@@ -100,7 +128,13 @@ export async function GET(request: NextRequest) {
               await recordCollectedSepaDebit(lock.payment, sub.userId)
             } else if (isPaymentLinkId(pendingId) || lock.payment?.method === PaymentMethod.creditcard) {
               // Une ancienne relance carte peut aussi occuper le verrou SEPA.
-              await onSepaTrimestrePaid(sub)
+              if (!holdDebits) await onSepaTrimestrePaid(sub)
+              else if (await reconcileHeldCard(mollie, sub.userId, pendingId)) {
+                await prisma.sepaSubscription.updateMany({
+                  where: currentSepaCalendar(sub),
+                  data: { sepaPendingPaymentId: null },
+                })
+              }
             }
             continue
           }
@@ -121,6 +155,7 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      if (holdDebits || await sepaCalendarNeedsReview(sub)) continue
       const mandateId = sub.mollieMandateId
       if (!mandateId) {
         errors.push(`${sub.id}: pas de mandateId`)

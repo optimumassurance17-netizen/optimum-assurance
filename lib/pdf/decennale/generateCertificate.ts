@@ -1,4 +1,5 @@
 import { PDFDocument, rgb } from "pdf-lib"
+import { MANUAL_ATTESTATION_COPY } from "@/lib/manual-contract-activation-presentation"
 import { SITE_URL } from "@/lib/site-url"
 import type { InsuranceCertificateData } from "../types"
 import { validateCertificateData } from "../shared/pdfUtils"
@@ -22,12 +23,15 @@ import { DECENNALE_STAMP } from "./stamp"
 /**
  * Attestation décennale — RC décennale, articles 1792, QR vérification.
  */
-export async function generateDecennaleCertificate(data: InsuranceCertificateData): Promise<Uint8Array> {
+export async function generateDecennaleCertificate(
+  data: InsuranceCertificateData,
+  { manualCoverage = false }: { manualCoverage?: boolean } = {}
+): Promise<Uint8Array> {
   if (data.productType !== "decennale") {
     throw new Error("generateDecennaleCertificate : productType doit être decennale")
   }
   validateCertificateData(data)
-  const certificateActive = data.paymentConfirmed && data.insurerValidated
+  const certificateActive = manualCoverage || (data.paymentConfirmed && data.insurerValidated)
   const activities =
     data.activitiesHierarchy && data.activitiesHierarchy.length > 0
       ? data.activitiesHierarchy
@@ -279,7 +283,9 @@ export async function generateDecennaleCertificate(data: InsuranceCertificateDat
   })
   y -= 14
   drawFlow(
-    certificateActive
+    manualCoverage
+      ? MANUAL_ATTESTATION_COPY
+      : certificateActive
       ? "Paiement reçu — risque accepté par l’assureur — pièces conformes."
       : "Paiement non reçu ou validation non finalisée — document non actif.",
     font,

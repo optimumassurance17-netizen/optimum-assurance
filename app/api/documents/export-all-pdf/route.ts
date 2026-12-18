@@ -13,6 +13,7 @@ import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayo
 import { recordCertificateLayoutIncident } from "@/lib/pdf/decennale/certificateLayoutIncidents"
 import { renderCheckedDocumentPdf } from "@/lib/pdf/decennale/renderCheckedCertificate"
 import { isReplacedDecennaleQuote } from "@/lib/decennale-quote-replacement-rules"
+import { isManualDocumentCoverageInForce } from "@/lib/manual-contract-activation-policy"
 
 type AssuranceFilter = "decennale" | "do" | "rc_fabriquant" | "assurance_titre"
 
@@ -55,9 +56,19 @@ export async function GET(request: NextRequest) {
     }
 
     const documents = await loadDocumentExcerpts({ userId: session.user.id, limit: 200 })
+    const manuallyIssued = await prisma.insuranceContractManualActivation.findMany({
+      where: { certificateDocument: { userId: session.user.id } },
+      select: {
+        effectiveDate: true, coverageUntil: true, document: { select: { status: true } },
+        certificateDocument: { select: { id: true, status: true } },
+      },
+    })
+    const unavailable = new Set(manuallyIssued.flatMap((row) =>
+      row.certificateDocument && !isManualDocumentCoverageInForce(row, row.certificateDocument.status) ? [row.certificateDocument.id] : []))
 
     const allowedTypes = DOC_TYPES_BY_ASSURANCE[assurance]
-    const filteredDocuments = sortBySubscriptionOrder(documents.filter((doc) => allowedTypes.has(doc.type) && !isReplacedDecennaleQuote(doc)))
+    const filteredDocuments = sortBySubscriptionOrder(documents.filter((doc) =>
+      allowedTypes.has(doc.type) && !isReplacedDecennaleQuote(doc) && !unavailable.has(doc.id)))
 
     if (filteredDocuments.length === 0) {
       const message =

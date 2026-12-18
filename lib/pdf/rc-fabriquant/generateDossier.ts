@@ -1,4 +1,6 @@
 import { PDFDocument } from "pdf-lib"
+import { MANUAL_ATTESTATION_COPY } from "@/lib/manual-contract-activation-presentation"
+import { drawAttestationQrRow, embedVerificationQr } from "@/lib/pdf/shared/qrCode"
 import { SITE_URL } from "@/lib/site-url"
 import { DEVOIR_CONSEIL_TEXT_BY_PRODUCT, getDevoirConseilLinksLine } from "@/lib/devoir-conseil"
 import { ANTI_FRAUD_LINE, PDF_COLORS, PDF_PAGE } from "@/lib/pdf/shared/pdfLayout"
@@ -479,7 +481,8 @@ export async function generateRcFabBatteriesPolicyPdf(
 }
 
 export async function generateRcFabBatteriesCertificatePdf(
-  data: RcFabBatteriesDocumentData
+  data: RcFabBatteriesDocumentData,
+  { manualCoverage = false }: { manualCoverage?: boolean } = {}
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create()
   const { font, fontBold } = await embedStandardFonts(pdfDoc)
@@ -498,6 +501,11 @@ export async function generateRcFabBatteriesCertificatePdf(
     ),
   }
 
+  const verifyUrl = `${SITE_URL}/verify/${encodeURIComponent(data.referenceContrat)}`
+  if (manualCoverage) {
+    const qr = await embedVerificationQr(pdfDoc, verifyUrl)
+    state.y = drawAttestationQrRow(page, qr, font, fontBold, state.y, verifyUrl)
+  }
   state = drawParagraph(state, `La présente attestation est délivrée pour la société : ${data.nomSociete}.`, font, 9.2, 12)
   if (data.siret?.trim()) {
     state = drawParagraph(state, `SIRET : ${data.siret.trim()}`, font, 9, 12)
@@ -524,6 +532,7 @@ export async function generateRcFabBatteriesCertificatePdf(
     }
   })
   state = drawGuaranteesBlock(state, data, font, fontBold)
+  if (manualCoverage) state = drawParagraph(state, MANUAL_ATTESTATION_COPY, font, 8.8, 11)
 
   state = drawParagraph(
     state,
@@ -532,7 +541,7 @@ export async function generateRcFabBatteriesCertificatePdf(
     8.8,
     11
   )
-  state = drawParagraph(state, `Vérification publique : ${SITE_URL}/verify/${encodeURIComponent(data.referenceContrat)}`, font, 8.4, 10)
+  state = drawParagraph(state, `Vérification publique : ${verifyUrl}`, font, 8.4, 10)
   state = drawParagraph(state, `Mentions utiles : ${SITE_URL}/conditions-attestations`, font, 8, 10)
   state = drawParagraph(state, ANTI_FRAUD_LINE, font, 8, 10)
   drawRegime(

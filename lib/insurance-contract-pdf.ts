@@ -45,13 +45,26 @@ import {
 } from "@/lib/insurance-product"
 import { afficherValiditeDecennale } from "@/lib/decennale-validite"
 import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
+import { isManualContractCoverageInForce } from "@/lib/manual-contract-activation-policy"
+import { MANUAL_ATTESTATION_UNAVAILABLE } from "@/lib/manual-contract-activation-presentation"
+import { PdfValidationError } from "@/lib/pdf/errors"
+import { SignedPdfUnavailableError } from "@/lib/esign/read-signed-pdf"
+import { asJsonObject } from "@/lib/json-object"
 
-/** Contrat actif : PDF devis+CP en version « contrat » + mentions légales complémentaires. */
-function platformQuotePolicyBundleMode(c: InsuranceContract): "proposition" | "contrat" {
-  return c.status === CONTRACT_STATUS.active ? "contrat" : "proposition"
+type ContractForPdf = InsuranceContract & { manualActivation?: { effectiveDate: Date } | null }
+
+/** Une mise en effet ne modifie pas le devis signé ni la nature des CP/CG, même après suspension. */
+function platformQuotePolicyBundleMode(c: ContractForPdf): "proposition" | "contrat" {
+  return c.manualActivation || c.status === CONTRACT_STATUS.active ? "contrat" : "proposition"
 }
 
-function contractToInsuranceData(c: InsuranceContract): InsuranceData {
+function coverageDate(c: ContractForPdf, date: Date): string {
+  return c.manualActivation
+    ? isoToFrenchDate(calendarDateInParis(date))
+    : date.toLocaleDateString("fr-FR")
+}
+
+function contractToInsuranceData(c: ContractForPdf): InsuranceData {
   if (c.productType !== "decennale" && c.productType !== "do") {
     throw new Error("INSURANCE_DATA_UNSUPPORTED_PRODUCT")
   }
@@ -89,32 +102,44 @@ function contractToInsuranceData(c: InsuranceContract): InsuranceData {
     projectAddress: c.projectAddress ?? undefined,
     constructionNature: c.constructionNature ?? undefined,
     constructionCost: parseDoConstructionCost(activities) ?? undefined,
-    startDate: decennale?.dateEffet ?? vf.toLocaleDateString("fr-FR"),
-    endDate: decennale?.dateEcheance ?? vu.toLocaleDateString("fr-FR"),
+    startDate: decennale?.dateEffet ?? coverageDate(c, vf),
+    endDate: decennale?.dateEcheance ?? coverageDate(c, vu),
     premium: c.premium,
     contractNumber: c.contractNumber,
     createdAt: c.createdAt.toISOString(),
   }
 }
 
-function toCertificateData(c: InsuranceContract): InsuranceCertificateData {
+function toCertificateData(c: ContractForPdf): InsuranceCertificateData {
   const base = contractToInsuranceData(c)
   return {
     ...base,
+    createdAt: c.manualActivation ? new Date().toISOString() : base.createdAt,
     paymentConfirmed: !!c.paidAt,
     insurerValidated: !!c.insurerValidatedAt,
   }
 }
 
-async function generateSimpleInvoicePdf(c: InsuranceContract): Promise<Uint8Array> {
+async function generateSimpleInvoicePdf(c: ContractForPdf): Promise<Uint8Array> {
+  const manualPayment = c.manualActivation && c.paidAt
+    ? await (await import("@/lib/prisma")).prisma.contractLifecyclePayment.findFirst({
+        where: { contractId: c.id, status: "paid", paidAt: { not: null } },
+        orderBy: [{ paidAt: "desc" }, { id: "desc" }],
+        select: { amount: true, paidAt: true },
+      })
+    : null
+  if (c.manualActivation && !manualPayment?.paidAt) {
+    throw new Error("DOC_NOT_AVAILABLE_FOR_PRODUCT")
+  }
+  const paidAt = manualPayment?.paidAt ?? c.paidAt
   const pdf = await PDFDocument.create()
   const font = await pdf.embedFont(StandardFonts.Helvetica)
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold)
   const accelLogo = await loadAccelerantLogoImage(pdf)
-  const invoicePaid = Boolean(c.paidAt)
+  const invoicePaid = Boolean(paidAt)
   const flow = createPrintFlow({
     pdf, font, bold, logo: accelLogo,
-    title: invoicePaid ? "FACTURE ACQUITTÉE" : "FACTURE",
+    title: manualPayment ? "REÇU DE RÈGLEMENT" : invoicePaid ? "FACTURE ACQUITTÉE" : "FACTURE",
     reference: `Contrat ${c.contractNumber}`,
   })
   const produitLib =
@@ -123,12 +148,12 @@ async function generateSimpleInvoicePdf(c: InsuranceContract): Promise<Uint8Arra
       : c.productType === "assurance_titre"
         ? "Assurance titre"
         : getInsuranceProductLabel(c.productType)
-  flow.text(invoicePaid ? "Statut : PAYÉ / ACQUITTÉ" : "Statut : NON PAYÉ / À RÉGLER", { size: 11, bold: true })
+  flow.text(manualPayment ? "Montant encaissé (règlement ci-dessous)" : invoicePaid ? "Statut : PAYÉ / ACQUITTÉ" : "Statut : NON PAYÉ / À RÉGLER", { size: 11, bold: true })
   flow.text(`Produit : ${produitLib}`)
   flow.text(`Client : ${c.clientName}`)
   if (c.address) flow.text(`Adresse : ${c.address}`)
   const decennalePeriodicite =
-    c.productType === "decennale" ? await periodiciteSepaDecennale(c.userId) : null
+    c.productType === "decennale" && !c.manualActivation ? await periodiciteSepaDecennale(c.userId) : null
   const lignesDecennale =
     decennalePeriodicite != null
       ? factureDecennaleLignes({
@@ -147,9 +172,11 @@ async function generateSimpleInvoicePdf(c: InsuranceContract): Promise<Uint8Arra
     ], 2)
     flow.text(`${lignesDecennale.libelleSuite}. Prime annuelle de référence ${formatEuro(c.premium)} TTC.`, { size: 9 })
   } else {
-    flow.table(["Désignation", "Montant TTC"], [[produitLib, formatEuro(c.premium)]], 0)
+    flow.table(["Désignation", "Montant TTC"], [[produitLib, formatEuro(manualPayment?.amount ?? c.premium)]], 0)
   }
-  const settlement = lignesDecennale
+  const settlement = c.manualActivation
+    ? { method: "Selon les modalités convenues", note: "Ce reçu atteste uniquement le règlement indiqué." }
+    : lignesDecennale
     ? {
         method: "Carte bancaire (Mollie), puis prélèvement SEPA",
         note: lignesDecennale.libelleSuite,
@@ -157,8 +184,8 @@ async function generateSimpleInvoicePdf(c: InsuranceContract): Promise<Uint8Arra
     : invoiceSettlementCopy(c.productType)
   flow.text(`Moyen de paiement : ${settlement.method}`)
   flow.text(settlement.note, { size: 9 })
-  if (c.paidAt) {
-    flow.text(`Date de règlement : ${c.paidAt.toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}`, { size: 9 })
+  if (paidAt) {
+    flow.text(`Date de règlement : ${paidAt.toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}`, { size: 9 })
   } else {
     flow.text("Cette facture n’est pas acquittée tant que le règlement n’est pas confirmé.", { size: 9, bold: true })
   }
@@ -189,11 +216,11 @@ async function generateSimpleInvoicePdf(c: InsuranceContract): Promise<Uint8Arra
 
 export type DocPdfType = "quote" | "fic" | "policy" | "certificate" | "invoice" | "schedule"
 
-async function loadSignedQuotePdfBytes(storageKey: string, contract: InsuranceContract): Promise<Uint8Array> {
+async function loadSignedQuotePdfBytes(storageKey: string, contract: ContractForPdf): Promise<Uint8Array> {
   const { LOCAL_DOCUMENT_KEY_PREFIX, LOCAL_SIGNED_DOCUMENT_TYPE, readContractObject } =
     await import("@/lib/esign/local-signature-fallback")
   if (storageKey.startsWith(LOCAL_DOCUMENT_KEY_PREFIX)) {
-    const { readSignedPdf, SignedPdfUnavailableError } = await import("@/lib/esign/read-signed-pdf")
+    const { readSignedPdf } = await import("@/lib/esign/read-signed-pdf")
     const id = storageKey.slice(LOCAL_DOCUMENT_KEY_PREFIX.length).trim()
     const { prisma } = await import("@/lib/prisma")
     const doc = id
@@ -203,13 +230,22 @@ async function loadSignedQuotePdfBytes(storageKey: string, contract: InsuranceCo
         })
       : null
     const stored = doc?.type === LOCAL_SIGNED_DOCUMENT_TYPE &&
-      (contract.userId === null || doc.userId === contract.userId) ? readContractObject(doc.data) : null
-    if (contract.productType === "do" && stored?.insuranceContractId !== contract.id) {
+      (doc.userId === contract.userId || (!contract.manualActivation && contract.userId === null))
+      ? readContractObject(doc.data)
+      : null
+    const context = asJsonObject(stored?.context)
+    if (contract.productType === "do"
+      ? stored?.insuranceContractId !== contract.id
+      : contract.manualActivation && context.contractNumber !== contract.contractNumber) {
       throw new SignedPdfUnavailableError()
     }
     return readSignedPdf(stored)
   }
 
+  return loadRemoteSignedQuotePdf(storageKey)
+}
+
+export async function loadRemoteSignedQuotePdf(storageKey: string): Promise<Uint8Array> {
   const supabase = createSupabaseServiceClient()
   if (!supabase) {
     throw new Error("Supabase non configuré — impossible de charger le devis signé.")
@@ -218,10 +254,14 @@ async function loadSignedQuotePdfBytes(storageKey: string, contract: InsuranceCo
   if (error || !data) {
     throw new Error("Fichier PDF signé introuvable ou expiré.")
   }
-  return new Uint8Array(await data.arrayBuffer())
+  const bytes = new Uint8Array(await data.arrayBuffer())
+  if (new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-") {
+    throw new SignedPdfUnavailableError()
+  }
+  return bytes
 }
 
-function toRcFabDossierData(c: InsuranceContract) {
+function toRcFabDossierData(c: ContractForPdf) {
   const cfg = readRcFabDossierConfig(c.exclusionsJson, c.premium, c.contractNumber)
   const vf = c.validFrom ?? c.paidAt ?? c.createdAt
   const vu = c.validUntil ?? c.createdAt
@@ -230,15 +270,15 @@ function toRcFabDossierData(c: InsuranceContract) {
     siret: c.siret ?? undefined,
     adresse: c.address,
     activite: cfg.activite,
-    dateEffet: vf.toLocaleDateString("fr-FR"),
-    dateEcheance: vu.toLocaleDateString("fr-FR"),
+    dateEffet: coverageDate(c, vf),
+    dateEcheance: coverageDate(c, vu),
     referenceContrat: c.contractNumber,
     config: cfg,
     demandeLines: cfg.demandeLignes,
   } as const
 }
 
-function toAssuranceTitreDossierData(c: InsuranceContract) {
+function toAssuranceTitreDossierData(c: ContractForPdf) {
   const cfg = readAssuranceTitreContractConfig(c.exclusionsJson, c.premium, c.contractNumber)
   const vf = c.validFrom ?? c.paidAt ?? c.createdAt
   const vu =
@@ -252,16 +292,17 @@ function toAssuranceTitreDossierData(c: InsuranceContract) {
     clientName: c.clientName,
     siret: c.siret ?? undefined,
     address: c.address,
-    validFrom: vf.toLocaleDateString("fr-FR"),
-    validUntil: vu.toLocaleDateString("fr-FR"),
+    validFrom: coverageDate(c, vf),
+    validUntil: coverageDate(c, vu),
     referenceContrat: c.contractNumber,
     config: cfg,
   } as const
 }
 
-export async function renderContractPdf(c: InsuranceContract, docType: DocPdfType): Promise<Uint8Array> {
+export async function renderContractPdf(c: ContractForPdf, docType: DocPdfType): Promise<Uint8Array> {
+  const manualCoverage = Boolean(c.manualActivation)
   if (docType === "schedule") {
-    if (!insuranceProductHasSchedule(c.productType)) {
+    if (manualCoverage || !insuranceProductHasSchedule(c.productType)) {
       throw new Error("DOC_NOT_AVAILABLE_FOR_PRODUCT")
     }
     return generateQuarterlyScheduleInsurancePdf(c)
@@ -277,22 +318,23 @@ export async function renderContractPdf(c: InsuranceContract, docType: DocPdfTyp
   }
   if (docType === "quote") {
     const signedKey = c.signedQuoteStorageKey?.trim()
-    if (signedKey && (c.productType === "do" || c.productType === "rc_fabriquant" || c.productType === "assurance_titre")) {
+    if (manualCoverage && !signedKey) throw new SignedPdfUnavailableError()
+    if (signedKey && (manualCoverage || c.productType === "do" || c.productType === "rc_fabriquant" || c.productType === "assurance_titre")) {
       return loadSignedQuotePdfBytes(signedKey, c)
     }
     if (c.productType === "rc_fabriquant") {
       return generateRcFabBatteriesQuotePdf(toRcFabDossierData(c))
     }
     if (c.productType === "assurance_titre") {
-      return generateAssuranceTitrePolicyPdf(toAssuranceTitreDossierData(c))
+      return generateAssuranceTitrePolicyPdf(toAssuranceTitreDossierData(c), { manualCoverage })
     }
     if (c.productType === "do") {
       const data = contractToInsuranceData(c)
-      return generateDOQuotePolicyBundle(data, platformQuotePolicyBundleMode(c))
+      return generateDOQuotePolicyBundle(data, platformQuotePolicyBundleMode(c), { manualCoverage })
     }
     if (c.productType === "decennale") {
       const data = contractToInsuranceData(c)
-      return generateDecennaleQuotePolicyBundle(data, platformQuotePolicyBundleMode(c))
+      return generateDecennaleQuotePolicyBundle(data, platformQuotePolicyBundleMode(c), { manualCoverage })
     }
     throw new Error("UNKNOWN_PRODUCT_TYPE")
   }
@@ -301,31 +343,34 @@ export async function renderContractPdf(c: InsuranceContract, docType: DocPdfTyp
       return generateRcFabBatteriesPolicyPdf(toRcFabDossierData(c))
     }
     if (c.productType === "assurance_titre") {
-      return generateAssuranceTitrePolicyPdf(toAssuranceTitreDossierData(c))
+      return generateAssuranceTitrePolicyPdf(toAssuranceTitreDossierData(c), { manualCoverage })
     }
     if (c.productType === "do") {
       const data = contractToInsuranceData(c)
-      return generateDOQuotePolicyBundle(data, platformQuotePolicyBundleMode(c))
+      return generateDOQuotePolicyBundle(data, platformQuotePolicyBundleMode(c), { manualCoverage })
     }
     if (c.productType === "decennale") {
       const data = contractToInsuranceData(c)
-      return generateDecennaleQuotePolicyBundle(data, platformQuotePolicyBundleMode(c))
+      return generateDecennaleQuotePolicyBundle(data, platformQuotePolicyBundleMode(c), { manualCoverage })
     }
     throw new Error("UNKNOWN_PRODUCT_TYPE")
   }
   if (docType === "certificate") {
+    if (manualCoverage && !isManualContractCoverageInForce(c)) {
+      throw new PdfValidationError(MANUAL_ATTESTATION_UNAVAILABLE, "CERTIFICATE_BLOCKED")
+    }
     if (c.productType === "rc_fabriquant") {
-      if (!canIssueRcFabCertificate(c.status, c.paidAt)) throw new Error("CERTIFICATE_NOT_ALLOWED")
-      return generateRcFabBatteriesCertificatePdf(toRcFabDossierData(c))
+      if (!manualCoverage && !canIssueRcFabCertificate(c.status, c.paidAt)) throw new Error("CERTIFICATE_NOT_ALLOWED")
+      return generateRcFabBatteriesCertificatePdf(toRcFabDossierData(c), { manualCoverage })
     }
     if (c.productType === "assurance_titre") {
-      return generateAssuranceTitreCertificatePdf(toAssuranceTitreDossierData(c))
+      return generateAssuranceTitreCertificatePdf(toAssuranceTitreDossierData(c), { manualCoverage })
     }
     const cert = toCertificateData(c)
     if (c.productType === "decennale") {
-      return generateDecennaleCertificate(cert)
+      return generateDecennaleCertificate(cert, { manualCoverage })
     }
-    if (c.productType === "do") return generateDOCertificate(cert)
+    if (c.productType === "do") return generateDOCertificate(cert, { manualCoverage })
     throw new Error("UNKNOWN_PRODUCT_TYPE")
   }
   throw new Error("UNKNOWN_DOC_TYPE")

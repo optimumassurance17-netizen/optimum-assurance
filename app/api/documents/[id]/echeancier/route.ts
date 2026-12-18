@@ -38,6 +38,9 @@ export async function GET(
     if (document.type !== "contrat" || !isDecennaleContractData(document.data)) {
       return NextResponse.json({ error: "L'échéancier concerne le contrat décennale." }, { status: 400 })
     }
+    if (await prisma.insuranceContractManualActivation.findUnique({ where: { documentId: id }, select: { id: true } })) {
+      return NextResponse.json({ error: "L’activation manuelle n’a pas créé d’échéancier SEPA pour ce contrat." }, { status: 404 })
+    }
 
     const data = parseJsonObject(document.data)
     let prime = readSchedulePrime(data)

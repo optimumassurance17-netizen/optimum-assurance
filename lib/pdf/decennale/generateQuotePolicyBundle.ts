@@ -12,6 +12,7 @@ import { appendDecennaleActivityDetailsAnnex } from "./activityDetailsAnnex"
 import { decennaleConditionsParticulieresLines } from "@/lib/conditions-particulieres"
 import { createPrintFlow } from "../shared/printFlow"
 import { QUOTE_VALIDITY_DAYS } from "@/lib/quote-validity"
+import { MANUAL_POLICY_COPY } from "@/lib/manual-contract-activation-presentation"
 
 export type DecennaleQuotePolicyBundleMode = "proposition" | "contrat"
 
@@ -21,7 +22,8 @@ export type DecennaleQuotePolicyBundleMode = "proposition" | "contrat"
  */
 export async function generateDecennaleQuotePolicyBundle(
   data: InsuranceData,
-  mode: DecennaleQuotePolicyBundleMode
+  mode: DecennaleQuotePolicyBundleMode,
+  { manualCoverage = false }: { manualCoverage?: boolean } = {}
 ): Promise<Uint8Array> {
   validateDecennaleQuote(data)
 
@@ -60,7 +62,8 @@ export async function generateDecennaleQuotePolicyBundle(
     devis.text("Devis non contractuel soumis à validation assureur.", { bold: true, gap: 12, color: PDF_COLORS.primary })
   } else {
     devis.text(
-      "Le présent document matérialise le contrat d’assurance souscrit ; il s’applique conjointement aux conditions générales, sous réserve de la prise d’effet et du paiement conforme aux modalités convenues.",
+      manualCoverage ? MANUAL_POLICY_COPY
+        : "Le présent document matérialise le contrat d’assurance souscrit ; il s’applique conjointement aux conditions générales, sous réserve de la prise d’effet et du paiement conforme aux modalités convenues.",
       { bold: true, gap: 12, color: PDF_COLORS.primary }
     )
   }
@@ -90,7 +93,8 @@ export async function generateDecennaleQuotePolicyBundle(
     `Période : du ${data.startDate} au ${data.endDate}.`,
     `Activités garanties : ${data.activities!.join(", ")}.`,
     `Prime annuelle TTC : ${formatEuro(data.premium)}.`,
-    "Paiement : prélèvement SEPA selon mandat et échéances contractuelles.",
+    manualCoverage ? "Paiement : selon les modalités convenues dans le dossier contractuel."
+      : "Paiement : prélèvement SEPA selon mandat et échéances contractuelles.",
     ...decennaleConditionsParticulieresLines(),
     `Devoir de conseil : ${DEVOIR_CONSEIL_DECENNALE_PDF}`,
     "Le souscripteur atteste l’exactitude de ses déclarations. Signature et paiement valent engagement sous réserve d’acceptation du risque par l’assureur.",
@@ -102,7 +106,7 @@ export async function generateDecennaleQuotePolicyBundle(
   if (mode === "contrat") {
     const mentions = createPrintFlow({
       ...layout, title: "MENTIONS LÉGALES ET CONTRACTUELLES",
-      reference: "Document devis et conditions particulières — contrat en vigueur",
+      reference: manualCoverage ? "Document devis et conditions particulières" : "Document devis et conditions particulières — contrat en vigueur",
     })
     for (const para of contractBundleLegalParagraphs("decennale")) {
       mentions.text(para, { size: 9, gap: 12 })

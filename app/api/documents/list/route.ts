@@ -4,12 +4,14 @@ import { authOptions } from "@/lib/auth"
 import { loadContratExcerpts } from "@/lib/client-dossier-excerpt"
 import { clientDocumentTypeForStoredPdf } from "@/lib/contract-client-documents"
 import { isDecennaleContractData } from "@/lib/decennale-contract-data"
-import { insuranceContractScheduleDownloadable } from "@/lib/insurance-product"
 import { prisma } from "@/lib/prisma"
 import { LOCAL_SIGNED_DOCUMENT_TYPE } from "@/lib/esign/local-signature-fallback"
 import { sortBySubscriptionOrder } from "@/lib/subscription-order"
 import { REPLACED_DECENNALE_QUOTE_STATUS } from "@/lib/decennale-quote-replacement-rules"
 import { canIssueRcFabCertificate } from "@/lib/insurance-contract-status"
+import { clientPlatformDocumentTypes } from "@/lib/client-platform-documents"
+import { manualCertificateSelect, manualCoverageSelect } from "@/lib/manual-contract-activation-presentation"
+import { isManualDocumentCoverageInForce } from "@/lib/manual-contract-activation-policy"
 import { annualCertificateDownloadPath, annualCertificateVersionSelect, annualRenewalVerificationStatus } from "@/lib/annual-certificate-service"
 
 export async function GET() {
@@ -19,7 +21,6 @@ export async function GET() {
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
     }
 
-
     const [documents, contrats, contracts, annualVersions] = await Promise.all([
       prisma.document.findMany({
         where: {
@@ -27,7 +28,10 @@ export async function GET() {
           type: { not: LOCAL_SIGNED_DOCUMENT_TYPE },
           NOT: { type: "devis", status: REPLACED_DECENNALE_QUOTE_STATUS },
         },
-        select: { id: true, type: true, numero: true, status: true, createdAt: true },
+        select: {
+          id: true, type: true, numero: true, status: true, createdAt: true, manualCertificate: manualCertificateSelect,
+          manualActivation: { select: { effectiveDate: true, coverageUntil: true, certificateDocument: { select: { status: true } } } },
+        },
         orderBy: { createdAt: "desc" },
       }),
       loadContratExcerpts(session.user.id, 50),
@@ -41,6 +45,7 @@ export async function GET() {
           createdAt: true,
           paidAt: true,
           insurerValidatedAt: true,
+          ...manualCoverageSelect,
           storedDocuments: {
             select: { id: true, type: true, url: true, createdAt: true },
             orderBy: { createdAt: "desc" },
@@ -59,38 +64,28 @@ export async function GET() {
       }),
     ])
 
+    const now = new Date()
     const generatedDocuments = contracts.flatMap((contract) => {
       const baseUrl = `/api/contracts/${contract.id}/pdf`
       const existingByType = new Map(contract.storedDocuments.map((doc) => [doc.type, doc] as const))
-      const requiredTypes = requiredGeneratedDocTypes(contract.productType, contract.status)
-      const rcCertificateAllowed = contract.productType !== "rc_fabriquant" || canIssueRcFabCertificate(contract.status, contract.paidAt)
-      const materialized = contract.storedDocuments.filter((doc) => doc.type !== "certificate" || rcCertificateAllowed).map((doc) => ({
-        id: `contract:${doc.id}`,
-        type: clientDocumentTypeForStoredPdf(contract.productType, doc.type),
-        numero: `${contract.contractNumber} — ${labelContractDoc(doc.type)}`,
-        status: contract.status,
-        createdAt: doc.createdAt,
-          href: doc.type === "schedule" ? `/api/contracts/${contract.id}/pdf/schedule` : doc.url,
-        generated: true,
-        contractId: contract.id,
-        productType: contract.productType,
-        paymentStatus: buildGeneratedPaymentStatus(contract.productType, doc.type, contract.status, contract.paidAt, contract.insurerValidatedAt),
-      }))
-      const virtual = requiredTypes
-        .filter((type) => !existingByType.has(type))
-        .map((type) => ({
-          id: `contract-virtual:${contract.id}:${type}`,
+      return clientPlatformDocumentTypes(contract, now).map((type) => {
+        const doc = existingByType.get(type)
+        return {
+          id: doc ? `contract:${doc.id}` : `contract-virtual:${contract.id}:${type}`,
           type: clientDocumentTypeForStoredPdf(contract.productType, type),
-          numero: `${contract.contractNumber} — ${labelContractDoc(type)}`,
+          numero: `${contract.contractNumber} — ${contract.manualActivation && type === "invoice" ? "Reçu de règlement" : labelContractDoc(type)}`,
           status: contract.status,
-          createdAt: contract.createdAt,
-          href: `${baseUrl}/${type}`,
+          createdAt: doc?.createdAt ?? contract.createdAt,
+          // Pour une activation manuelle, passer par le contrôle à la lecture, jamais par un ancien lien statique.
+          href: contract.manualActivation || type === "schedule" ? `${baseUrl}/${type}` : doc?.url ?? `${baseUrl}/${type}`,
           generated: true,
           contractId: contract.id,
           productType: contract.productType,
-          paymentStatus: buildGeneratedPaymentStatus(contract.productType, type, contract.status, contract.paidAt, contract.insurerValidatedAt),
-        }))
-      return [...materialized, ...virtual]
+          paymentStatus: contract.manualActivation && type !== "invoice"
+            ? type === "certificate" ? "active" : "ready"
+            : buildGeneratedPaymentStatus(contract.productType, type, contract.status, contract.paidAt, contract.insurerValidatedAt),
+        }
+      })
     })
 
     const decennaleNumeros = new Set(
@@ -98,7 +93,14 @@ export async function GET() {
         .filter((row) => row.status !== "resilie" && isDecennaleContractData(row.data))
         .map((row) => row.numero)
     )
-    const dossierDocuments = documents.flatMap((doc) => {
+    const dossierDocuments = documents.flatMap(({ manualCertificate, manualActivation, ...doc }) => {
+      if (manualCertificate && !isManualDocumentCoverageInForce(manualCertificate, doc.status, now)) return []
+      if (manualActivation) {
+        const inForce = isManualDocumentCoverageInForce(
+          { ...manualActivation, document: { status: doc.status } }, manualActivation.certificateDocument?.status ?? "", now,
+        )
+        return [{ ...doc, ...(inForce ? { status: "active" } : {}) }]
+      }
       if (doc.type !== "contrat" || doc.status === "resilie" || !decennaleNumeros.has(doc.numero)) {
         return [doc]
       }
@@ -138,12 +140,6 @@ export async function GET() {
       { status: 500 }
     )
   }
-}
-
-function requiredGeneratedDocTypes(productType: string, status: string): string[] {
-  if (productType === "do") return ["quote", "policy", "certificate", "invoice"]
-  if (insuranceContractScheduleDownloadable(productType, status)) return ["schedule"]
-  return []
 }
 
 function buildGeneratedPaymentStatus(

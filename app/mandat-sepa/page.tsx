@@ -202,6 +202,11 @@ export default function MandatSepaPage() {
                   Retour à l&apos;espace client
                 </Link>
               </p>
+              <p className="text-center text-sm mt-4">
+                <Link href="/mandat-sepa/independant" className="text-[#2563eb] hover:underline">
+                  Mon contrat a été activé en gestion : signer sans paiement
+                </Link>
+              </p>
             </>
           ) : (
             <p className="text-[#171717] text-center">Chargement...</p>
@@ -231,6 +236,11 @@ export default function MandatSepaPage() {
         </h1>
         <p className="text-[#171717] mb-6">
           Renseignez l&apos;IBAN pour les <strong>prélèvements SEPA {periodicite}s</strong> (après le premier règlement par carte), avec reconduction automatique annuelle.
+        </p>
+        <p className="mb-6 text-sm">
+          <Link href="/mandat-sepa/independant" className="text-[#2563eb] hover:underline">
+            Mon contrat a été activé en gestion : signer sans paiement
+          </Link>
         </p>
 
         <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 mb-6">

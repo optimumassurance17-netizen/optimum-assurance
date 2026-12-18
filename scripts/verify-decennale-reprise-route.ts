@@ -35,6 +35,7 @@ type Scenario = {
   fullData?: string
   paid?: boolean
   hasDoJourney?: boolean
+  manualActivation?: boolean
 }
 
 let scenario: Scenario
@@ -75,6 +76,9 @@ mockModule("@/lib/prisma", {
     sepaSubscription: { findUnique: async () => null },
     user: { findUnique: async () => user },
     insuranceContract: { findFirst: async () => scenario.hasDoJourney ? { id: "do-test" } : null },
+    insuranceContractManualActivation: {
+      findFirst: async () => scenario.manualActivation ? { id: "activation-recette" } : null,
+    },
     devisDraft: { findFirst: async () => null },
   },
 })
@@ -157,6 +161,12 @@ test("un ancien dossier déjà payé reste consultable même sans audit local", 
   assert.equal(result.href, "/espace-client")
   assert.equal(result.reason, "deja_paye")
   assert.deepEqual(await paymentSession(), { available: false, reason: "deja_paye" })
+})
+
+test("un contrat activé manuellement ne revient ni au mandat obligatoire ni au premier paiement", async () => {
+  const result = await getReprise({ storedContract: contract, fullData: signed, manualActivation: true })
+  assert.deepEqual(result, { step: "espace", href: "/espace-client", reason: "contrat_active_en_gestion" })
+  assert.deepEqual(await paymentSession(), { available: false, reason: "contrat_active_en_gestion" })
 })
 
 test("un renouvellement futur ne détourne pas le mandat du contrat courant", async () => {

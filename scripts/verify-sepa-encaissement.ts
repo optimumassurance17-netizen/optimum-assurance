@@ -27,6 +27,7 @@ async function main() {
   const rows = new Map<string, StoredPayment>()
   const sentTo: string[] = []
   let txQueue = Promise.resolve()
+  let activatedManually = false
   function matches(where: Prisma.SepaSubscriptionWhereInput): boolean {
     return (!where.id || state.id === where.id) &&
       (!where.userId || state.userId === where.userId) &&
@@ -36,6 +37,10 @@ async function main() {
       (where.nextSepaDue === undefined || state.nextSepaDue === where.nextSepaDue)
   }
   const tx = {
+    $executeRaw: async (sql: TemplateStringsArray) => assert.match(sql.join("?"), /pg_advisory_xact_lock/),
+    insuranceContractManualActivation: {
+      findFirst: async () => activatedManually ? { id: "activation" } : null,
+    },
     sepaSubscription: {
       findFirst: async ({ where }: { where: Prisma.SepaSubscriptionWhereInput }) =>
         matches(where) ? { ...state } : null,
@@ -46,6 +51,11 @@ async function main() {
       },
     },
     payment: {
+      findMany: async () => [],
+      findUnique: async ({ where }: { where: { molliePaymentId: string } }) => {
+        const row = rows.get(where.molliePaymentId)
+        return row ? { ...row, userId: subscription.userId } : null
+      },
       upsert: async ({ where, create }: {
         where: { molliePaymentId: string }
         create: StoredPayment
@@ -160,6 +170,18 @@ async function main() {
     assert.equal(state.trimestresSepaPayes, 1)
     assert.equal(state.nextSepaDue?.toISOString(), "2027-02-10T00:00:00.000Z")
     assert.equal(rows.size, 1, "la relance carte ne devient pas un prélèvement SEPA")
+
+    activatedManually = true
+    state = { ...subscription, status: "pending_mandate", mollieMandateId: "", sepaPendingPaymentId: "tr_manual" }
+    const confirmedDebit = { ...debit, id: "tr_manual" }
+    assert.equal(await recordCollectedSepaDebit(confirmedDebit), true)
+    assert.equal(await recordCollectedSepaDebit(confirmedDebit), false)
+    assert.equal(state.nextSepaDue, nextDue)
+    assert.equal(state.status, "pending_mandate")
+    assert.equal(state.trimestresSepaPayes, 0)
+    assert.equal(state.sepaPendingPaymentId, null)
+    assert.equal(rows.get(confirmedDebit.id)?.paidAt.toISOString(), paidAt)
+    assert.equal(sentTo.filter((email) => email === user.email).length, 2)
   } finally {
     globalThis.fetch = realFetch
     if (resendKey === undefined) delete process.env.RESEND_API_KEY

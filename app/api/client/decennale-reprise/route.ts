@@ -13,6 +13,7 @@ import {
 import { resolveSignPreview } from "@/lib/esign/resolve-sign-preview"
 import { prisma } from "@/lib/prisma"
 import { quoteStillValidSince } from "@/lib/quote-validity"
+import { hasManualDecennaleOpening } from "@/lib/manual-activation-sepa"
 
 function asTrimmedString(value: unknown): string | null {
   if (typeof value !== "string") return null
@@ -84,6 +85,9 @@ export async function GET() {
         pendingSignatureHref = signatureHref(row)
         break
       }
+    }
+    if (!pendingSignatureHref && contrat && await hasManualDecennaleOpening(userId, contrat.numero)) {
+      return NextResponse.json({ step: "espace", href: "/espace-client", reason: "contrat_active_en_gestion" })
     }
 
     // Un ancien dossier reste consultable, mais ne peut pas ouvrir le mandat.

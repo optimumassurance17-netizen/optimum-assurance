@@ -63,8 +63,9 @@ export async function listDecennaleCoverage(db: Db = prisma, siren?: string): Pr
       ${pattern ? Prisma.sql`AND (c.siret ~ ${pattern} OR u.siret ~ ${pattern})` : Prisma.empty}
     UNION ALL
     SELECT d.id, d.numero, d."userId", u.siret, NULL::text, excerpt.data,
-      'document'::text, NULL::timestamp, NULL::timestamp, d."createdAt", NULL::integer
+      'document'::text, a."effectiveDate", a."coverageUntil", d."createdAt", NULL::integer
     FROM "Document" d JOIN "User" u ON u.id = d."userId"
+    LEFT JOIN "InsuranceContractManualActivation" a ON a."documentId" = d.id
     CROSS JOIN LATERAL (
       SELECT left(d.data, LEAST(NULLIF(strpos(d.data, '"localSignedPdfBase64"'), 0) - 1,
         NULLIF(strpos(d.data, '"fallbackPdfBase64"'), 0) - 1, 200000)) AS data

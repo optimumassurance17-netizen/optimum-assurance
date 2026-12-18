@@ -1,4 +1,5 @@
 import { PDFDocument } from "pdf-lib"
+import { MANUAL_ATTESTATION_COPY } from "@/lib/manual-contract-activation-presentation"
 import { SITE_URL } from "@/lib/site-url"
 import type { InsuranceCertificateData } from "../types"
 import { formatEuro, formatGeneratedAt, validateCertificateData } from "../shared/pdfUtils"
@@ -16,12 +17,15 @@ import { texteIndiqueClosCouvert } from "@/lib/do-options-lots"
 /**
  * Attestation DO — projet, adresse, nature construction, QR.
  */
-export async function generateDOCertificate(data: InsuranceCertificateData): Promise<Uint8Array> {
+export async function generateDOCertificate(
+  data: InsuranceCertificateData,
+  { manualCoverage = false }: { manualCoverage?: boolean } = {}
+): Promise<Uint8Array> {
   if (data.productType !== "do") {
     throw new Error("generateDOCertificate : productType doit être do")
   }
   validateCertificateData(data)
-  const certificateActive = data.paymentConfirmed && data.insurerValidated
+  const certificateActive = manualCoverage || (data.paymentConfirmed && data.insurerValidated)
 
   const pdfDoc = await PDFDocument.create()
   const { font, fontBold } = await embedStandardFonts(pdfDoc)
@@ -91,9 +95,9 @@ export async function generateDOCertificate(data: InsuranceCertificateData): Pro
   }
   flow.heading("Conditions d'effet")
   flow.text(
-    certificateActive
-      ? "Paiement reçu — risque accepté par l’assureur — dossier technique conforme."
-      : "Paiement non reçu ou validation non finalisée — document non actif.",
+    manualCoverage ? MANUAL_ATTESTATION_COPY
+      : certificateActive ? "Paiement reçu — risque accepté par l’assureur — dossier technique conforme."
+        : "Paiement non reçu ou validation non finalisée — document non actif.",
     { size: 9, gap: 12 }
   )
   flow.text(ANTI_FRAUD_LINE, { size: 9, bold: true, gap: 10, color: PDF_COLORS.primary })

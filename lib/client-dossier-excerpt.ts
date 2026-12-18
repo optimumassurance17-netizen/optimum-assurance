@@ -14,6 +14,7 @@ export type ContratExcerpt = {
   status: string
   createdAt: Date
   data: string
+  hasLocalSignature?: boolean
 }
 
 export type PendingSignatureExcerpt = {
@@ -48,9 +49,10 @@ export async function loadSignedContratPaymentData(
 export async function loadContratExcerpts(userId: string, limit = 20, db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma): Promise<ContratExcerpt[]> {
   const take = Math.min(200, Math.max(1, Math.floor(limit)))
   const rows = await db.$queryRaw<
-    Array<{ id: string; userId: string; numero: string; status: string; createdAt: Date | string; excerpt: string | null }>
+    Array<{ id: string; userId: string; numero: string; status: string; createdAt: Date | string; excerpt: string | null; hasLocalSignature: boolean }>
   >`
     SELECT id, "userId", numero, status, "createdAt",
+      (strpos(data, '"localSignedPdfBase64"') > 0 AND strpos(data, '"localSignatureAudit"') > 0) AS "hasLocalSignature",
       CASE
         WHEN strpos(data, '"localSignedPdfBase64"') > 1 THEN left(data, strpos(data, '"localSignedPdfBase64"') - 1)
         WHEN strpos(data, '"fallbackPdfBase64"') > 1 THEN left(data, strpos(data, '"fallbackPdfBase64"') - 1)
@@ -68,6 +70,7 @@ export async function loadContratExcerpts(userId: string, limit = 20, db: Pick<P
     status: row.status,
     createdAt: asDate(row.createdAt),
     data: closeContractExcerpt(row.excerpt ?? ""),
+    hasLocalSignature: row.hasLocalSignature,
   }))
 }
 

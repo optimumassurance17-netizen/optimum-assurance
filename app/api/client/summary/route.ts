@@ -6,6 +6,9 @@ import { isDecennaleAttestationType } from "@/lib/decennale-impaye"
 import { collapseSettledCardLinkPayments } from "@/lib/client-echeances"
 import { LOCAL_SIGNED_DOCUMENT_TYPE } from "@/lib/esign/local-signature-fallback"
 import { REPLACED_DECENNALE_QUOTE_STATUS } from "@/lib/decennale-quote-replacement-rules"
+import { clientPlatformDocumentTypes } from "@/lib/client-platform-documents"
+import { manualCertificateSelect, manualCoverageSelect } from "@/lib/manual-contract-activation-presentation"
+import { isManualDocumentCoverageInForce } from "@/lib/manual-contract-activation-policy"
 
 export async function GET() {
   try {
@@ -19,9 +22,7 @@ export async function GET() {
       documents,
       payments,
       contractPayments,
-      activeContractsWithCertificate,
-      generatedDocumentsCount,
-      doContractsForVirtualDocs,
+      platformContracts,
     ] = await Promise.all([
       prisma.document.findMany({
         where: {
@@ -29,7 +30,7 @@ export async function GET() {
           type: { not: LOCAL_SIGNED_DOCUMENT_TYPE },
           NOT: { type: "devis", status: REPLACED_DECENNALE_QUOTE_STATUS },
         },
-        select: { type: true, status: true },
+        select: { type: true, status: true, manualCertificate: manualCertificateSelect },
         orderBy: { createdAt: "desc" },
       }),
       prisma.payment.findMany({
@@ -44,32 +45,22 @@ export async function GET() {
         select: { amount: true, status: true, paidAt: true, createdAt: true },
         orderBy: { createdAt: "desc" },
       }),
-      prisma.insuranceContract.count({
-        where: {
-          userId: session.user.id,
-          status: "active",
-          storedDocuments: {
-            some: { type: "certificate" },
-          },
-        },
-      }),
-      prisma.contractStoredDocument.count({
-        where: {
-          contract: { userId: session.user.id },
-        },
-      }),
       prisma.insuranceContract.findMany({
-        where: {
-          userId: session.user.id,
-          productType: "do",
-        },
+        where: { userId: session.user.id },
         select: {
+          productType: true,
+          status: true,
+          paidAt: true,
+          ...manualCoverageSelect,
           storedDocuments: { select: { type: true } },
         },
       }),
     ])
 
-    const attestations = documents.filter(
+    const now = new Date()
+    const visibleDocuments = documents.filter((doc) =>
+      !doc.manualCertificate || isManualDocumentCoverageInForce(doc.manualCertificate, doc.status, now))
+    const attestations = visibleDocuments.filter(
       (d) =>
         d.type === "attestation" ||
         d.type === "attestation_do" ||
@@ -104,13 +95,25 @@ export async function GET() {
           const bTime = new Date(b.paidAt ?? b.createdAt ?? 0).getTime()
           return bTime - aTime
         })[0] ?? null
-    const virtualGeneratedDocsCount = doContractsForVirtualDocs.reduce((total, contract) => {
-      const existing = new Set(contract.storedDocuments.map((doc) => doc.type))
-      return total + ["quote", "policy", "certificate", "invoice"].filter((type) => !existing.has(type)).length
-    }, 0)
+    let generatedDocumentsCount = 0
+    let activeContractsWithCertificate = 0
+    for (const contract of platformContracts) {
+      if (contract.manualActivation) {
+        const types = clientPlatformDocumentTypes(contract, now)
+        generatedDocumentsCount += types.length
+        if (types.includes("certificate")) activeContractsWithCertificate++
+      } else {
+        const existing = new Set(contract.storedDocuments.map((doc) => doc.type))
+        generatedDocumentsCount += existing.size
+        if (contract.status === "active" && existing.has("certificate")) activeContractsWithCertificate++
+        if (contract.productType === "do") {
+          generatedDocumentsCount += ["quote", "policy", "certificate", "invoice"].filter((type) => !existing.has(type)).length
+        }
+      }
+    }
 
     return NextResponse.json({
-      documentsCount: documents.length + generatedDocumentsCount + virtualGeneratedDocsCount,
+      documentsCount: visibleDocuments.length + generatedDocumentsCount,
       attestationsCount: attestations.length + activeContractsWithCertificate,
       suspendedCount,
       paymentsCount: visiblePayments.length + contractPayments.length,

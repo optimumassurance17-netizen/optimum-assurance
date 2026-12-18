@@ -17,6 +17,8 @@ type Props = {
   productType: string
   paidAt?: string | null
   quoteSigned?: boolean
+  signedQuoteAvailable?: boolean
+  manualCoverage?: { inForce: boolean } | null
   className?: string
 }
 
@@ -33,20 +35,23 @@ export function InsuranceContractPdfLinks({
   productType,
   paidAt,
   quoteSigned,
+  signedQuoteAvailable,
+  manualCoverage,
   className,
 }: Props) {
   const [scheduleError, setScheduleError] = useState<string | null>(null)
   const base = `/api/contracts/${contractId}/pdf`
   const isActive = status === CONTRACT_STATUS.active
-  const certificateAvailable = productType === "rc_fabriquant" ? canIssueRcFabCertificate(status, paidAt) : isActive
-  const showQuarterlySchedule = insuranceContractScheduleDownloadable(productType, status)
+  const certificateAvailable = manualCoverage?.inForce ??
+    (productType === "rc_fabriquant" ? canIssueRcFabCertificate(status, paidAt) : isActive)
+  const showQuarterlySchedule = !manualCoverage && insuranceContractScheduleDownloadable(productType, status)
   const bundleDevisCp = insuranceProductHasBundledQuotePolicy(productType)
-  const signedDoQuote = productType === "do" && quoteSigned
+  const hasSignedQuote = manualCoverage ? signedQuoteAvailable : productType === "do" && quoteSigned
   const showFic = insuranceProductHasFic(productType)
 
   return (
     <div className={`flex flex-wrap gap-x-4 gap-y-2 items-center ${className ?? ""}`}>
-      {signedDoQuote ? (
+      {hasSignedQuote ? (
         <>
           <a href={`${base}/quote`} target="_blank" rel="noreferrer" className={linkClass}>
             Ouvrir le devis signé
@@ -54,12 +59,16 @@ export function InsuranceContractPdfLinks({
           <a href={`${base}/quote?download=1`} className={linkClass}>
             Télécharger le devis signé
           </a>
-          {isActive && (
+          {(isActive || manualCoverage) && (
             <a href={`${base}/policy`} target="_blank" rel="noreferrer" className={linkClass}>
               Conditions (CP)
             </a>
           )}
         </>
+      ) : manualCoverage ? (
+        <a href={`${base}/policy`} target="_blank" rel="noreferrer" className={linkClass}>
+          Conditions (CP)
+        </a>
       ) : bundleDevisCp ? (
         <a href={`${base}/quote`} target="_blank" rel="noreferrer" className={linkClass}>
           Devis et conditions (PDF)
@@ -98,9 +107,9 @@ export function InsuranceContractPdfLinks({
           Attestation
         </a>
       ) : null}
-      {isActive ? (
+      {(manualCoverage ? Boolean(paidAt) : isActive) ? (
         <a href={`${base}/invoice`} target="_blank" rel="noreferrer" className={linkClass}>
-          Facture
+          {manualCoverage ? "Reçu de règlement" : "Facture"}
         </a>
       ) : null}
       <Link href={`/verify/${encodeURIComponent(contractNumber)}`} className={linkClass}>

@@ -13,6 +13,7 @@ import { CertificateLayoutError } from "@/lib/pdf/decennale/checkCertificateLayo
 import { handlePdfError } from "@/lib/pdf/api-helpers"
 import { insuranceProductHasBundledQuotePolicy, insuranceProductHasSchedule } from "@/lib/insurance-product"
 import type { InsuranceContract } from "@/lib/prisma-client"
+import { manualCoverageSelect } from "@/lib/manual-contract-activation-presentation"
 
 function pdfAttachment(bytes: Uint8Array, filename: string) {
   const body = new Uint8Array(bytes.byteLength)
@@ -70,7 +71,10 @@ export async function GET(
       return NextResponse.json({ error: "Type inconnu" }, { status: 400 })
     }
 
-    const contract = await prisma.insuranceContract.findUnique({ where: { id } })
+    const contract = await prisma.insuranceContract.findUnique({
+      where: { id },
+      include: { manualActivation: manualCoverageSelect.manualActivation },
+    })
     if (!contract) {
       return NextResponse.json({ error: "Introuvable" }, { status: 404 })
     }
@@ -83,8 +87,9 @@ export async function GET(
     const bundleDevisCp =
       insuranceProductHasBundledQuotePolicy(contract.productType) &&
       (docType === "quote" || docType === "policy")
-    const signedDoQuote = contract.productType === "do" && docType === "quote" && contract.signedQuoteStorageKey?.trim()
-    const filename = signedDoQuote
+    const signedQuote = (contract.productType === "do" || contract.manualActivation) &&
+      docType === "quote" && contract.signedQuoteStorageKey?.trim()
+    const filename = signedQuote
       ? `${contract.contractNumber}-devis-signe.pdf`
       : bundleDevisCp
       ? `${contract.contractNumber}-devis-et-cp.pdf`
@@ -92,7 +97,7 @@ export async function GET(
         ? `${contract.contractNumber}-fic.pdf`
         : `${contract.contractNumber}-${docType}.pdf`
     const safeName = filename.replace(/["\r\n]/g, "_")
-    if (docType === "schedule") {
+    if (docType === "schedule" && !contract.manualActivation) {
       return pdfAttachment(await scheduleBytes(contract), safeName)
     }
     const ready = await prepareDoContractForPdf(contract)

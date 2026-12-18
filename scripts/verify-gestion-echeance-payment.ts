@@ -247,6 +247,7 @@ stub("../lib/prisma.ts", {
 
 stub("../lib/client-dossier-excerpt.ts", { loadContratExcerpts: async () => [] })
 stub("../lib/mollie-sepa.ts", {})
+stub("../lib/manual-activation-sepa.ts", { sepaCalendarNeedsReview: async () => false })
 // Tester aussi la lecture réelle : les anciens compteurs ne doivent pas masquer
 // une échéance rouverte, ni annuler les échéances déjà payées après elle.
 const servicePath = requireForTest.resolve("../lib/client-echeance-service.ts")

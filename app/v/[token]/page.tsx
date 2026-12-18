@@ -4,10 +4,11 @@ import { readDoDocumentAttestation } from "@/lib/do-attestation-facts"
 import { afficherValiditeDecennale, validiteDecennaleEnCours } from "@/lib/decennale-validite"
 import { ANNUAL_END, ANNUAL_START } from "@/lib/decennale-2027"
 import { annualEditionIsActive } from "@/lib/decennale-2027-service"
-import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
+import { calendarDateInParis, isoToFrenchDate } from "@/lib/decennale-reprise-passe"
 import { parseJsonObject } from "@/lib/decennale-contract-data"
+import { isManualDocumentCoverageInForce } from "@/lib/manual-contract-activation-policy"
+import { manualCertificateSelect } from "@/lib/manual-contract-activation-presentation"
 import { annualCertificateVersionSelect, annualRenewalVerificationStatus } from "@/lib/annual-certificate-service"
-import { isoToFrenchDate } from "@/lib/decennale-reprise-passe"
 
 export const dynamic = "force-dynamic"
 export const metadata = {
@@ -83,6 +84,7 @@ export default async function VerificationPage({
       verificationToken: token,
       type: { in: ["attestation", "attestation_nominative", "attestation_do"] },
     },
+    include: { manualCertificate: manualCertificateSelect },
   })
 
   if (!document) {
@@ -127,7 +129,23 @@ export default async function VerificationPage({
   let statut: "valide" | "perimee" | "suspendu"
   let message: string
 
-  if (document.status === "suspendu") {
+  if (document.manualCertificate) {
+    const now = new Date()
+    if (isManualDocumentCoverageInForce(document.manualCertificate, document.status, now)) {
+      statut = "valide"
+      message = "Attestation valide"
+    } else if (document.status === "suspendu") {
+      statut = "suspendu"
+      message = "Attestation suspendue"
+    } else if (document.status === "valide" && document.manualCertificate.document?.status === "valide" &&
+      now < document.manualCertificate.effectiveDate) {
+      statut = "perimee"
+      message = "Attestation pas encore en vigueur"
+    } else {
+      statut = "perimee"
+      message = "Attestation non valide"
+    }
+  } else if (document.status === "suspendu") {
     statut = "suspendu"
     message = isDo
       ? "Attestation DO suspendue — hors impayé (le DO est payé avant délivrance). Contactez Optimum Assurance."

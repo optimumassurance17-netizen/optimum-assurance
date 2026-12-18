@@ -22,6 +22,8 @@ import { assertDecennaleCompanyCoverage, companySiren, DecennaleCompanyConflict 
 import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
 import { finValiditeDecennale } from "@/lib/decennale-validite"
 import { doQuotePaymentAllowed } from "@/lib/do-quote-signature-rules"
+import { isManualContractCoverageInForce } from "@/lib/manual-contract-activation-policy"
+import { manualCoverageSelect } from "@/lib/manual-contract-activation-presentation"
 
 export type CreateContractInput = {
   productType: "decennale" | "do"
@@ -264,8 +266,13 @@ async function commitPaymentOrDuplicate(work: () => Promise<void>): Promise<"ok"
 }
 
 async function generatePostPaymentPdfs(contractId: string, fresh: InsuranceContract): Promise<void> {
-  const ready = await prepareDoContractForPdf(fresh)
-  const certBytes = await renderContractPdf(ready, "certificate")
+  const manualActivation = await prisma.insuranceContractManualActivation.findUnique({
+    where: { contractId }, select: { effectiveDate: true },
+  })
+  const ready = await prepareDoContractForPdf({ ...fresh, manualActivation })
+  const certBytes = !manualActivation || isManualContractCoverageInForce(ready)
+    ? await renderContractPdf(ready, "certificate")
+    : null
   let invBytes: Uint8Array | null = null
   let invoiceSkipped = false
   try {
@@ -276,7 +283,7 @@ async function generatePostPaymentPdfs(contractId: string, fresh: InsuranceContr
     console.error("[generatePostPaymentPdfs] facture RC:", error)
   }
   let scheduleBytes: Uint8Array | null = null
-  if (insuranceProductHasSchedule(fresh.productType)) {
+  if (!manualActivation && insuranceProductHasSchedule(fresh.productType)) {
     try {
       scheduleBytes = await renderContractPdf(ready, "schedule")
     } catch (e) {
@@ -284,7 +291,7 @@ async function generatePostPaymentPdfs(contractId: string, fresh: InsuranceContr
     }
   }
   const baseUrl = `${SITE_URL}/api/contracts/${contractId}/pdf`
-  await upsertStoredContractPdf(contractId, "certificate", `${baseUrl}/certificate`)
+  if (certBytes) await upsertStoredContractPdf(contractId, "certificate", `${baseUrl}/certificate`)
   if (invBytes) {
     try {
       await upsertStoredContractPdf(contractId, "invoice", `${baseUrl}/invoice`)
@@ -298,7 +305,7 @@ async function generatePostPaymentPdfs(contractId: string, fresh: InsuranceContr
     await upsertStoredContractPdf(contractId, "schedule", `/api/contracts/${contractId}/pdf/schedule`)
   }
   await logContractAction(contractId, "pdfs_generated", {
-    certificateBytes: certBytes.byteLength,
+    ...(certBytes ? { certificateBytes: certBytes.byteLength } : { certificateSkipped: true }),
     ...(invBytes ? { invoiceBytes: invBytes.byteLength } : { invoiceSkipped: true }),
     ...(scheduleBytes ? { scheduleBytes: scheduleBytes.byteLength } : {}),
   })
@@ -312,7 +319,10 @@ async function generatePostPaymentPdfs(contractId: string, fresh: InsuranceContr
 
 /** Si paiement enregistré mais PDF attestation/facture absents (retry webhook ou panne). */
 export async function ensurePostPaymentPdfsIfMissing(contractId: string): Promise<void> {
-  const c = await prisma.insuranceContract.findUnique({ where: { id: contractId } })
+  const c = await prisma.insuranceContract.findUnique({
+    where: { id: contractId },
+    include: { manualActivation: manualCoverageSelect.manualActivation },
+  })
   if (!c || c.status !== CONTRACT_STATUS.active || !c.paidAt) return
   const [hasCert, hasInvoice, hasSchedule] = await Promise.all([
     prisma.contractStoredDocument.findFirst({
@@ -322,14 +332,14 @@ export async function ensurePostPaymentPdfsIfMissing(contractId: string): Promis
       where: { contractId, type: "invoice" },
       select: { id: true },
     }),
-    insuranceProductHasSchedule(c.productType)
+    !c.manualActivation && insuranceProductHasSchedule(c.productType)
       ? prisma.contractStoredDocument.findFirst({
           where: { contractId, type: "schedule" },
           select: { id: true },
         })
       : Promise.resolve({ id: "unused" }),
   ])
-  const invoiceMissing = c.productType === "rc_fabriquant" && !hasInvoice
+  const invoiceMissing = (c.productType === "rc_fabriquant" || c.manualActivation) && !hasInvoice
   if (hasCert && !invoiceMissing && hasSchedule) return
   const fresh = await prisma.insuranceContract.findUniqueOrThrow({ where: { id: contractId } })
   try {
@@ -357,7 +367,8 @@ export type ProcessInsurancePaymentResult =
 export async function processInsuranceContractPaymentSuccess(
   contractId: string,
   molliePaymentId: string,
-  amount: number
+  amount: number,
+  collectedAt?: Date | null,
 ): Promise<ProcessInsurancePaymentResult> {
   const existing = await prisma.contractLifecyclePayment.findUnique({
     where: { molliePaymentId },
@@ -366,7 +377,8 @@ export async function processInsuranceContractPaymentSuccess(
   if (existing?.status === "paid") {
     const c = await prisma.insuranceContract.findUnique({ where: { id: existing.contractId } })
     if (c) {
-      if (c.productType === "decennale" && c.status !== CONTRACT_STATUS.active) {
+      if (c.productType === "decennale" && c.status !== CONTRACT_STATUS.active &&
+          !await prisma.insuranceContractManualActivation.findUnique({ where: { contractId }, select: { id: true } })) {
         return { ok: false, error: "DECENNALE_COMPANY_CONFLICT" }
       }
       await ensurePostPaymentPdfsIfMissing(c.id)
@@ -376,6 +388,43 @@ export async function processInsuranceContractPaymentSuccess(
 
   const c = await prisma.insuranceContract.findUnique({ where: { id: contractId } })
   if (!c) return { ok: false, error: "NOT_FOUND" }
+
+  // La décision de garantie signée par Gestion ne dépend pas du retour Mollie.
+  // Un règlement confirmé reste comptabilisé, sans déplacer cette période.
+  const recordAfterManualActivation = async (tx: Prisma.TransactionClient) => {
+    const activation = await tx.insuranceContractManualActivation.findUnique({
+      where: { contractId }, select: { id: true },
+    })
+    if (!activation) return null
+    const current = await tx.insuranceContract.findUniqueOrThrow({ where: { id: contractId } })
+    if (!insuranceContractPaymentAmountMatches(current.productType, current.premium, amount)) {
+      return { ok: false, error: "AMOUNT_MISMATCH" } as const
+    }
+    const saved = await tx.contractLifecyclePayment.findUnique({ where: { molliePaymentId } })
+    if (saved && saved.contractId !== current.id) return { ok: false, error: "INVALID_STATE_FOR_PAYMENT" } as const
+    if (saved?.status === "paid") return { ok: true, contract: current, idempotent: true } as const
+    const paidAt = collectedAt && Number.isFinite(+collectedAt) ? collectedAt : new Date()
+    if (saved) {
+      await tx.contractLifecyclePayment.update({ where: { id: saved.id }, data: { amount, status: "paid", paidAt } })
+    } else {
+      await tx.contractLifecyclePayment.create({ data: { contractId, molliePaymentId, amount, status: "paid", paidAt } })
+    }
+    const contract = current.paidAt ? current : await tx.insuranceContract.update({ where: { id: contractId }, data: { paidAt } })
+    await tx.contractActionLog.create({ data: {
+      contractId, action: "payment_paid", details: JSON.stringify({ molliePaymentId, amount, manualActivationId: activation.id }),
+    } })
+    return { ok: true, contract, idempotent: false } as const
+  }
+  const lockContract = (tx: Prisma.TransactionClient) =>
+    tx.$queryRaw`SELECT id FROM "InsuranceContract" WHERE id = ${contractId} FOR NO KEY UPDATE`
+  if (await prisma.insuranceContractManualActivation.findUnique({ where: { contractId }, select: { id: true } })) {
+    const settled = await prisma.$transaction(async (tx) => {
+      await lockContract(tx)
+      return recordAfterManualActivation(tx)
+    })
+    if (settled) return settled
+  }
+  let manualSettlement: Awaited<ReturnType<typeof recordAfterManualActivation>> = null
 
   /**
    * RC Fabriquant : cotisation par échéances (virement Mollie). Une fois le contrat actif, les paiements suivants
@@ -400,6 +449,9 @@ export async function processInsuranceContractPaymentSuccess(
     })
     const installmentWrite = await commitPaymentOrDuplicate(() =>
       prisma.$transaction(async (tx) => {
+        await lockContract(tx)
+        manualSettlement = await recordAfterManualActivation(tx)
+        if (manualSettlement) return
         await tx.contractLifecyclePayment.upsert({
           where: { molliePaymentId },
           create: {
@@ -429,6 +481,7 @@ export async function processInsuranceContractPaymentSuccess(
         })
       })
     )
+    if (manualSettlement) return manualSettlement
     if (installmentWrite === "duplicate") {
       const current = await prisma.insuranceContract.findUnique({ where: { id: contractId } })
       if (!current) return { ok: false, error: "NOT_FOUND" }
@@ -493,6 +546,9 @@ export async function processInsuranceContractPaymentSuccess(
   let replayed = false
   const paymentWrite = await commitPaymentOrDuplicate(() =>
     prisma.$transaction(async (tx) => {
+      await lockContract(tx)
+      manualSettlement = await recordAfterManualActivation(tx)
+      if (manualSettlement) return
       if (c.productType === "decennale") {
         const [current] = await tx.$queryRaw<{ siret: string | null; status: string }[]>`
           SELECT siret, status FROM "InsuranceContract" WHERE id = ${contractId} FOR NO KEY UPDATE
@@ -552,6 +608,7 @@ export async function processInsuranceContractPaymentSuccess(
       })
     })
   )
+  if (manualSettlement) return manualSettlement
   if (blockedActivation) return { ok: false, error: "DECENNALE_COMPANY_CONFLICT" }
   if (replayed || paymentWrite === "duplicate") {
     const current = await prisma.insuranceContract.findUnique({ where: { id: contractId } })
@@ -598,7 +655,7 @@ export async function validateDoPaymentManually(
   contractId: string,
   actorEmail: string
 ): Promise<ManualDoPaymentResult> {
-  const current = await prisma.insuranceContract.findUnique({ where: { id: contractId } })
+  const current = await prisma.insuranceContract.findUnique({ where: { id: contractId }, include: { manualActivation: { select: { id: true } } } })
   if (!current) return { ok: false, error: "NOT_FOUND" }
   if (current.productType !== "do") return { ok: false, error: "NOT_DO" }
 
@@ -616,7 +673,9 @@ export async function validateDoPaymentManually(
       certificateReady: Boolean(certificate),
     }
   }
-  if (current.status !== CONTRACT_STATUS.approved) return { ok: false, error: "NOT_APPROVED" }
+  if (current.status !== CONTRACT_STATUS.approved && !(current.status === CONTRACT_STATUS.active && current.manualActivation)) {
+    return { ok: false, error: "NOT_APPROVED" }
+  }
   if (!doQuotePaymentAllowed(current.productType, current.signedQuoteStorageKey)) {
     return { ok: false, error: "QUOTE_UNSIGNED" }
   }
@@ -706,7 +765,9 @@ export async function validateRcFabriquantPaymentManually(
       SELECT id FROM "InsuranceContract" WHERE id = ${contractId} FOR NO KEY UPDATE
     `
     if (!locked) return { ok: false, error: "NOT_FOUND" }
-    const current = await tx.insuranceContract.findUniqueOrThrow({ where: { id: contractId } })
+    const current = await tx.insuranceContract.findUniqueOrThrow({
+      where: { id: contractId }, include: { manualActivation: { select: { id: true } } },
+    })
     if (current.productType !== "rc_fabriquant") return { ok: false, error: "NOT_RC" }
 
     const payments = await tx.contractLifecyclePayment.findMany({
@@ -745,7 +806,8 @@ export async function validateRcFabriquantPaymentManually(
       }
     }
 
-    const kind = manualRcPaymentKind(current)
+    const firstAfterManualActivation = current.status === CONTRACT_STATUS.active && Boolean(current.manualActivation) && !current.paidAt
+    const kind = firstAfterManualActivation ? "first" : manualRcPaymentKind(current)
     if (!kind) return { ok: false, error: "NOT_PAYABLE" }
 
     // La requête sans référence sert uniquement à régénérer les pièces, jamais à pointer.
@@ -755,7 +817,7 @@ export async function validateRcFabriquantPaymentManually(
     if (!Number.isFinite(amount) || amount <= 0) return { ok: false, error: "INVALID_AMOUNT" }
     const reference = nextManualRcPaymentReference(contractId, paid.length, payments.map((row) => row.molliePaymentId))
     const paidAt = new Date()
-    const coverage = rcFabAttestationWindow({
+    const coverage = firstAfterManualActivation ? { validFrom: current.validFrom, validUntil: current.validUntil } : rcFabAttestationWindow({
       paidAt,
       validFrom: kind === "first" ? null : current.validFrom,
       validUntil: kind === "first" ? null : current.validUntil,
@@ -819,7 +881,10 @@ export async function validateRcFabriquantPaymentManually(
  * logique que `generatePostPaymentPdfs` / devis–CP.
  */
 export async function regenerateContractPdfs(contractId: string, actorEmail: string) {
-  const c = await prisma.insuranceContract.findUnique({ where: { id: contractId } })
+  const c = await prisma.insuranceContract.findUnique({
+    where: { id: contractId },
+    include: { manualActivation: manualCoverageSelect.manualActivation },
+  })
   if (!c) throw new Error("NOT_FOUND")
   const ready = await prepareDoContractForPdf(c)
   for (const t of ["quote", "policy", "certificate", "invoice", "schedule"] as const) {

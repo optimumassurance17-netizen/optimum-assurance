@@ -17,6 +17,7 @@ import {
   parisCalendarDay,
 } from "@/lib/echeance-reminder"
 import { sendLateInvoiceOwnerAlert } from "@/lib/late-invoice-alert"
+import { sepaCalendarNeedsReview } from "@/lib/manual-activation-sepa"
 
 const REMINDER_ACTION = "cron_echeance_reminder_10d_sent"
 
@@ -85,6 +86,7 @@ export async function GET(request: NextRequest) {
     let emailFailed = 0
 
     for (const subscription of dueSubscriptions) {
+      if (await sepaCalendarNeedsReview(subscription)) continue
       const due = subscription.nextSepaDue
       if (!due) continue
       const targetId = echeanceReminderTargetId(subscription.id, due)

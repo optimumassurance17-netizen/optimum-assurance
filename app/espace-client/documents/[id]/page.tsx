@@ -74,6 +74,7 @@ export default function DocumentPage() {
     verificationToken?: string | null
     allowDevisEdition?: boolean
     annualEditionId?: string | null
+    manualOpening?: boolean
     createdAt?: string
   } | null>(null)
   const [loading, setLoading] = useState(true)
@@ -117,6 +118,7 @@ export default function DocumentPage() {
           data: Record<string, unknown>
           verificationToken?: string | null
           allowDevisEdition?: boolean
+          manualOpening?: boolean
         }>(res)
         if (!res.ok) throw new Error("Document introuvable")
         setDocument(data)
@@ -390,6 +392,7 @@ export default function DocumentPage() {
               />
             ) : null}
             {document.type === "contrat" &&
+            !document.manualOpening &&
             document.status !== "resilie" &&
             isDecennaleContractData(JSON.stringify(document.data)) ? (
               <DownloadPdfLink

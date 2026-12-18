@@ -171,7 +171,8 @@ export async function POST(request: NextRequest) {
         const result = await processInsuranceContractPaymentSuccess(
           metadata.insuranceContractId as string,
           paymentId,
-          amount
+          amount,
+          payment.paidAt ? new Date(payment.paidAt) : null,
         )
         if (!result.ok) {
           await recordMollieWebhookIncident("contract", paymentId)
@@ -333,11 +334,11 @@ export async function POST(request: NextRequest) {
             (doc.type === "attestation" || doc.type === "attestation_nominative") &&
             doc.status === "suspendu"
           ) {
-            await prisma.document.update({
-              where: { id: doc.id },
+            const restored = await prisma.document.updateMany({
+              where: { id: doc.id, status: "suspendu", manualCertificate: { is: null } },
               data: { status: "valide" },
             })
-            await prisma.adminActivityLog.create({
+            if (restored.count) await prisma.adminActivityLog.create({
               data: {
                 adminEmail: "mollie@webhook",
                 action: "regularisation_attestation_restored",
@@ -457,6 +458,7 @@ export async function POST(request: NextRequest) {
           raisonSociale: metadata.raisonSociale || user.raisonSociale || "",
           iban: metadata.iban,
           titulaireCompte: metadata.titulaireCompte || metadata.raisonSociale || "",
+          contractNumber: metadata.contractNumero?.trim() || "",
           primeAnnuelle: parseFloat(metadata.primeAnnuelle || "0") || 0,
           periodicite: metadata.periodicite,
           signatureDate: /^\d{4}-\d{2}-\d{2}$/.test(metadata.mandatSepaDate || "") ? metadata.mandatSepaDate : undefined,

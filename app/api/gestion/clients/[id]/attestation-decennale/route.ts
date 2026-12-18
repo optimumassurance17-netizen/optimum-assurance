@@ -101,6 +101,7 @@ export async function POST(
           productType: "decennale",
         },
         select: {
+          id: true,
           contractNumber: true,
           clientName: true,
           siret: true,
@@ -221,7 +222,13 @@ export async function POST(
 
     const verificationToken = generateVerificationToken()
     await prepareCheckedDecennaleCertificate({ numero, data: payload, verificationToken })
-    const document = await prisma.document.create({
+    const source = activitiesFromDocument.length > 0 && latestContractDocument
+      ? { documentId: latestContractDocument.id }
+      : latestDecennaleContract ? { contractId: latestDecennaleContract.id } : null
+    const document = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(402701, 2752)`
+      if (source && await tx.insuranceContractManualActivation.findFirst({ where: source, select: { id: true } })) return null
+      return tx.document.create({
       data: {
         userId: user.id,
         type: "attestation",
@@ -237,7 +244,11 @@ export async function POST(
         status: true,
         createdAt: true,
       },
+      })
     })
+    if (!document) return NextResponse.json({
+      error: "Ce contrat est suivi par une activation manuelle. Utilisez l’attestation rattachée au contrat lorsqu’elle est en vigueur.",
+    }, { status: 409 })
 
     const template = EMAIL_TEMPLATES.attestationDecennaleDisponible(
       user.raisonSociale || user.email,

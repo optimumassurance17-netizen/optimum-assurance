@@ -17,6 +17,8 @@ import {
 import { stripSignatureBinaries } from "@/lib/esign/local-signature-fallback"
 import { logAdminActivity } from "@/lib/admin-activity"
 import { ANNUAL_YEAR } from "@/lib/decennale-2027"
+import { isManualDocumentCoverageInForce } from "@/lib/manual-contract-activation-policy"
+import { MANUAL_ATTESTATION_UNAVAILABLE, manualCertificateSelect } from "@/lib/manual-contract-activation-presentation"
 import { annualEditionIsActive } from "@/lib/decennale-2027-service"
 import {
   BLOCKING_QUOTE_PAYMENT_STATUSES,
@@ -62,6 +64,16 @@ export async function GET(
     if (isReplacedDecennaleQuote(document)) {
       return NextResponse.json({ error: REPLACED_DECENNALE_QUOTE_ERROR }, { status: 410 })
     }
+    if (document.type === "attestation") {
+      const current = await prisma.document.findFirst({
+        where: { id: document.id, userId: session.user.id },
+        select: { status: true, manualCertificate: manualCertificateSelect },
+      })
+      if (!current) return NextResponse.json({ error: "Document introuvable" }, { status: 404 })
+      if (current.manualCertificate && !isManualDocumentCoverageInForce(current.manualCertificate, current.status)) {
+        return NextResponse.json({ error: MANUAL_ATTESTATION_UNAVAILABLE }, { status: 403 })
+      }
+    }
 
     const data = stripSignatureBinaries(parseDocumentData(document.data))
     const identity = extractClientIdentityFromRecord(data)
@@ -90,6 +102,9 @@ export async function GET(
       : null
     const annualEditionId = annualEdition && await annualEditionIsActive({ ...annualEdition, document })
       ? annualEdition.id : null
+    const manualOpening = document.type === "contrat" && Boolean(
+      await prisma.insuranceContractManualActivation.findUnique({ where: { documentId: id }, select: { id: true } }),
+    )
     return NextResponse.json({
       id: document.id,
       userId: document.userId,
@@ -101,6 +116,7 @@ export async function GET(
       data,
       allowDevisEdition,
       annualEditionId,
+      ...(manualOpening ? { manualOpening: true } : {}),
     })
   } catch (error) {
     console.error("Erreur récupération document:", error)

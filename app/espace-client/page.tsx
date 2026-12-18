@@ -63,6 +63,7 @@ type AutonomyStatusPayload = {
   pendingSignaturesTotal: number
   pendingSignaturesDecennale: number
   hasDecennaleContract: boolean
+  manualDecennaleCoverage?: { inForce: boolean; label: string } | null
   decennaleCertificateAvailable: boolean
   firstDecennalePaymentDone: boolean
   approvedUnpaidContractsCount: number
@@ -194,6 +195,17 @@ function pickTopAutonomyAction(actions: AutonomyStatusAction[]): AutonomyStatusA
 }
 
 function buildDecennaleTimeline(status: AutonomyStatusPayload): DecennaleTimelineStep[] {
+  if (status.manualDecennaleCoverage) {
+    return [{
+      id: "attestation",
+      title: status.manualDecennaleCoverage.label,
+      description: status.manualDecennaleCoverage.inForce
+        ? "L’attestation est disponible dans vos documents. Elle ne vaut pas quittance."
+        : "L’attestation est disponible uniquement pendant la période de garantie.",
+      state: status.manualDecennaleCoverage.inForce ? "done" : "todo",
+      href: "#documents-client",
+    }]
+  }
   const pendingSignature = status.pendingSignaturesDecennale > 0
   const hasDecennaleJourney = status.hasDecennaleContract || pendingSignature || status.firstDecennalePaymentDone
   const sepaStatus = status.sepaSubscription?.status ?? null
@@ -894,7 +906,9 @@ export default function EspaceClientPage() {
                     <p className="text-xs text-[#666] mt-1">
                       {getInsuranceProductLabel(c.productType)}{" "}
                       ·{" "}
-                      {c.productType === "rc_fabriquant" ? (
+                      {c.manualCoverage ? (
+                        <>{c.premium.toLocaleString("fr-FR")} € TTC{c.productType === "decennale" ? " / an" : ""} · </>
+                      ) : c.productType === "rc_fabriquant" ? (
                         <>
                           {c.premium.toLocaleString("fr-FR")} € — montant de l&apos;échéance en cours (trimestriel) ·{" "}
                         </>
@@ -908,7 +922,7 @@ export default function EspaceClientPage() {
                       ) : (
                         <>{c.premium.toLocaleString("fr-FR")} € TTC · </>
                       )}
-                      <span className="font-medium">{frenchStatusLabel(c.status)}</span>
+                      <span className="font-medium">{c.manualCoverage?.label ?? frenchStatusLabel(c.status)}</span>
                     </p>
                     {c.status === CONTRACT_STATUS.rejected && c.rejectedReason && (
                       <p className="text-xs text-red-700 mt-2">{c.rejectedReason}</p>
@@ -922,8 +936,10 @@ export default function EspaceClientPage() {
                       productType={c.productType}
                       paidAt={c.paidAt}
                       quoteSigned={c.quoteSigned}
+                      signedQuoteAvailable={c.signedQuoteAvailable}
+                      manualCoverage={c.manualCoverage}
                     />
-                    {c.status === CONTRACT_STATUS.approved && c.productType === "decennale" && (
+                    {!c.manualCoverage && c.status === CONTRACT_STATUS.approved && c.productType === "decennale" && (
                       <Link
                         href="/mandat-sepa"
                         className="inline-flex items-center justify-center bg-[#2563eb] text-white px-5 py-2.5 rounded-xl hover:bg-[#1d4ed8] font-medium text-sm transition-colors"
@@ -931,11 +947,11 @@ export default function EspaceClientPage() {
                         Continuer mandat SEPA + paiement CB
                       </Link>
                     )}
-                    {((c.status === CONTRACT_STATUS.approved &&
+                    {(!c.manualCoverage && ((c.status === CONTRACT_STATUS.approved &&
                       c.productType !== "decennale" &&
                       (c.productType !== "do" || c.quoteSigned)) ||
                       (c.status === CONTRACT_STATUS.active &&
-                        insuranceProductAllowsActiveInstallmentPayments(c.productType))) && (
+                        insuranceProductAllowsActiveInstallmentPayments(c.productType)))) && (
                       <PayInsuranceContractButton
                         contractId={c.id}
                         label={
@@ -1212,7 +1228,7 @@ export default function EspaceClientPage() {
             <p className="mb-2 font-medium text-blue-900">Paiement décennale en attente</p>
             <p className="mb-3 text-sm text-blue-800">
               Une ou plusieurs attestations <strong>décennale</strong> sont suspendues pour défaut de paiement (échéances).
-              Régularisez par carte bancaire. Le DO, lui, est payé en une fois avant l’attestation.
+              Régularisez les échéances concernées par carte bancaire.
             </p>
             <Link
               href="/espace-client/regularisation"
@@ -1561,7 +1577,7 @@ export default function EspaceClientPage() {
         {/* Onglet Documents - liste */}
         {activeTab === "documents" && (
         <>
-        <div className="bg-[#f5f5f5] border border-[#d4d4d4] rounded-2xl p-6 mb-10 shadow-sm">
+        <div id="documents-client" className="scroll-mt-24 bg-[#f5f5f5] border border-[#d4d4d4] rounded-2xl p-6 mb-10 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
             <h2 className="font-bold text-[#0a0a0a] text-lg">Devis, contrats et attestations</h2>
             {documents.length > 0 && (

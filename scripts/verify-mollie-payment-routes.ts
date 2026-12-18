@@ -86,6 +86,7 @@ installModule("../lib/open-card-link.ts", {
   resolveOpenCardLink: async () => ({ kind: "none" }),
 })
 installModule("../lib/mollie-sepa.ts", {})
+installModule("../lib/manual-activation-sepa.ts", { hasManualDecennaleOpening: async () => false })
 installModule("../lib/client-dossier-excerpt.ts", {
   loadSignedContratPaymentData: async (userId: string, numero: string) =>
     userId === viewer.id ? contracts.get(numero) ?? null : null,
