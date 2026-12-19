@@ -11,6 +11,9 @@ import { resolveExistingDecennaleSignatureReceipt, resolveSignPreview } from "@/
 import { signaturePageNotice } from "@/lib/esign/signature-page-notice"
 import { QUOTE_EXPIRED_ERROR } from "@/lib/quote-validity"
 
+// Le reçu doit refléter la session courante, y compris après un changement de compte.
+export const dynamic = "force-dynamic"
+
 function normalizeInternalNext(next: string | string[] | undefined): string | undefined {
   const raw = Array.isArray(next) ? next[0] : next
   if (!raw || typeof raw !== "string") return undefined

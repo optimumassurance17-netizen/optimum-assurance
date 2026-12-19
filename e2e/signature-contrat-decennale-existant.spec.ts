@@ -108,7 +108,9 @@ test("Gestion envoie et relance la signature d’un contrat existant et le titul
     const downloaded = receipt.waitForEvent("download")
     await receipt.getByRole("button", { name: "Se connecter" }).click()
     expect((await downloaded).suggestedFilename()).toContain("contrat-signe.pdf")
-    await receipt.goto(completedPath)
+    expect((await (await recovery.request.get("/api/auth/session")).json()).user?.email).toBe(user.email)
+    const ownerReceipt = await receipt.goto(completedPath)
+    expect(ownerReceipt?.headers()["cache-control"]).toContain("no-store")
     await expect(receipt.getByRole("link", { name: "Télécharger le PDF signé" })).toHaveAttribute("href", signed.signedDocumentUrl)
 
     const pdf = await client.get(signed.signedDocumentUrl)
