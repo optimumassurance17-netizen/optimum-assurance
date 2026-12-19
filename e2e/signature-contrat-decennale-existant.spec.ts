@@ -12,15 +12,19 @@ async function login(request: APIRequestContext, email: string, password: string
   expect((await (await request.get("/api/auth/session")).json()).user?.email).toBe(email)
 }
 
-test("Gestion envoie et relance la signature d’un contrat existant sans mandat ni doublon", async ({ page, request, playwright, baseURL }) => {
-  test.setTimeout(60_000)
+test("Gestion envoie et relance la signature d’un contrat existant et le titulaire récupère son PDF", async ({ page, request, playwright, browser, baseURL }) => {
+  test.setTimeout(90_000)
   const db = new PrismaClient()
   const ref = randomUUID()
   const password = randomUUID()
   const user = await db.user.create({
     data: { email: `${ref}@example.test`, passwordHash: await bcrypt.hash(password, 10), raisonSociale: "Entreprise de recette" },
   })
+  const thirdParty = await db.user.create({
+    data: { email: `autre-${ref}@example.test`, passwordHash: user.passwordHash },
+  })
   const client = await playwright.request.newContext({ baseURL })
+  const recovery = await browser.newContext({ baseURL })
   const fiche = `/gestion/clients/${user.id}`
   const gestion = `/api/gestion/clients/${user.id}`
   try {
@@ -77,8 +81,36 @@ test("Gestion envoie et relance la signature d’un contrat existant sans mandat
     expect(signed.signedDocumentUrl).toContain(`/api/contracts/${contract.id}/pdf/quote`)
     const guestDownload = await request.get(signed.signedDocumentUrl, { maxRedirects: 0 })
     const loginUrl = new URL(guestDownload.headers().location, baseURL)
+    expect(guestDownload.status()).toBe(307)
     expect(loginUrl.pathname).toBe("/connexion")
-    expect(loginUrl.searchParams.get("callbackUrl")).toBe(`/api/contracts/${contract.id}/pdf/quote?download=1`)
+    expect(loginUrl.searchParams.get("from")).toBe("contrat-signe")
+    expect(loginUrl.searchParams.get("callbackUrl")).toBe(signed.signedDocumentUrl)
+
+    const receipt = await recovery.newPage()
+    const completedPath = `/sign/${newRequestId}`
+    expect((await receipt.goto(`/sign/${requestId}`))?.status()).toBe(404)
+    expect((await receipt.goto(completedPath))?.status()).toBe(200)
+    await expect(receipt.getByRole("heading", { name: "Contrat déjà signé" })).toBeVisible()
+    await expect(receipt.getByRole("link", { name: "Se connecter avec le compte client titulaire" })).toBeVisible()
+    await expect(receipt.getByRole("link", { name: "Télécharger le PDF signé" })).toHaveCount(0)
+    expect(await receipt.content()).not.toContain(contract.id)
+
+    await login(recovery.request, thirdParty.email, password)
+    await receipt.reload()
+    await expect(receipt.getByRole("link", { name: "Télécharger le PDF signé" })).toHaveCount(0)
+    const plainPdfUrl = `/api/contracts/${contract.id}/pdf/quote?download=1`
+    expect((await recovery.request.get(plainPdfUrl)).status()).toBe(403)
+    await receipt.goto(signed.signedDocumentUrl)
+    await expect(receipt).toHaveURL(loginUrl.href)
+    await expect(receipt.getByText(/connectez-vous avec le compte client titulaire/)).toBeVisible()
+    await receipt.getByLabel("Email", { exact: true }).fill(user.email)
+    await receipt.getByLabel("Mot de passe", { exact: true }).fill(password)
+    const downloaded = receipt.waitForEvent("download")
+    await receipt.getByRole("button", { name: "Se connecter" }).click()
+    expect((await downloaded).suggestedFilename()).toContain("contrat-signe.pdf")
+    await receipt.goto(completedPath)
+    await expect(receipt.getByRole("link", { name: "Télécharger le PDF signé" })).toHaveAttribute("href", signed.signedDocumentUrl)
+
     const pdf = await client.get(signed.signedDocumentUrl)
     expect(pdf.headers()["content-type"]).toBe("application/pdf")
     expect(pdf.headers()["content-disposition"]).toContain("contrat-signe.pdf")
@@ -99,11 +131,12 @@ test("Gestion envoie et relance la signature d’un contrat existant sans mandat
       insuranceContracts: [expect.objectContaining({ id: contract.id, manualActivationAvailability: "eligible" })],
     })
   } finally {
+    await recovery.close()
     await client.dispose()
-    await db.adminActivityLog.deleteMany({ where: { targetType: "user", targetId: user.id } })
+    await db.adminActivityLog.deleteMany({ where: { targetType: "user", targetId: { in: [user.id, thirdParty.id] } } })
     await db.pendingSignature.deleteMany({ where: { userId: user.id } })
     await db.insuranceContract.deleteMany({ where: { userId: user.id } })
-    await db.user.delete({ where: { id: user.id } })
+    await db.user.deleteMany({ where: { id: { in: [user.id, thirdParty.id] } } })
     await db.$disconnect()
   }
 })

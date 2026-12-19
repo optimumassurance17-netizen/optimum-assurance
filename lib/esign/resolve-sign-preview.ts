@@ -37,3 +37,15 @@ export async function resolveSignPreview(id: string): Promise<SignPreview> {
   if (isQuoteExpired(pending.createdAt)) return { kind: "expired" }
   return { kind: "local", documentId: id, ...(isExistingDecennaleSignature(pendingData) ? { existingDecennaleContract: true } : {}) }
 }
+
+/** L’action est écrite dans la même transaction que l’archivage et la consommation du lien. */
+export async function resolveExistingDecennaleSignatureReceipt(id: string) {
+  const action = await prisma.contractActionLog.findFirst({
+    where: {
+      action: "signature_contrat_existant_terminee",
+      details: { startsWith: `${JSON.stringify({ signatureRequestId: id }).slice(0, -1)},` },
+    },
+    select: { contract: { select: { id: true, userId: true, signedQuoteStorageKey: true } } },
+  })
+  return action?.contract ?? null
+}

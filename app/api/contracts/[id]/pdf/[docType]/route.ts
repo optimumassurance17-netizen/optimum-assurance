@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { isAdmin } from "@/lib/admin"
 import { prisma } from "@/lib/prisma"
+import { existingDecennaleSignedPdfUrl, signedContractLoginUrl } from "@/lib/esign/existing-decennale-signature-data"
 import { pdfBytesResponse } from "@/lib/esign/pdf-bytes-response"
 import { SignedPdfUnavailableError } from "@/lib/esign/read-signed-pdf"
 import { LOCAL_DOCUMENT_KEY_PREFIX } from "@/lib/esign/local-signature-fallback"
@@ -62,20 +63,18 @@ export async function GET(
   { params }: { params: Promise<{ id: string; docType: string }> }
 ) {
   try {
+    const { id, docType } = await params
+    const signatureDownload = docType === "quote" && request.nextUrl.searchParams.get("connexion") === "1"
+    const requireClientLogin = () => NextResponse.redirect(
+      new URL(signedContractLoginUrl(existingDecennaleSignedPdfUrl(id)), request.nextUrl),
+      { headers: { "Cache-Control": "private, no-store" } },
+    )
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
-      if (request.nextUrl.searchParams.get("connexion") === "1") {
-        const { id, docType } = await params
-        if (docType === "quote") {
-          const login = new URL("/connexion", request.nextUrl)
-          login.searchParams.set("callbackUrl", `/api/contracts/${encodeURIComponent(id)}/pdf/quote?download=1`)
-          return NextResponse.redirect(login, { headers: { "Cache-Control": "private, no-store" } })
-        }
-      }
+      if (signatureDownload) return requireClientLogin()
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
     }
 
-    const { id, docType } = await params
     if (!ALLOWED.includes(docType as DocPdfType)) {
       return NextResponse.json({ error: "Type inconnu" }, { status: 400 })
     }
@@ -90,6 +89,7 @@ export async function GET(
 
     const admin = isAdmin(session)
     if (!admin && contract.userId !== session.user.id) {
+      if (signatureDownload) return requireClientLogin()
       return NextResponse.json({ error: "Accès refusé" }, { status: 403 })
     }
 

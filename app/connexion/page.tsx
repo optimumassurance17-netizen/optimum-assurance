@@ -28,6 +28,11 @@ function ConnexionForm() {
   const rawCallbackUrl = safeSearchParams.get("callbackUrl")
   const fallbackCallbackUrl = from === "signature" ? "/signature" : "/espace-client"
   const callbackUrl = normalizeCallbackUrl(rawCallbackUrl, fallbackCallbackUrl)
+  const intro = from === "contrat-signe"
+    ? "Pour télécharger le contrat signé, connectez-vous avec le compte client titulaire du contrat."
+    : from === "signature"
+      ? "Connectez-vous pour accéder à la signature de votre contrat."
+      : "Accédez à votre espace client."
 
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -71,11 +76,7 @@ function ConnexionForm() {
         <h1 className="text-3xl font-semibold mb-2 text-black">
           Connexion
         </h1>
-        <p className="text-[#171717] mb-8">
-          {from === "signature"
-            ? "Connectez-vous pour accéder à la signature de votre contrat."
-            : "Accédez à votre espace client."}
-        </p>
+        <p className="text-[#171717] mb-8">{intro}</p>
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>

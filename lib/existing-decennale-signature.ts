@@ -1,7 +1,7 @@
 import { getNextNumero } from "@/lib/documents"
 import { createSignRequestWithFallback } from "@/lib/esign/create-sign-request-with-fallback"
 import { applySignatureToPdf } from "@/lib/esign/apply-signature-to-pdf"
-import { isExistingDecennaleSignature } from "@/lib/esign/existing-decennale-signature-data"
+import { existingDecennaleSignedPdfUrl, isExistingDecennaleSignature } from "@/lib/esign/existing-decennale-signature-data"
 import { LocalSignatureError } from "@/lib/esign/local-signature-error"
 import { buildLocalSignatureArchive } from "@/lib/esign/local-signature-archive"
 import {
@@ -130,5 +130,5 @@ export async function completeExistingDecennaleSignature(input: {
       details: JSON.stringify({ signatureRequestId: pending.signatureRequestId, documentHash: proof.documentHash, signedAt }),
     } })
   })
-  return { documentHash: proof.documentHash, signedDocumentUrl: `/api/contracts/${encodeURIComponent(data.insuranceContractId)}/pdf/quote?download=1&connexion=1` }
+  return { documentHash: proof.documentHash, signedDocumentUrl: existingDecennaleSignedPdfUrl(data.insuranceContractId) }
 }
