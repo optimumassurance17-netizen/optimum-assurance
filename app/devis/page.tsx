@@ -789,6 +789,11 @@ function DevisPageContent() {
                   </li>
                 ))}
               </ul>
+              <p className="mb-3 text-sm">
+                <Link href="/assurance-decennale/activites#activites-sur-etude" className="font-medium text-blue-700 hover:underline">
+                  Consulter les fiches de ces activités
+                </Link>
+              </p>
               <Link
                 href="/etude/domaine"
                 className="inline-flex items-center gap-2 text-blue-600 font-semibold text-sm hover:underline"

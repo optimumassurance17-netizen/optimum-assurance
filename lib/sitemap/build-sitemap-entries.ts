@@ -1,4 +1,5 @@
 import { METIERS_SEO } from "@/lib/metiers-seo"
+import { ACTIVITES_SUR_ETUDE_SEO } from "@/lib/activites-sur-etude-seo"
 import { DO_SEO } from "@/lib/dommage-ouvrage-seo"
 import { GUIDES_SEO } from "@/lib/guides-seo"
 import { SITE_URL } from "@/lib/site-url"
@@ -60,6 +61,11 @@ export function buildStaticSitemapEntries(): SitemapEntry[] {
     ...guides,
     { url: `${baseUrl}/avis`, changeFrequency: "weekly", priority: 0.8 },
     ...metiers,
+    ...ACTIVITES_SUR_ETUDE_SEO.map(({ path }) => ({
+      url: `${baseUrl}${path}`,
+      changeFrequency: "monthly" as const,
+      priority: 0.8,
+    })),
     ...doPages,
     { url: `${baseUrl}/contact`, changeFrequency: "monthly", priority: 0.75 },
     { url: `${baseUrl}${verificationLink.path}`, changeFrequency: "monthly" },

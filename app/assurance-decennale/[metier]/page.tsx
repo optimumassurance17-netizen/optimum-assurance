@@ -5,6 +5,8 @@ import { Breadcrumb } from "@/components/Breadcrumb"
 import { InternalLinkSection } from "@/components/seo-programmatic/InternalLinkSection"
 import { SeoTextBlock } from "@/components/seo-programmatic/SeoTextBlock"
 import { buildActivityExpertContent } from "@/lib/decennale-activity-expert-content"
+import { ActiviteSurEtudeSeoPage } from "@/components/ActiviteSurEtudeSeoPage"
+import { ACTIVITES_SUR_ETUDE_SEO } from "@/lib/activites-sur-etude-seo"
 import { ACTIVITE_CATALOGUE, activiteAnchorId } from "@/lib/decennale-activites-catalogue"
 import { METIERS_SEO, type MetierSeoEntry } from "@/lib/metiers-seo"
 import {
@@ -29,7 +31,7 @@ function metierTitle(data: MetierSeoEntry): string {
 }
 
 export async function generateStaticParams() {
-  return METIERS_SEO.map((m) => ({ metier: m.slug }))
+  return [...METIERS_SEO, ...ACTIVITES_SUR_ETUDE_SEO].map(({ slug }) => ({ metier: slug }))
 }
 
 export async function generateMetadata({
@@ -38,20 +40,23 @@ export async function generateMetadata({
   params: Promise<{ metier: string }>
 }) {
   const { metier } = await params
+  const surEtude = ACTIVITES_SUR_ETUDE_SEO.find(({ slug }) => slug === metier)
   const data = METIERS_SEO.find((m) => m.slug === metier)
-  if (!data) return {}
-  const title = absoluteBrandTitle(metierTitle(data))
-  const description = truncateForDescription(data.description, 158)
+  const page = surEtude ?? (data && { titre: metierTitle(data), description: data.description, path: `/assurance-decennale/${data.slug}` })
+  if (!page) return {}
+  const title = absoluteBrandTitle(page.titre)
+  const description = truncateForDescription(page.description, 158)
+  const canonical = `${baseUrl}${page.path}`
 
   return {
     title,
     description,
-    alternates: { canonical: `${baseUrl}/assurance-decennale/${data.slug}` },
+    alternates: { canonical },
     openGraph: {
       type: "website",
       locale: "fr_FR",
       siteName: "Optimum Assurance",
-      url: `${baseUrl}/assurance-decennale/${data.slug}`,
+      url: canonical,
       title: title.absolute,
       description,
       images: [defaultOgImage],
@@ -71,6 +76,8 @@ export default async function MetierPage({
   params: Promise<{ metier: string }>
 }) {
   const { metier } = await params
+  const surEtude = ACTIVITES_SUR_ETUDE_SEO.find(({ slug }) => slug === metier)
+  if (surEtude) return <ActiviteSurEtudeSeoPage activite={surEtude} />
   const data = METIERS_SEO.find((m) => m.slug === metier)
   if (!data) notFound()
 
