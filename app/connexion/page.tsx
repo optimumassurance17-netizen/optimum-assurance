@@ -1,17 +1,18 @@
 "use client"
 
 import { useState, Suspense } from "react"
-import { signIn, signOut, useSession } from "next-auth/react"
+import { signIn } from "next-auth/react"
 import { useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { Header } from "@/components/Header"
 
 function normalizeCallbackUrl(raw: string | null, fallback: string): string {
   if (!raw) return fallback
+  if (raw.startsWith("/") && !raw.startsWith("//")) return raw
   if (typeof window === "undefined") return fallback
   try {
     const parsed = new URL(raw, window.location.origin)
-    if (parsed.origin === window.location.origin && !parsed.pathname.startsWith("//")) {
+    if (parsed.origin === window.location.origin) {
       return `${parsed.pathname}${parsed.search}${parsed.hash}` || fallback
     }
   } catch {
@@ -24,12 +25,10 @@ function ConnexionForm() {
   const searchParams = useSearchParams()
   const safeSearchParams = searchParams ?? new URLSearchParams()
   const from = safeSearchParams.get("from")
-  const { status } = useSession()
-  const signedContract = from === "contrat-signe"
   const rawCallbackUrl = safeSearchParams.get("callbackUrl")
   const fallbackCallbackUrl = from === "signature" ? "/signature" : "/espace-client"
   const callbackUrl = normalizeCallbackUrl(rawCallbackUrl, fallbackCallbackUrl)
-  const intro = signedContract
+  const intro = from === "contrat-signe"
     ? "Pour télécharger le contrat signé, connectez-vous avec le compte client titulaire du contrat."
     : from === "signature"
       ? "Connectez-vous pour accéder à la signature de votre contrat."
@@ -39,19 +38,6 @@ function ConnexionForm() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [signedContractConnected, setSignedContractConnected] = useState(false)
-
-  const changeAccount = async () => {
-    setError(null)
-    setLoading(true)
-    try {
-      await signOut({ redirect: false })
-    } catch {
-      setError("Impossible de déconnecter le compte actuel. Réessayez.")
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -73,7 +59,6 @@ function ConnexionForm() {
       }
 
       const nextUrl = normalizeCallbackUrl(result?.url ?? callbackUrl, callbackUrl)
-      if (signedContract) setSignedContractConnected(true)
       window.location.assign(nextUrl)
       return
     } catch {
@@ -93,20 +78,6 @@ function ConnexionForm() {
         </h1>
         <p className="text-[#171717] mb-8">{intro}</p>
 
-        {signedContractConnected ? (
-          <a href={callbackUrl} className="font-medium text-blue-700 underline">Accéder au contrat signé</a>
-        ) : signedContract && status === "loading" ? (
-          <p role="status">Vérification de la session…</p>
-        ) : signedContract && status === "authenticated" ? (
-          <div className="space-y-4">
-            <p>Un compte est déjà connecté. Déconnectez-le pour utiliser le compte titulaire du contrat.</p>
-            <button type="button" onClick={changeAccount} disabled={loading}
-              className="w-full rounded-xl bg-[#2563eb] py-4 font-medium text-white hover:bg-[#1d4ed8] disabled:bg-slate-300">
-              Se déconnecter et changer de compte
-            </button>
-            {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-          </div>
-        ) : (
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
             <label htmlFor="connexion-email" className="block mb-2 font-medium text-black">
@@ -157,7 +128,6 @@ function ConnexionForm() {
             {loading ? "Connexion..." : "Se connecter"}
           </button>
         </form>
-        )}
 
         <p className="text-center text-sm text-[#171717] mt-6">
           <Link href="/" className="text-[#2563eb] hover:underline">

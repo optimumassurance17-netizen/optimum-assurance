@@ -65,10 +65,14 @@ export async function GET(
   try {
     const { id, docType } = await params
     const signatureDownload = docType === "quote" && request.nextUrl.searchParams.get("connexion") === "1"
-    const requireClientLogin = () => NextResponse.redirect(
-      new URL(signedContractLoginUrl(existingDecennaleSignedPdfUrl(id)), request.nextUrl),
-      { headers: { "Cache-Control": "private, no-store" } },
-    )
+    // Rester sur le domaine du navigateur : l’URL interne derrière le proxy peut avoir un autre hôte.
+    const requireClientLogin = () => new NextResponse(null, {
+      status: 307,
+      headers: {
+        Location: signedContractLoginUrl(existingDecennaleSignedPdfUrl(id)),
+        "Cache-Control": "private, no-store",
+      },
+    })
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
       if (signatureDownload) return requireClientLogin()
