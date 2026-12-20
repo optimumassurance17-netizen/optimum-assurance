@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, type FormEvent } from "react"
 import { calendarDateInParis } from "@/lib/decennale-reprise-passe"
+import { addCalendarDays } from "@/lib/echeance-reminder"
 import { CONTRACT_STATUS } from "@/lib/insurance-contract-status"
 import { manualContractPaymentModes as paymentModes } from "@/lib/manual-contract-activation-policy"
 import { readResponseJson } from "@/lib/read-response-json"
@@ -16,6 +17,7 @@ export type ClientContractManualActivation = {
   reason: string
   createdAt: string
   insurerApprovalReference: string | null
+  retroactiveApprovalDate?: string | null
   standaloneMandateRecordedAt?: string | null
 }
 
@@ -30,6 +32,7 @@ type Props = {
   validFrom?: string | null
   activation?: ClientContractManualActivation | null
   availability?: ClientContractManualActivationAvailability
+  allowRetroactive?: boolean
   source?: "platform" | "document"
   sepa?: { present: boolean; mandatePresent: boolean }
   onActivated: (activation: ClientContractManualActivation) => void
@@ -40,6 +43,7 @@ const timestamp = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeSt
 const fieldClass = "mt-1 block w-full rounded-md border border-gray-500 bg-[#1a1a1a] px-3 py-2 text-white"
 const linkClass = "font-medium text-sky-300 underline underline-offset-2 hover:text-sky-200"
 const activationLabel = "Activer le contrat sans mandat SEPA"
+const retroactiveLabel = "Enregistrer une prise d’effet rétroactive"
 const activationBlockers = {
   approval_required: "L’accord de l’assureur doit être enregistré avant l’activation manuelle.",
   signature_required: "La signature du contrat n’est pas archivée. Le mandat SEPA n’est pas le blocage.",
@@ -52,12 +56,14 @@ export function getManualCoverageState(activation: ClientContractManualActivatio
 }
 
 export function ClientContractActivation({
-  clientId, contractId, contractNumber, status, paidAt, validFrom, activation, availability, sepa, onActivated, source = "platform",
+  clientId, contractId, contractNumber, status, paidAt, validFrom, activation, availability, allowRetroactive, sepa, onActivated, source = "platform",
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const helpId = useId()
   const [effectiveDate, setEffectiveDate] = useState("")
+  const [retroactive, setRetroactive] = useState(false)
+  const [approvalDate, setApprovalDate] = useState("")
   const [paymentMode, setPaymentMode] = useState<PaymentMode | "">("")
   const [reason, setReason] = useState("")
   const [reference, setReference] = useState("")
@@ -72,9 +78,15 @@ export function ClientContractActivation({
   const coverageState = activation && getManualCoverageState(activation, status)
   const contractDate = validFrom ? calendarDateInParis(new Date(validFrom)) : ""
   const today = calendarDateInParis()
+  const canRegularize = allowRetroactive && source === "platform" &&
+    (availability === "date_not_eligible" || (canActivate && !contractDate))
+  const formReady = confirmed && effectiveDate && paymentMode && reason.trim().length >= 5 && reference.trim().length >= 3 &&
+    (!retroactive || (approvalDate && approvalDate <= today && effectiveDate < today))
 
-  function open() {
-    setEffectiveDate(contractDate || today)
+  function open(isRetroactive: boolean) {
+    setRetroactive(isRetroactive)
+    setEffectiveDate(contractDate || (isRetroactive ? "" : today))
+    setApprovalDate("")
     setPaymentMode("")
     setReason("")
     setReference("")
@@ -111,7 +123,7 @@ export function ClientContractActivation({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !canActivate || activation || !confirmed || !effectiveDate || !paymentMode || reason.trim().length < 5 || reference.trim().length < 3) return
+    if (busy || !(retroactive ? canRegularize : canActivate) || activation || !formReady) return
     setBusy(true)
     setError("")
     try {
@@ -124,6 +136,7 @@ export function ClientContractActivation({
           reason: reason.trim(),
           confirmed: true,
           insurerApprovalReference: reference.trim(),
+          ...(retroactive ? { retroactiveApprovalDate: approvalDate } : {}),
           ...(source === "document" ? { source } : {}),
         }),
       })
@@ -186,6 +199,9 @@ export function ClientContractActivation({
           <p>Mode de règlement déclaré : {Object.hasOwn(paymentModes, activation.paymentMode) ? paymentModes[activation.paymentMode as PaymentMode] : "Non reconnu"}.</p>
           <p className="whitespace-pre-wrap">Motif : {activation.reason}</p>
           {activation.insurerApprovalReference && <p>Référence de l’accord : {activation.insurerApprovalReference}</p>}
+          {activation.retroactiveApprovalDate && (
+            <p>Accord assureur pour la rétroactivité du {civilDate.format(new Date(activation.retroactiveApprovalDate))}.</p>
+          )}
         </div>
       )}
       {activation && coverageState !== "inactive" && !activation.standaloneMandateRecordedAt && (
@@ -210,9 +226,10 @@ export function ClientContractActivation({
           {availability === "signature_required" && <a href="#signature-contrat" className={linkClass}>Voir le suivi des signatures</a>}
         </div>
       )}
-      {canActivate && !activation && (
+      {(canActivate || canRegularize) && !activation && (
         <>
-          <button type="button" className={linkClass} onClick={open}>{activationLabel}</button>
+          {canActivate && <button type="button" className={`${linkClass} block`} onClick={() => open(false)}>{activationLabel}</button>}
+          {canRegularize && <button type="button" className={`${linkClass} block`} onClick={() => open(true)}>{retroactiveLabel}</button>}
           <dialog
             ref={dialog}
             aria-labelledby={titleId}
@@ -220,9 +237,12 @@ export function ClientContractActivation({
             onCancel={(event) => { if (busy) event.preventDefault() }}
             className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-xl border border-gray-600 bg-[#252525] p-5 text-sm text-gray-200 backdrop:bg-black/70"
           >
-            <h3 id={titleId} className="text-lg font-semibold text-white">Activation manuelle — {contractNumber}</h3>
+            <h3 id={titleId} className="text-lg font-semibold text-white">
+              {retroactive ? "Prise d’effet rétroactive" : "Activation manuelle"} — {contractNumber}
+            </h3>
             <p id={helpId} className="mt-2 text-gray-300">
-              Cette action enregistre la prise d’effet de la garantie. Elle ne confirme aucun encaissement,
+              {retroactive ? "Utilisez cette action uniquement si l’accord écrit de l’assureur couvre explicitement cette date passée sans mandat SEPA." : "Cette action enregistre la prise d’effet de la garantie."}{" "}
+              Elle ne confirme aucun encaissement,
               ne crée aucun lien de paiement et ne crée ni mandat ni prélèvement SEPA.
             </p>
             <form className="mt-4" onSubmit={(event) => void submit(event)}>
@@ -230,12 +250,21 @@ export function ClientContractActivation({
                 <div>
                   <label htmlFor={`${titleId}-date`} className="block">Date de prise d’effet</label>
                   <input
-                    id={`${titleId}-date`} type="date" className={fieldClass} value={effectiveDate} min={today} required readOnly={Boolean(contractDate)}
+                    id={`${titleId}-date`} type="date" className={fieldClass} value={effectiveDate}
+                    min={retroactive ? undefined : today} max={retroactive ? addCalendarDays(today, -1) : undefined}
+                    required readOnly={Boolean(contractDate)}
                     aria-describedby={contractDate ? `${helpId}-date` : undefined}
                     onChange={(event) => { setEffectiveDate(event.target.value); setConfirmed(false) }}
                   />
                   {contractDate && <p id={`${helpId}-date`} className="mt-1 text-xs text-gray-300">La date déjà fixée au contrat doit être conservée.</p>}
                 </div>
+                {retroactive && (
+                  <label className="block">
+                    Date de l’accord écrit de l’assureur
+                    <input type="date" className={fieldClass} value={approvalDate} max={today} required
+                      onChange={(event) => { setApprovalDate(event.target.value); setConfirmed(false) }} />
+                  </label>
+                )}
                 <label className="block">
                   Mode de règlement
                   <select className={fieldClass} value={paymentMode} required onChange={(event) => setPaymentMode(event.target.value as PaymentMode | "")}>
@@ -249,18 +278,22 @@ export function ClientContractActivation({
                 </label>
                 <label className="block">
                   Référence de l’accord assureur ou de la prise d’effet
-                  <input type="text" className={fieldClass} value={reference} minLength={3} maxLength={240} required onChange={(event) => setReference(event.target.value)} aria-describedby={`${helpId}-reference`} />
+                  <input type="text" className={fieldClass} value={reference} minLength={3} maxLength={240} required
+                    onChange={(event) => { setReference(event.target.value); if (retroactive) setConfirmed(false) }}
+                    aria-describedby={`${helpId}-reference`} />
                   <span id={`${helpId}-reference`} className="mt-1 block text-xs text-gray-300">Indiquez la référence écrite de l’accord de l’assureur pour cette prise d’effet sans mandat.</span>
                 </label>
                 <label className="flex items-start gap-2">
                   <input type="checkbox" className="mt-1 size-4 shrink-0" checked={confirmed} required onChange={(event) => setConfirmed(event.target.checked)} />
-                  <span>Je confirme avoir vérifié l’accord de l’assureur pour ce contrat et cette date de prise d’effet.</span>
+                  <span>{retroactive
+                    ? "Je confirme que l’accord écrit de l’assureur autorise expressément cette prise d’effet rétroactive sans mandat SEPA, avec le mode de règlement indiqué."
+                    : "Je confirme avoir vérifié l’accord de l’assureur pour ce contrat et cette date de prise d’effet."}</span>
                 </label>
                 {error && <p role="alert" className="text-red-200">{error}</p>}
                 <div className="flex flex-wrap justify-end gap-2">
                   <button type="button" className="rounded-md border border-gray-500 px-3 py-2" onClick={() => dialog.current?.close()}>Annuler</button>
-                  <button type="submit" disabled={!confirmed || !effectiveDate || !paymentMode || reason.trim().length < 5 || reference.trim().length < 3} className="rounded-md bg-blue-700 px-3 py-2 font-semibold text-white hover:bg-blue-600 disabled:opacity-50">
-                    {busy ? "Enregistrement…" : "Confirmer l’activation"}
+                  <button type="submit" disabled={!formReady} className="rounded-md bg-blue-700 px-3 py-2 font-semibold text-white hover:bg-blue-600 disabled:opacity-50">
+                    {busy ? "Enregistrement…" : retroactive ? "Confirmer la régularisation" : "Confirmer l’activation"}
                   </button>
                 </div>
               </fieldset>

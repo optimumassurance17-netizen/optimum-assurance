@@ -17,6 +17,7 @@ export const manualContractActivationInput = z.strictObject({
   reason: z.string().trim().min(5).max(1000),
   insurerApprovalReference: z.string().trim().min(3).max(240),
   confirmed: z.literal(true),
+  retroactiveApprovalDate: z.iso.date().optional(),
   source: z.enum(["platform", "document"]).default("platform"),
 })
 

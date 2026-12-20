@@ -17,6 +17,14 @@ Le parcours concerne les contrats plateforme décennale, dommages-ouvrage, RC fa
 assurance titre, ainsi que les contrats décennale signés stockés dans la GED. La signature
 du contrat doit être archivée. La date d’effet est une date civile de Paris, sans rétroactivité.
 Une date contractuelle déjà fixée dans un contrat plateforme est conservée.
+
+Pour régulariser la prise d’effet passée d’un contrat décennal signé de la plateforme,
+utilisez l’action distincte **Enregistrer une prise d’effet rétroactive**. Elle exige
+la date et la référence de l’accord écrit autorisant expressément cette rétroactivité,
+le motif et le mode de règlement. Une date contractuelle déjà fixée ne peut pas être
+modifiée et la période ne doit pas être terminée. La date de saisie est journalisée
+séparément de la prise d’effet et de l’accord. Le PDF signé, le paiement et le mandat
+ne sont pas modifiés ; ce n’est pas l’option commerciale de reprise du passé.
 L’attestation et sa vérification publique ne sont disponibles qu’en période de garantie
 et restent soumises aux états de suspension/résiliation.
 Une attestation délivrée sur cet accord spécifique reste consultable lorsque la garantie
@@ -38,6 +46,7 @@ rapprochables. Les états de suspension et de résiliation existants ne sont pas
 
 Appliquer la migration additive `20261214154500_manual_contract_activation` avec
 `npx prisma migrate deploy` avant de déployer le code, conformément à la procédure du projet.
+Aussi appliquer `20261220174000_retroactive_decennale_activation` pour la régularisation rétroactive.
 Aucune ligne de contrat existante n’est modifiée par la migration. Après la migration, vérifier
 un dossier signé de chaque produit, une date future, la relance de mandat, les PDF/QR, le
 journal et l’absence de création d’un encaissement. La suite intégrée utilise une base
