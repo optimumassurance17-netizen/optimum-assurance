@@ -166,7 +166,8 @@ test("Gestion envoie et relance la signature d’un contrat existant et le titul
     await dialog.getByRole("checkbox").check()
     const saved = page.waitForResponse(response => response.url().endsWith(endpoint) && response.request().method() === "POST")
     await confirm.click()
-    expect(await saved).toBeOK()
+    const regularization = await saved
+    expect(regularization.status(), await regularization.text()).toBe(200)
     await page.reload()
     await expect(row.getByText("Aucun encaissement confirmé sur ce contrat")).toBeVisible()
     await expect(row.getByText(/Accord assureur pour la rétroactivité/)).toBeVisible()
