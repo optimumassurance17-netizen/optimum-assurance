@@ -155,7 +155,7 @@ test("Gestion envoie et relance la signature d’un contrat existant et le titul
     await retroactiveButton.click()
     const dialog = page.getByRole("dialog", { name: /Prise d’effet rétroactive/ })
     await dialog.getByLabel("Date de prise d’effet").fill(effectiveDate)
-    await dialog.getByLabel("Mode de règlement").selectOption("pending")
+    await dialog.getByRole("combobox", { name: /Mode de règlement/ }).selectOption("pending")
     await dialog.getByLabel("Motif de l’activation").fill(input.reason)
     await dialog.getByLabel(/Référence de l’accord assureur/).fill(input.insurerApprovalReference)
     await dialog.getByRole("checkbox").check()
