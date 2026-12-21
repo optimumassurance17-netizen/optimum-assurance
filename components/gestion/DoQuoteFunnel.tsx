@@ -74,9 +74,9 @@ export function DoQuoteFunnel() {
             </div>
           ) : <p className="mt-4 text-sm text-gray-200">Aucun parcours mesuré sur cette période.</p>}
           <p className="mt-3 text-xs leading-relaxed text-gray-300">
-            Le détail couvre les parcours mesurés avec accord, pas la totalité des demandes. Un parcours est compté
-            jusqu’à sa dernière étape observée, sans doublon lorsqu’on revient en arrière ou actualise. Une étape non
-            atteinte à ce jour ne signifie pas un abandon définitif. Les visites sans marqueur probant restent non attribuées.
+            Le détail couvre les parcours mesurés avec accord. Une reprise à une étape avancée inclut les étapes
+            précédentes, sans doublon lors d’un retour en arrière ou d’une actualisation. Une étape non atteinte
+            à ce jour ne signifie pas un abandon définitif. Les visites sans marqueur probant restent non attribuées.
           </p>
         </>
       ) : null}

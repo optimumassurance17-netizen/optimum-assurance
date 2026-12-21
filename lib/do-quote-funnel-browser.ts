@@ -21,7 +21,8 @@ export function rememberDoQuoteChannel() {
     if (!doMeasurementAccepted(localStorage.getItem(COOKIE_PREFERENCES_KEY))) return
     const channel = classifyDoQuoteChannel(new URL(location.href), document.referrer)
     const previous = sessionStorage.getItem(SOURCE_KEY)
-    if (!previous || channel === "google_ads" || (previous === "other" && channel === "organic")) {
+    // Un clic interne ne réinterprète pas le premier canal observé de l’onglet.
+    if (!previous || channel === "google_ads") {
       sessionStorage.setItem(SOURCE_KEY, channel)
     }
   } catch {

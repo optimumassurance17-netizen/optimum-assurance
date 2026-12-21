@@ -35,6 +35,7 @@ import { doProjectHref } from "@/lib/do-project"
 import { isDoQuoteStep } from "@/lib/do-quote-funnel"
 import {
   COOKIE_PREFERENCES_CHANGED,
+  COOKIE_PREFERENCES_KEY,
   finishDoQuoteJourney,
   getDoQuoteJourney,
   trackDoQuoteStep,
@@ -232,12 +233,15 @@ export function FormulaireDevisDommageOuvrage({ newProjectContact }: {
         if (!ok && lastMeasuredStep.current === pending) lastMeasuredStep.current = last
       })
     }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === COOKIE_PREFERENCES_KEY) measure()
+    }
     measure()
     window.addEventListener(COOKIE_PREFERENCES_CHANGED, measure)
-    window.addEventListener("storage", measure)
+    window.addEventListener("storage", onStorage)
     return () => {
       window.removeEventListener(COOKIE_PREFERENCES_CHANGED, measure)
-      window.removeEventListener("storage", measure)
+      window.removeEventListener("storage", onStorage)
     }
   }, [draftReady, isNewProject, step, submitted])
 

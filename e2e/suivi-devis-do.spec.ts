@@ -97,7 +97,7 @@ test("seule une nouvelle demande réellement enregistrée compte dans Gestion", 
     report = await (await page.request.get(reportPath)).json()
     expect(report.received).toBeGreaterThanOrEqual(baseline.received + 1)
     expect(report.channels.organic.converted).toBe(baseline.channels.organic.converted + 1)
-    await page.goto("/gestion")
+    await page.goto("/gestion#suivi-devis-do")
     const section = page.locator("#suivi-devis-do")
     await expect(section.getByRole("row", { name: /Recherche naturelle détectée/ })).toBeVisible()
     await expect(section.getByRole("row", { name: /Recherche naturelle détectée/ }).getByRole("cell").last())

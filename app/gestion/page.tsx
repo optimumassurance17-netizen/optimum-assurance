@@ -7,6 +7,7 @@ const GESTION_OUTIL_IDS = new Set([
   "devis-pdf-personnalise",
   "stats-gestion",
   "funnel-conversion",
+  "suivi-devis-do",
   "pilotage-commercial-v2",
   "comptabilite-v2",
   "devis-decennale-manuel",
@@ -3204,6 +3205,16 @@ export default function GestionPage() {
                 className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#123524] text-emerald-100 border border-emerald-700/70 hover:bg-[#17452e]"
               >
                 Funnel conversion
+              </a>
+              <a
+                href="#suivi-devis-do"
+                onClick={(event) => {
+                  event.preventDefault()
+                  ouvrirOutil("suivi-devis-do")
+                }}
+                className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#123524] text-emerald-100 border border-emerald-700/70 hover:bg-[#17452e]"
+              >
+                Suivi du devis DO
               </a>
               <a
                 href="#comptabilite-v2"
