@@ -3214,7 +3214,7 @@ export default function GestionPage() {
                 }}
                 className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#123524] text-emerald-100 border border-emerald-700/70 hover:bg-[#17452e]"
               >
-                Suivi du devis DO
+                Parcours dommages-ouvrage
               </a>
               <a
                 href="#comptabilite-v2"
