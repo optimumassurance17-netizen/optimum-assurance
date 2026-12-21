@@ -3,12 +3,13 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { logAdminActivity } from "@/lib/admin-activity"
 import { checkRateLimitMemory, getClientIp } from "@/lib/rate-limit"
+import { isDoQuoteStep, readDoQuoteJourney } from "@/lib/do-quote-funnel"
+import { saveDoQuoteEvent } from "@/lib/do-quote-funnel-server"
 
 const ALLOWED_EVENTS = new Set([
   "devis_started",
   "devis_completed",
   "do_devis_started",
-  "do_devis_completed",
   "souscription_started",
   "souscription_completed",
   "account_created",
@@ -50,8 +51,16 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
+    const body = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>
     const event = asShortString(body.event, 80)
+    if (event === "do_quote_step") {
+      const journey = readDoQuoteJourney(body.journey)
+      if (!journey || !isDoQuoteStep(body.step)) {
+        return NextResponse.json({ error: "Étape invalide" }, { status: 400 })
+      }
+      await saveDoQuoteEvent(journey, body.step)
+      return NextResponse.json({ ok: true })
+    }
     if (!event || !ALLOWED_EVENTS.has(event)) {
       return NextResponse.json({ error: "Événement invalide" }, { status: 400 })
     }

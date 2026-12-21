@@ -18,6 +18,8 @@ import {
 import { doDevisMatchKey, findFirstMatchingKey, normalizeIntakeEmail } from "@/lib/devis-intake"
 import { libelleLotsCouverts, lotsEffectifs } from "@/lib/do-options-lots"
 import { describeDoProject, doProjectHref, isDoSubmissionKey, isUniqueDoProjectConflict } from "@/lib/do-project"
+import { readDoQuoteJourney } from "@/lib/do-quote-funnel"
+import { recordDoQuoteReceived } from "@/lib/do-quote-funnel-server"
 
 /**
  * Enregistre une demande de devis dommage ouvrage et envoie une estimation PDF par email si possible.
@@ -30,6 +32,7 @@ export async function POST(request: NextRequest) {
       coutTotal?: number | string
       tracking?: ConversionTrackingContext
       submissionKey?: unknown
+      quoteJourney?: unknown
     }>(await request.json())
     const { email, data, coutTotal, tracking } = body
     const submissionKey = body.submissionKey
@@ -130,6 +133,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, duplicate: true })
     }
 
+    await recordDoQuoteReceived(readDoQuoteJourney(body.quoteJourney))
     const estimationEmail = await notifyRequest(lead, parsed, cout, emailTrim, tracking)
     return NextResponse.json({ ok: true, estimationEmail })
   } catch (error) {

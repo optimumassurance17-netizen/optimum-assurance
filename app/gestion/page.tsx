@@ -7,6 +7,7 @@ const GESTION_OUTIL_IDS = new Set([
   "devis-pdf-personnalise",
   "stats-gestion",
   "funnel-conversion",
+  "suivi-devis-do",
   "pilotage-commercial-v2",
   "comptabilite-v2",
   "devis-decennale-manuel",
@@ -106,6 +107,7 @@ import { DocumentRequestButton } from "@/components/gestion/DocumentRequestButto
 import { DeleteErroneousContractButton } from "@/components/gestion/DeleteErroneousContractButton"
 import { DuplicateAccountsPanel } from "@/components/gestion/DuplicateAccountsPanel"
 import { GestionPaymentReviewPanel } from "@/components/gestion/GestionPaymentReviewPanel"
+import { DoQuoteFunnel } from "@/components/gestion/DoQuoteFunnel"
 import type { GestionPaymentReview } from "@/lib/gestion-payment-review"
 import { readResponseJson } from "@/lib/read-response-json"
 import { fetchClientSireneLookup, normalizeSiretForLookup } from "@/lib/client-sirene"
@@ -1772,12 +1774,6 @@ export default function GestionPage() {
         rate: rates.devisCompletion,
       },
       {
-        label: "Devis DO",
-        started: counts.do_devis_started ?? 0,
-        completed: counts.do_devis_completed ?? 0,
-        rate: rates.doDevisCompletion,
-      },
-      {
         label: "Souscription",
         started: counts.souscription_started ?? 0,
         completed: counts.souscription_completed ?? 0,
@@ -3211,6 +3207,16 @@ export default function GestionPage() {
                 Funnel conversion
               </a>
               <a
+                href="#suivi-devis-do"
+                onClick={(event) => {
+                  event.preventDefault()
+                  ouvrirOutil("suivi-devis-do")
+                }}
+                className="text-xs sm:text-sm px-2.5 py-1 rounded-md bg-[#123524] text-emerald-100 border border-emerald-700/70 hover:bg-[#17452e]"
+              >
+                Parcours dommages-ouvrage
+              </a>
+              <a
                 href="#comptabilite-v2"
                 onClick={(event) => {
                   event.preventDefault()
@@ -3743,6 +3749,8 @@ export default function GestionPage() {
                 <p className="text-xs text-gray-200 mt-1">Tableau manuel + lien admin</p>
               </div>
             </section>
+
+            <DoQuoteFunnel />
 
             {data.conversionFunnel && (
               <section

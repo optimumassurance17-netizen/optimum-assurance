@@ -41,6 +41,20 @@ export default function ConfidentialitePage() {
             <h2 className="text-xl font-semibold text-black">7. Sécurité</h2>
             <p>Nous mettons en œuvre des mesures techniques et organisationnelles pour protéger vos données (chiffrement, accès restreint, hébergement sécurisé).</p>
           </section>
+          <section>
+            <h2 className="text-xl font-semibold text-black">8. Mesure facultative du devis dommages-ouvrage</h2>
+            <p>
+              Avec votre accord, nous mesurons la progression et l’enregistrement de la demande à l’aide d’une
+              référence aléatoire réutilisée dans l’onglet pendant au maximum 24 heures. Le journal de mesure
+              conserve les étapes, cette référence et la catégorie de trafic, sans vos réponses, votre identité
+              ou vos identifiants publicitaires. Rien n’est envoyé à Google Ads. Refuser ne change pas l’accès au devis.
+            </p>
+            <p className="mt-4">
+              <a id="choix-confidentialite" href="#choix-confidentialite" className="font-medium text-[#2563eb] underline">
+                Modifier mes choix de confidentialité
+              </a>
+            </p>
+          </section>
         </div>
         <p className="mt-8">
           <Link href="/" className="text-[#2563eb] hover:underline">← Retour à l&apos;accueil</Link>

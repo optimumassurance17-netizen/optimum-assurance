@@ -734,6 +734,7 @@ export async function GET() {
             where: {
               createdAt: { gte: conversionWindowStart },
               action: { startsWith: "conversion_" },
+              NOT: { action: { startsWith: "conversion_do_quote_" } },
             },
             select: { action: true, details: true, createdAt: true },
             orderBy: { createdAt: "desc" },
