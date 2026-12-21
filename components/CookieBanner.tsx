@@ -3,8 +3,14 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import {
+  clearDoQuoteMeasurement,
+  COOKIE_PREFERENCES_CHANGED,
+  COOKIE_PREFERENCES_KEY,
+  COOKIE_PREFERENCES_OPEN,
+  rememberDoQuoteChannel,
+} from "@/lib/do-quote-funnel-browser"
 
-const STORAGE_KEY = "optimum-cookies-consent"
 const HIDDEN_PREFIXES = ["/gestion", "/admin", "/espace-client", "/dashboard"]
 
 export function CookieBanner() {
@@ -14,21 +20,34 @@ export function CookieBanner() {
 
   useEffect(() => {
     if (hidden || typeof window === "undefined") return
-    const consent = localStorage.getItem(STORAGE_KEY)
-    if (consent) return
-
+    const show = () => setVisible(true)
+    window.addEventListener(COOKIE_PREFERENCES_OPEN, show)
+    rememberDoQuoteChannel()
     // Delay banner rendering slightly to avoid impacting first paint/LCP.
-    const timer = window.setTimeout(() => setVisible(true), 1200)
-    return () => window.clearTimeout(timer)
-  }, [hidden])
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = localStorage.getItem(COOKIE_PREFERENCES_KEY)
+        const old = JSON.parse(raw ?? "null")
+        if (!raw || (pathname === "/devis-dommage-ouvrage" && old?.accepted === true && old.doMeasurement === undefined)) show()
+      } catch {
+        // Le formulaire reste utilisable sans stockage.
+      }
+    }, 1200)
+    return () => {
+      window.removeEventListener(COOKIE_PREFERENCES_OPEN, show)
+      window.clearTimeout(timer)
+    }
+  }, [hidden, pathname])
 
-  const accept = () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ accepted: true, date: new Date().toISOString() }))
-    setVisible(false)
-  }
-
-  const refuse = () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ accepted: false, date: new Date().toISOString() }))
+  const choose = (accepted: boolean) => {
+    try {
+      localStorage.setItem(COOKIE_PREFERENCES_KEY, JSON.stringify({ accepted, doMeasurement: accepted, date: new Date().toISOString() }))
+      if (accepted) rememberDoQuoteChannel()
+    } catch {
+      // Aucun suivi sans préférence lisible.
+    }
+    if (!accepted) clearDoQuoteMeasurement()
+    window.dispatchEvent(new Event(COOKIE_PREFERENCES_CHANGED))
     setVisible(false)
   }
 
@@ -47,7 +66,8 @@ export function CookieBanner() {
             Cookies et confidentialité
           </h2>
           <p id="cookie-desc" className="max-w-xl text-xs leading-snug text-[#171717]">
-            Cookies strictement techniques (session, authentification), sans cookie publicitaire.{" "}
+            Les cookies de session sont nécessaires. Avec votre accord, nous mesurons la progression dans le devis
+            dommages-ouvrage et distinguons les sources de trafic, sans transmettre vos réponses ni utiliser de cookie publicitaire.{" "}
             <Link href="/confidentialite" className="text-[#2563eb] font-medium hover:underline">
               En savoir plus
             </Link>
@@ -56,14 +76,14 @@ export function CookieBanner() {
         <div className="flex flex-wrap gap-3 shrink-0">
           <button
             type="button"
-            onClick={refuse}
+            onClick={() => choose(false)}
             className="px-5 py-2.5 border-2 border-[#d4d4d4] rounded-xl font-medium text-[#171717] hover:bg-[#f5f5f5] transition-colors"
           >
             Refuser
           </button>
           <button
             type="button"
-            onClick={accept}
+            onClick={() => choose(true)}
             className="px-5 py-2.5 bg-[#2563eb] text-white rounded-xl font-medium hover:bg-[#1d4ed8] transition-colors"
           >
             Accepter

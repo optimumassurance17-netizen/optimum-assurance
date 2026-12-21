@@ -106,6 +106,7 @@ import { DocumentRequestButton } from "@/components/gestion/DocumentRequestButto
 import { DeleteErroneousContractButton } from "@/components/gestion/DeleteErroneousContractButton"
 import { DuplicateAccountsPanel } from "@/components/gestion/DuplicateAccountsPanel"
 import { GestionPaymentReviewPanel } from "@/components/gestion/GestionPaymentReviewPanel"
+import { DoQuoteFunnel } from "@/components/gestion/DoQuoteFunnel"
 import type { GestionPaymentReview } from "@/lib/gestion-payment-review"
 import { readResponseJson } from "@/lib/read-response-json"
 import { fetchClientSireneLookup, normalizeSiretForLookup } from "@/lib/client-sirene"
@@ -1770,12 +1771,6 @@ export default function GestionPage() {
         started: counts.devis_started ?? 0,
         completed: counts.devis_completed ?? 0,
         rate: rates.devisCompletion,
-      },
-      {
-        label: "Devis DO",
-        started: counts.do_devis_started ?? 0,
-        completed: counts.do_devis_completed ?? 0,
-        rate: rates.doDevisCompletion,
       },
       {
         label: "Souscription",
@@ -3743,6 +3738,8 @@ export default function GestionPage() {
                 <p className="text-xs text-gray-200 mt-1">Tableau manuel + lien admin</p>
               </div>
             </section>
+
+            <DoQuoteFunnel />
 
             {data.conversionFunnel && (
               <section

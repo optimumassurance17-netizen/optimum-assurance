@@ -32,8 +32,14 @@ import { inputFieldBg, inputTextDark } from "@/lib/form-input-styles"
 import { useClientSireneAutofill } from "@/lib/client-sirene"
 import { readResponseJson } from "@/lib/read-response-json"
 import { doProjectHref } from "@/lib/do-project"
+import { isDoQuoteStep } from "@/lib/do-quote-funnel"
 import {
-  trackConversion,
+  COOKIE_PREFERENCES_CHANGED,
+  finishDoQuoteJourney,
+  getDoQuoteJourney,
+  trackDoQuoteStep,
+} from "@/lib/do-quote-funnel-browser"
+import {
   hasConversionTrackingContext,
   readConversionTrackingContext,
   type ConversionTrackingContext,
@@ -183,10 +189,10 @@ export function FormulaireDevisDommageOuvrage({ newProjectContact }: {
   const [eligibleOnlineDo, setEligibleOnlineDo] = useState(false)
   const [trackingContext, setTrackingContext] = useState<ConversionTrackingContext | null>(null)
   const [draftReady, setDraftReady] = useState(false)
+  const lastMeasuredStep = useRef<{ id: string; step: number } | null>(null)
 
   useEffect(() => {
     if (typeof window === "undefined") return
-    trackConversion("do_devis_started", { product: "do" })
     try {
       const saved = isNewProject ? null : localStorage.getItem(STORAGE_KEY)
       if (saved) {
@@ -212,6 +218,28 @@ export function FormulaireDevisDommageOuvrage({ newProjectContact }: {
     }
     setDraftReady(true)
   }, [isNewProject])
+
+  useEffect(() => {
+    if (!draftReady || isNewProject || submitted || !isDoQuoteStep(step)) return
+    const measure = () => {
+      const journey = getDoQuoteJourney()
+      if (!journey) return
+      const last = lastMeasuredStep.current
+      if (last?.id === journey.id && last.step >= step) return
+      const pending = { id: journey.id, step }
+      lastMeasuredStep.current = pending
+      void trackDoQuoteStep(journey, step).then((ok) => {
+        if (!ok && lastMeasuredStep.current === pending) lastMeasuredStep.current = last
+      })
+    }
+    measure()
+    window.addEventListener(COOKIE_PREFERENCES_CHANGED, measure)
+    window.addEventListener("storage", measure)
+    return () => {
+      window.removeEventListener(COOKIE_PREFERENCES_CHANGED, measure)
+      window.removeEventListener("storage", measure)
+    }
+  }, [draftReady, isNewProject, step, submitted])
 
   const saveBrouillon = useCallback((
     d: Partial<DevisDommageOuvrageData>,
@@ -313,6 +341,7 @@ export function FormulaireDevisDommageOuvrage({ newProjectContact }: {
     let responseStatus: number | undefined
     try {
       if (isNewProject && !submissionKey.current) submissionKey.current = crypto.randomUUID()
+      const quoteJourney = isNewProject ? null : getDoQuoteJourney()
       const res = await fetch("/api/devis-dommage-ouvrage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -322,6 +351,7 @@ export function FormulaireDevisDommageOuvrage({ newProjectContact }: {
           coutTotal,
           ...(submissionKey.current ? { submissionKey: submissionKey.current } : {}),
           ...(hasConversionTrackingContext(trackingContext) ? { tracking: trackingContext } : {}),
+          ...(quoteJourney ? { quoteJourney } : {}),
         }),
       })
       responseStatus = res.status
@@ -336,6 +366,7 @@ export function FormulaireDevisDommageOuvrage({ newProjectContact }: {
       setEligibleOnlineDo(!!doPayload)
       setProjectId(json.projectId ?? null)
       setSubmitted(true)
+      if (!isNewProject) finishDoQuoteJourney()
       if (json.estimationEmail === "unavailable") setIncident(reportClientIncident("estimation-do"))
       try {
         if (!isNewProject) {
@@ -349,14 +380,6 @@ export function FormulaireDevisDommageOuvrage({ newProjectContact }: {
       } catch {
         // La demande est déjà enregistrée. Un refus de stockage ne doit pas faire croire à un échec d’envoi.
       }
-      trackConversion("do_devis_completed", {
-        product: "do",
-        source: "public",
-        metadata: {
-          coutTotal,
-          eligibleOnlineDo: Boolean(doPayload),
-        },
-      })
     } catch {
       setIncident(reportClientIncident("envoi-devis-do", responseStatus))
     } finally {
