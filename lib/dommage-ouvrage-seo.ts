@@ -1,6 +1,7 @@
 export type DoSeoEntry = {
   slug: string
   nom: string
+  titre: string
   activite?: string
   description: string
   avantages: string[]
@@ -16,18 +17,19 @@ export const DO_SEO: readonly DoSeoEntry[] = [
   {
     slug: "auto-construction",
     nom: "Auto-construction",
+    titre: "Assurance dommages-ouvrage en auto-construction",
     description:
-      "Assurance dommage ouvrage pour particuliers en auto-construction. Obligatoire pour faire construire sa maison. Garantie clos et couvert possible. Devis sous 24h.",
+      "Vous construisez votre maison et réalisez certains lots vous-même ? Préparez votre dossier dommages-ouvrage en auto-construction : coûts, lots et assurances.",
     avantages: [
       "Particuliers faisant construire pour leur compte",
       "Habitation principale, locatif ou projet destiné à la revente",
-      "Formule clos et couvert acceptée pour alléger la prime",
-      "Étude personnalisée et tarif transmis sous 24 h",
+      "Formule clos et couvert selon les lots et le dossier",
+      "Étude personnalisée selon les travaux et les intervenants",
     ],
     dossierPreparation: {
       titre: "Préparer un dossier DO en auto-construction",
       paragraphes: [
-        "En auto-construction, le particulier assume la responsabilité de maître d'ouvrage. Même si vous réalisez une partie des travaux vous-même, les banques et les notaires exigent une assurance dommage ouvrage pour débloquer les fonds ou sécuriser une future revente dans les 10 ans.",
+        "En auto-construction, le particulier est maître d’ouvrage. Indiquez quels travaux vous réalisez vous-même et quels lots sont confiés à des entreprises. Demandez à votre banque les pièces requises pour votre financement.",
         "Les lots structurels (fondations, gros œuvre, charpente, toiture, menuiseries extérieures) réalisés par des artisans doivent impérativement être accompagnés de leurs attestations d'assurance décennale valides à la date d'ouverture du chantier.",
       ],
       documentsRequis: [
@@ -40,7 +42,7 @@ export const DO_SEO: readonly DoSeoEntry[] = [
     faq: [
       {
         q: "L'auto-construction est-elle couverte par Optimum Assurance ?",
-        r: "Oui. Nous étudions et couvrons les particuliers faisant construire pour leur propre compte, qu'il s'agisse d'une résidence principale, secondaire, d'un investissement locatif ou d'un bien destiné à la revente.",
+        r: "Nous étudions les dossiers de particuliers qui construisent pour leur propre compte, pour habiter, louer ou revendre. L’acceptation dépend du chantier et des justificatifs.",
       },
       {
         q: "Qu'est-ce que la formule clos et couvert en auto-construction ?",
@@ -52,20 +54,21 @@ export const DO_SEO: readonly DoSeoEntry[] = [
       },
       {
         q: "Combien coûte une assurance dommage ouvrage en auto-construction ?",
-        r: "Le tarif se situe généralement entre 1,8 % et 3,5 % du coût global de construction selon la zone géographique, les études géotechniques réalisées et la part de travaux confiée à des professionnels assurés en décennale. Notre étude est sans engagement sous 24 h.",
+        r: "L’estimation dépend du coût de construction déclaré. Le prix définitif tient compte des travaux que vous réalisez vous-même, des lots confiés à des professionnels assurés et des justificatifs de votre projet.",
       },
     ],
   },
   {
     slug: "particulier",
     nom: "Particulier faisant construire",
+    titre: "Assurance dommages-ouvrage pour une maison individuelle",
     activite: "Construction maison individuelle",
     description:
-      "Assurance dommage ouvrage obligatoire pour particuliers qui font construire. Maison individuelle, permis de construire. Devis gratuit en ligne.",
+      "Vous faites construire ou agrandir votre maison ? Découvrez quand souscrire la dommages-ouvrage et quelles pièces réunir avant l’ouverture du chantier.",
     avantages: [
       "Maisons individuelles, extensions et rénovations lourdes",
       "Souscription impérative avant l'ouverture du chantier",
-      "Protection intégrale de 10 ans à compter de la réception",
+      "Garantie des dommages relevant de la décennale, jusqu’à 10 ans après réception",
       "Indemnisation rapide sans recherche préalable de responsabilité",
     ],
     dossierPreparation: {
@@ -84,7 +87,7 @@ export const DO_SEO: readonly DoSeoEntry[] = [
     faq: [
       {
         q: "Le particulier qui fait construire doit-il obligatoirement souscrire une DO ?",
-        r: "Oui. L'obligation concerne tout maître d'ouvrage faisant réaliser des travaux de bâtiment. Les établissements prêteurs réclament systématiquement l'attestation de souscription dommage ouvrage avant de débloquer les premières tranches de crédit immobilier.",
+        r: "Oui, avant d’ouvrir un chantier soumis à l’obligation d’assurance. Votre prêteur peut aussi vous demander une attestation selon les conditions de votre financement.",
       },
       {
         q: "Quand faut-il souscrire l'assurance dommage ouvrage ?",
@@ -96,13 +99,14 @@ export const DO_SEO: readonly DoSeoEntry[] = [
       },
       {
         q: "Quelle est la durée exacte de validité du contrat DO ?",
-        r: "Le contrat prend effet à l'expiration de la garantie de parfait achèvement (un an après la réception des travaux) et expire exactement 10 ans après cette même date de réception. La couverture est unique et reste attachée au bien même en cas de revente.",
+        r: "La garantie intervient normalement après le parfait achèvement, un an après la réception, sauf cas d’intervention anticipée prévus par la loi. Elle s’achève dix ans après la réception et reste attachée au bien en cas de revente.",
       },
     ],
   },
   {
     slug: "constructeur-promoteur",
     nom: "Constructeur et promoteur",
+    titre: "Assurance dommages-ouvrage pour promoteurs et constructeurs",
     description:
       "Assurance dommage ouvrage pour constructeurs et promoteurs immobiliers. Immeubles, logements collectifs, VEFA. Devis sur mesure.",
     avantages: [
@@ -146,6 +150,7 @@ export const DO_SEO: readonly DoSeoEntry[] = [
   {
     slug: "clos-et-couvert",
     nom: "Garantie clos et couvert",
+    titre: "Assurance dommages-ouvrage clos et couvert : les lots garantis",
     description:
       "Assurance dommage ouvrage clos et couvert uniquement : garantie limitée aux lots structure. Réduction de prime pour auto-construction et petits chantiers.",
     avantages: [
@@ -174,11 +179,11 @@ export const DO_SEO: readonly DoSeoEntry[] = [
       },
       {
         q: "Pourquoi choisir une DO clos et couvert plutôt qu'une DO complète ?",
-        r: "Cette formule permet d'économiser entre 20 % et 40 % sur le montant total de la prime tout en satisfaisant aux exigences de la banque sur la partie la plus vulnérable de l'ouvrage.",
+        r: "Le montant peut être différent parce que le périmètre est plus restreint. Comparez les lots couverts avant de comparer les primes. Cette formule ne dispense pas de l’obligation d’assurance pour les travaux non inclus qui y sont soumis.",
       },
       {
         q: "Les banques acceptent-elles la garantie clos et couvert ?",
-        r: "Oui, la grande majorité des organismes bancaires acceptent une attestation dommage ouvrage mentionnant le clos et couvert, en particulier pour les dossiers en auto-construction où l'emprunteur se réserve les travaux intérieurs de finition.",
+        r: "Cela dépend des conditions de votre financement. Avant de choisir la formule, vérifiez avec votre banque quels lots doivent figurer sur l’attestation.",
       },
       {
         q: "Que se passe-t-il si une fuite de plomberie survient avec une DO clos et couvert ?",

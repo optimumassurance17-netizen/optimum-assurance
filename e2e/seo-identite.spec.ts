@@ -1,8 +1,14 @@
 import { expect, test } from "@playwright/test"
+import { calculerTarifDommageOuvrage } from "../lib/tarification-dommage-ouvrage"
+
+const doPriceGuide = "/guides/prix-assurance-dommages-ouvrage"
+const doProfiles = ["auto-construction", "particulier", "constructeur-promoteur", "clos-et-couvert"]
+  .map((slug) => `/dommage-ouvrage/${slug}`)
 
 const paths = [
   "/", "/assurance-decennale", "/devis", "/devis-assurance-decennale-en-ligne", "/devis/rcpro",
   "/dommage-ouvrage", "/devis-dommage-ouvrage", "/devis-rc-fabriquant", "/assurance-titre",
+  ...doProfiles, doPriceGuide,
   "/assurance-decennale/plombier", "/assurance-decennale/electricien", "/assurance-decennale/macon",
   "/assurance-decennale/couvreur", "/assurance-decennale/photovoltaique", "/verification-attestation", "/contact",
 ]
@@ -77,6 +83,52 @@ test("les pages prioritaires répondent, ont une métadonnée unique et figurent
   }
   expect(xmlUrls).toHaveLength(new Set(xmlUrls).size)
   expect(xmlUrls.some((url) => /^\/(?:espace-client|v|verify|gestion)(\/|$)/.test(new URL(url!).pathname))).toBe(false)
+})
+
+test("DO : le guide prix est lisible sans JavaScript et reflète le tarif indicatif", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false, viewport: { width: 390, height: 844 } })
+  try {
+    const page = await context.newPage()
+    await page.goto(`${doPriceGuide}?utm_source=recette`)
+    await expect(page.locator('head link[rel="canonical"]')).toHaveAttribute("href", new RegExp(`${doPriceGuide}$`))
+    await expect(page.getByRole("heading", { name: "Combien coûte une assurance dommages-ouvrage ?" })).toBeVisible()
+    const table = page.getByRole("table", { name: /hors options.*sous réserve d’étude/ })
+    const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", minimumFractionDigits: 0 })
+    for (const cost of [80_000, 120_000, 200_000, 350_000, 600_000]) {
+      const estimate = calculerTarifDommageOuvrage(cost)
+      expect(estimate).not.toBeNull()
+      const row = table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: euros.format(cost) }) })
+      await expect(row.getByRole("cell", { name: euros.format(estimate!.primeAnnuelle) })).toBeVisible()
+    }
+    const quote = page.getByRole("link", { name: "Demander un devis dommages-ouvrage", exact: true }).first()
+    const quoteUrl = new URL((await quote.getAttribute("href"))!, baseURL)
+    expect(quoteUrl.pathname).toBe("/devis-dommage-ouvrage")
+    expect(quoteUrl.searchParams.get("entry_path")).toBe(doPriceGuide)
+    await expect(page.locator('article a[href="/guides/dossier-dommage-ouvrage"]').first()).toBeVisible()
+    const jsonLd = await page.locator("#jsonld-guide-prix-assurance-dommages-ouvrage").textContent()
+    expect(JSON.parse(jsonLd!)["@graph"]).toEqual(expect.arrayContaining([
+      expect.objectContaining({ "@type": "Article", headline: "Combien coûte une assurance dommages-ouvrage ?" }),
+    ]))
+  } finally {
+    await context.close()
+  }
+})
+
+test("DO : les pages de conseil mènent au devis et le formulaire est visible tôt sur mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const path of ["/dommage-ouvrage", ...doProfiles]) {
+    await page.goto(path)
+    const quote = page.getByRole("link", { name: "Demander un devis dommages-ouvrage", exact: true }).first()
+    await expect(quote).toBeInViewport()
+    await expect(quote).toHaveAttribute("href", /^\/devis-dommage-ouvrage\?/)
+    await expect(page.getByRole("link", { name: "Voir des exemples de prix" })).toHaveAttribute("href", doPriceGuide)
+  }
+  await page.goto("/devis-dommage-ouvrage?utm_source=recette")
+  await expect(page.locator('head link[rel="canonical"]')).toHaveAttribute("href", /\/devis-dommage-ouvrage$/)
+  const form = page.locator("#formulaire")
+  await expect(form.getByRole("combobox", { name: /Qualité du maître d[’']ouvrage/i })).toBeInViewport()
+  await expect(form.getByRole("button", { name: /Suivant/ })).toBeEnabled()
+  await expect(page.getByRole("link", { name: "Exemples de prix en dommages-ouvrage" })).toHaveAttribute("href", doPriceGuide)
 })
 
 test("le graphe de la marque est cohérent et le maillage n’expose aucun dossier", async ({ page, request }) => {

@@ -17,10 +17,10 @@ import { buildTrackedHref } from "@/lib/conversion-tracking"
 const baseUrl = SITE_URL
 const path = "/dommage-ouvrage"
 const canonical = `${baseUrl}${path}`
-const pageName = "Assurance dommages-ouvrage : profils et garanties"
+const pageName = "Assurance dommages-ouvrage : garanties et souscription"
 const title = absoluteBrandTitle(pageName)
 const description =
-  "Identifiez l’assurance dommages-ouvrage adaptée à votre chantier : particulier, auto-construction, promoteur ou formule clos et couvert."
+  "Que couvre l’assurance dommages-ouvrage, qui doit la souscrire et quand ? Comparez les garanties selon votre chantier : maison, rénovation ou promotion."
 
 export const metadata = {
   title,
@@ -45,12 +45,16 @@ export const metadata = {
 
 const HUB_DO_FAQ: readonly { q: string; r: string; id?: string }[] = [
   {
-    q: "Quelle est la différence entre assurance dommage ouvrage et assurance décennale ?",
-    r: "L’assurance dommages-ouvrage est souscrite par le maître d'ouvrage (particulier, promoteur) pour préfinancer les réparations sans recherche de responsabilité : l'assureur se prononce en principe sous 60 jours et présente une offre d'indemnité sous 90 jours. L'assurance décennale est souscrite par les artisans et entreprises du BTP pour garantir leur propre responsabilité pendant 10 ans.",
+    q: "Quelle est la différence entre l’assurance dommages-ouvrage et l’assurance décennale ?",
+    r: "Le maître d’ouvrage souscrit la dommages-ouvrage pour préfinancer les réparations couvertes, sans attendre la détermination des responsabilités. Les constructeurs souscrivent leur propre assurance décennale pour garantir leur responsabilité. Les deux assurances ne se remplacent pas.",
   },
   {
-    q: "L'assurance dommage ouvrage est-elle obligatoire pour un particulier ?",
-    r: "Oui. L'article L.242-1 du Code des assurances impose la souscription d'une DO avant l'ouverture du chantier pour toute construction de maison individuelle ou rénovation touchant à la structure. Les banques l'exigent pour débloquer le prêt immobilier.",
+    q: "L’assurance dommages-ouvrage est-elle obligatoire pour un particulier ?",
+    r: "Le particulier qui fait réaliser des travaux de construction soumis à l’obligation d’assurance doit souscrire avant l’ouverture du chantier (article L. 242-1 du Code des assurances). L’absence de sanction pénale dans certains cas, notamment lorsqu’une personne fait construire pour elle-même, ne supprime pas l’obligation.",
+  },
+  {
+    q: "Quand la garantie dommages-ouvrage intervient-elle ?",
+    r: "Elle intervient normalement après la garantie de parfait achèvement, un an après la réception, et s’achève dix ans après la réception. La loi prévoit une intervention anticipée dans certains cas précis lorsque l’entrepreneur n’exécute pas ses obligations.",
   },
   {
     q: "Combien coûte une assurance dommage ouvrage ?",
@@ -107,12 +111,21 @@ export default function DommageOuvrageHubPage() {
             {pageName}
           </h1>
           <p className="max-w-3xl text-lg leading-relaxed text-[#171717]">
-            Cette page regroupe les principaux profils dommage ouvrage traités sur le site :{" "}
-            <strong>auto-construction</strong>, <strong>particulier faisant construire</strong>,{" "}
-            <strong>constructeur / promoteur</strong> et formule <strong>clos et couvert</strong>.
-            Choisissez la page la plus proche de votre situation pour comprendre le cadre légal,
-            les documents à préparer et demander votre devis.
+            Vous faites construire ou rénover un bâtiment ? L’assurance dommages-ouvrage (DO) permet
+            de financer les réparations de dommages qui compromettent la solidité de l’ouvrage ou empêchent
+            son usage normal, sans attendre que la responsabilité des entreprises soit établie.
           </p>
+          <div className="mt-5 flex flex-wrap items-center gap-4">
+            <Link
+              href={DOMMAGE_OUVRAGE_HUB_QUOTE_HREF}
+              className="inline-flex items-center justify-center rounded-2xl bg-[#2563eb] px-6 py-3 font-semibold text-white hover:bg-[#1d4ed8]"
+            >
+              Demander un devis dommages-ouvrage
+            </Link>
+            <Link href="/guides/prix-assurance-dommages-ouvrage" className="font-semibold text-[#2563eb] underline">
+              Voir des exemples de prix
+            </Link>
+          </div>
         </div>
 
         <div className="grid gap-5 md:grid-cols-2">
@@ -162,6 +175,11 @@ export default function DommageOuvrageHubPage() {
               </div>
             ))}
           </div>
+          <p className="mt-4 text-sm">
+            Source officielle : <a className="text-[#2563eb] underline" href="https://www.service-public.gouv.fr/particuliers/vosdroits/F2032">
+              assurance dommages-ouvrage sur Service Public
+            </a>.
+          </p>
         </div>
 
         <div className="mt-10 rounded-2xl border border-[#e5e5e5] bg-[#fafafa] p-6">
@@ -184,7 +202,7 @@ export default function DommageOuvrageHubPage() {
               href={DOMMAGE_OUVRAGE_HUB_QUOTE_HREF}
               className="inline-flex items-center justify-center rounded-2xl bg-[#2563eb] px-6 py-3 font-semibold text-white transition-all hover:bg-[#1d4ed8]"
             >
-              Demander un devis dommage ouvrage
+              Demander un devis dommages-ouvrage
             </Link>
             <Link
               href="/guides/fonctionnement-dommage-ouvrage"

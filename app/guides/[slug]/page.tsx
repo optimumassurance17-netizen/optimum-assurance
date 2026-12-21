@@ -6,11 +6,14 @@ import { GUIDES_SEO } from "@/lib/guides-seo"
 import { truncateForDescription } from "@/lib/seo-metadata-utils"
 import { absoluteBrandTitle } from "@/lib/seo-title"
 import { buildGuideArticleJsonLdGraph } from "@/lib/seo-guide-article-jsonld"
+import { buildTrackedHref } from "@/lib/conversion-tracking"
 import { SITE_URL } from "@/lib/site-url"
+import { calculerTarifDommageOuvrage } from "@/lib/tarification-dommage-ouvrage"
 import { notFound } from "next/navigation"
 
 const baseUrl = SITE_URL
 const defaultOgImage = { url: `${baseUrl}/opengraph-image`, width: 1200, height: 630, alt: "Optimum Assurance" }
+const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", minimumFractionDigits: 0 })
 
 function getRelatedGuides(slug: string) {
   const current = GUIDES_SEO.find((guide) => guide.slug === slug)
@@ -22,10 +25,19 @@ function getRelatedGuides(slug: string) {
       : slug === "fonctionnement-dommage-ouvrage"
         ? "fonctionnement-assurance-decennale"
         : null
+  const priority = current.topic === "dommage-ouvrage"
+    ? sameTopic.find((guide) => guide.slug === (
+      slug === "prix-assurance-dommages-ouvrage" ? "dossier-dommage-ouvrage" : "prix-assurance-dommages-ouvrage"
+    ))
+    : undefined
   const counterpart = counterpartSlug
     ? GUIDES_SEO.find((guide) => guide.slug === counterpartSlug)
     : undefined
-  return [...(counterpart ? [counterpart] : []), ...sameTopic].slice(0, 4)
+  return [
+    ...(counterpart ? [counterpart] : []),
+    ...(priority ? [priority] : []),
+    ...sameTopic.filter((guide) => guide !== priority),
+  ].slice(0, 4)
 }
 
 export async function generateStaticParams() {
@@ -74,6 +86,12 @@ export default async function GuidePage({
   if (!data) notFound()
   const relatedGuides = getRelatedGuides(data.slug)
   const isDoGuide = data.topic === "dommage-ouvrage"
+  const quoteHref = isDoGuide ? buildTrackedHref("/devis-dommage-ouvrage", {
+    utmSource: "site",
+    utmMedium: "do-guide",
+    utmCampaign: "dommage-ouvrage",
+    entryPath: `/guides/${data.slug}`,
+  }) : "/devis"
 
   const guideJsonLd = buildGuideArticleJsonLdGraph({
     slug: data.slug,
@@ -111,6 +129,31 @@ export default async function GuidePage({
 
         <div className="prose prose-[#171717] max-w-none">
           {data.content.map((block, i) => {
+            if (block.type === "doPriceExamples") {
+              return (
+                <table key={i} className="mb-6 w-full border-collapse text-left text-sm text-[#171717]">
+                  <caption className="caption-top mb-3 text-left">
+                    Exemples calculés avec le barème en ligne Optimum, hors options. Montants indicatifs, sous réserve d’étude.
+                  </caption>
+                  <thead>
+                    <tr className="border-b border-slate-300">
+                      <th scope="col" className="p-2">Coût TTC du chantier</th>
+                      <th scope="col" className="p-2">Prime unique estimée</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {block.constructionCosts.flatMap((cost) => {
+                      const estimate = calculerTarifDommageOuvrage(cost)
+                      if (!estimate) return []
+                      return <tr key={cost} className="border-b border-slate-200">
+                        <th scope="row" className="p-2 font-medium">{euros.format(cost)}</th>
+                        <td className="p-2">{euros.format(estimate.primeAnnuelle)}</td>
+                      </tr>
+                    })}
+                  </tbody>
+                </table>
+              )
+            }
             if (block.type === "h2") {
               return (
                 <h2 key={i} className="text-xl font-bold text-[#0a0a0a] mt-8 mb-4">
@@ -160,10 +203,10 @@ export default async function GuidePage({
           </div>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <Link
-              href={isDoGuide ? "/devis-dommage-ouvrage" : "/devis"}
+              href={quoteHref}
               className="inline-flex items-center justify-center rounded-2xl bg-[#2563eb] px-6 py-3 text-center font-semibold text-white hover:bg-[#1d4ed8] transition-all"
             >
-              {isDoGuide ? "Demander un devis dommage ouvrage" : "Obtenir mon devis décennale"}
+              {isDoGuide ? "Demander un devis dommages-ouvrage" : "Obtenir mon devis décennale"}
             </Link>
             <Link
               href={
@@ -180,10 +223,10 @@ export default async function GuidePage({
 
         <div className="mt-12 pt-8 border-t border-[#e5e5e5] flex flex-col sm:flex-row gap-4 justify-center">
           <Link
-            href={isDoGuide ? "/devis-dommage-ouvrage" : "/devis"}
+            href={quoteHref}
             className="inline-block bg-[#2563eb] text-white px-8 py-4 rounded-2xl hover:bg-[#1d4ed8] font-semibold text-center transition-all"
           >
-            {isDoGuide ? "Demander un devis dommage ouvrage" : "Obtenir mon devis"}
+            {isDoGuide ? "Demander un devis dommages-ouvrage" : "Obtenir mon devis"}
           </Link>
           <Link
             href="/faq"

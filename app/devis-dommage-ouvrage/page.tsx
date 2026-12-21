@@ -14,7 +14,7 @@ const canonical = `${baseUrl}${path}`
 const pageName = "Devis d’assurance dommages-ouvrage en ligne"
 const title = absoluteBrandTitle(pageName)
 const description =
-  "Demandez un devis dommages-ouvrage pour votre chantier. Renseignez les travaux, leur coût et les garanties souhaitées, dont l’option tous risques chantier."
+  "Demandez votre devis dommages-ouvrage en ligne pour une maison, une extension ou une rénovation. Indiquez le coût TTC du chantier pour obtenir une estimation."
 
 export const metadata = {
   title,
@@ -63,60 +63,43 @@ export default function DevisDommageOuvragePage() {
           { label: "Devis dommages-ouvrage" },
         ]} />
 
-        <div className="mb-8">
+        <div className="mb-6">
           <span className="inline-block bg-[#eff6ff] text-[#2563eb] text-xs font-semibold px-3 py-1.5 rounded-full mb-4">
             Dommage ouvrage — Devis en ligne
           </span>
           <h1 className="text-2xl md:text-3xl font-bold text-black mb-3">
             {pageName}
           </h1>
-          <p className="text-black leading-relaxed mb-4">
-            L&apos;assurance dommage ouvrage est obligatoire pour les maîtres d&apos;ouvrage (constructeurs, promoteurs). Elle couvre les dommages matériels affectant la solidité du bâtiment pendant la construction et jusqu&apos;à 10 ans après réception.
+          <p className="leading-relaxed">
+            Vous faites construire, agrandir ou rénover ? Préparez l’adresse du chantier, les dates des travaux
+            et leur coût TTC. Le formulaire vous donne une estimation ; le tarif définitif est établi après étude.
           </p>
-          <div className="bg-[#eff6ff] border border-[#2563eb]/20 rounded-xl p-5">
-            <p className="font-semibold text-black mb-2">✓ Ce que nous acceptons :</p>
-            <ul className="text-black space-y-1 text-sm">
-              <li>• <strong>Auto-construction</strong> — Particuliers faisant construire pour leur compte (habitation, locatif, revente)</li>
-              <li>• <strong>Clos et couvert uniquement</strong> — Garantie limitée aux lots terrassement, VRD, gros œuvre, charpente, couverture, menuiserie extérieure</li>
-              <li>• <strong>Reprise du passé</strong> — Jusqu&apos;à 2 ans en arrière (sous réserve de non sinistralité) — soumis à étude</li>
-            </ul>
-          <p className="text-sm text-black mt-3">
-            Prix selon le coût de construction. Après l&apos;envoi, poursuivez la souscription, signez le devis, puis réglez par un virement unique.
-          </p>
-          <p className="text-sm text-black mt-2">
-            Après création de compte, vous pourrez déposer vos documents (permis, DOC, plans, conventions, étude de sol) dans votre espace client GED.
-          </p>
-          </div>
-          <p className="mt-4 text-sm">
-            Le maître d’ouvrage peut demander la garantie tous risques chantier (TRC) en option dans le formulaire.
-          </p>
-          <div className="flex flex-wrap gap-2 mt-4">
-            <Link href="/dommage-ouvrage/auto-construction" className="text-sm text-[#2563eb] font-medium hover:underline">Auto-construction</Link>
-            <span className="text-[#333333]">•</span>
-            <Link href="/dommage-ouvrage/particulier" className="text-sm text-[#2563eb] font-medium hover:underline">Particulier</Link>
-            <span className="text-[#333333]">•</span>
-            <Link href="/dommage-ouvrage/constructeur-promoteur" className="text-sm text-[#2563eb] font-medium hover:underline">Constructeur</Link>
-            <span className="text-[#333333]">•</span>
-            <Link href="/dommage-ouvrage/clos-et-couvert" className="text-sm text-[#2563eb] font-medium hover:underline">Clos et couvert</Link>
-          </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-3 mb-8">
-          {[
-            ["5 étapes guidées", "Le formulaire est découpé pour avancer sans tout remplir d'un coup."],
-            ["Un dossier par chantier", "Depuis votre espace client, chaque nouvelle demande est rattachée à son propre chantier."],
-            ["Virement unique", "Après l'envoi, poursuivez la souscription. Le montant indiqué se règle en un seul virement."],
-          ].map(([title, body]) => (
-            <div key={title} className="rounded-2xl border border-[#e5e5e5] bg-white p-4 shadow-sm">
-              <p className="text-sm font-semibold text-black mb-1">{title}</p>
-              <p className="text-sm text-[#171717] leading-relaxed">{body}</p>
-            </div>
-          ))}
+        <div id="formulaire" className="scroll-mt-24">
+          <Suspense fallback={<p>Chargement…</p>}>
+            <DevisDommageOuvrageClientGate />
+          </Suspense>
         </div>
 
-        <Suspense fallback={<p>Chargement…</p>}>
-          <DevisDommageOuvrageClientGate />
-        </Suspense>
+        <section className="mt-10 rounded-2xl border border-[#e5e5e5] bg-white p-5">
+          <h2 className="mb-3 text-xl font-bold">Avant de souscrire</h2>
+          <p className="mb-3 leading-relaxed">
+            La dommages-ouvrage préfinance les réparations relevant de la garantie décennale après la réception,
+            sauf cas particuliers prévus par la loi. La garantie tous risques chantier (TRC), proposée en option,
+            vise les dommages pendant les travaux.
+          </p>
+          <p className="mb-4 leading-relaxed">
+            Après l’envoi, vous pouvez poursuivre en ligne et déposer les justificatifs dans votre espace client.
+            Après étude et acceptation, le devis se signe et la prime se règle par virement unique.
+            Un chantier déjà commencé nécessite une étude spécifique.
+          </p>
+          <ul className="space-y-2 text-sm text-[#2563eb]">
+            <li><Link href="/guides/prix-assurance-dommages-ouvrage" className="underline">Exemples de prix en dommages-ouvrage</Link></li>
+            <li><Link href="/guides/dossier-dommage-ouvrage" className="underline">Liste des pièces à préparer</Link></li>
+            <li><Link href="/dommage-ouvrage" className="underline">Garanties et profils (particulier, auto-construction, promoteur, clos et couvert)</Link></li>
+          </ul>
+        </section>
       </div>
     </main>
   )

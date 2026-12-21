@@ -31,28 +31,24 @@ export async function generateMetadata({
   const data = DO_SEO.find((m) => m.slug === slug)
   if (!data) return {}
   const description = truncateForDescription(data.description, 158)
+  const title = absoluteBrandTitle(data.titre)
 
   return {
-    title: absoluteBrandTitle(`Assurance dommage ouvrage ${data.nom}`),
+    title,
     description,
-    keywords: [
-      `dommage ouvrage ${data.nom.toLowerCase()}`,
-      `assurance dommage ouvrage ${data.nom.toLowerCase()}`,
-      `devis dommage ouvrage`,
-    ],
     alternates: { canonical: `${baseUrl}/dommage-ouvrage/${data.slug}` },
     openGraph: {
       type: "website",
       locale: "fr_FR",
       siteName: "Optimum Assurance",
       url: `${baseUrl}/dommage-ouvrage/${data.slug}`,
-      title: `Assurance dommage ouvrage ${data.nom} | Optimum Assurance`,
+      title: title.absolute,
       description,
       images: [defaultOgImage],
     },
     twitter: {
       card: "summary_large_image",
-      title: `Assurance dommage ouvrage ${data.nom} | Optimum Assurance`,
+      title: title.absolute,
       description,
       images: [`${baseUrl}/opengraph-image`],
     },
@@ -84,12 +80,12 @@ export default async function DommageOuvragePage({
     ]),
     seoWebPageNode({
       path,
-      name: `Assurance dommage ouvrage ${data.nom}`,
+      name: data.titre,
       description: data.description,
     }),
     seoFinancialProductNode({
       path,
-      name: `Assurance dommage ouvrage ${data.nom}`,
+      name: data.titre,
       description: data.description,
       category: "Assurance Dommage Ouvrage",
     }),
@@ -115,11 +111,22 @@ export default async function DommageOuvragePage({
         </span>
 
         <h1 className="text-3xl md:text-4xl font-bold text-[#0a0a0a] mb-4">
-          Assurance dommage ouvrage {data.nom}
+          {data.titre}
         </h1>
-        <p className="text-lg text-[#171717] mb-8 leading-relaxed">
+        <p className="text-lg text-[#171717] mb-5 leading-relaxed">
           {data.description}
         </p>
+        <div className="mb-8 flex flex-wrap items-center gap-4">
+          <Link
+            href={trackedQuoteHref}
+            className="inline-flex items-center justify-center rounded-2xl bg-[#2563eb] px-6 py-3 font-semibold text-white hover:bg-[#1d4ed8]"
+          >
+            Demander un devis dommages-ouvrage
+          </Link>
+          <Link href="/guides/prix-assurance-dommages-ouvrage" className="text-[#2563eb] font-semibold underline">
+            Voir des exemples de prix
+          </Link>
+        </div>
 
         <div className="bg-[#eff6ff] border border-[#2563eb]/30 rounded-2xl p-6 mb-10">
           <p className="font-semibold text-[#0a0a0a] mb-4">Pourquoi choisir Optimum ?</p>
@@ -213,7 +220,7 @@ export default async function DommageOuvragePage({
             Devis dommage ouvrage
           </Link>
           <p className="text-sm text-[#171717]">
-            Devis sous 24 h • Auto-construction acceptée • Clos et couvert possible
+            Proposition établie après étude du chantier
           </p>
           <p className="text-sm">
             <Link href="/guides/obligation-dommage-ouvrage" className="text-[#2563eb] font-medium hover:underline">

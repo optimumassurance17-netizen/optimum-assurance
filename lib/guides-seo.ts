@@ -798,6 +798,33 @@ export const GUIDES_SEO = [
       },
     ],
   },
+  {
+    topic: "dommage-ouvrage",
+    slug: "prix-assurance-dommages-ouvrage",
+    title: "Prix d’une assurance dommages-ouvrage : exemples de tarifs",
+    description:
+      "Quel prix prévoir pour votre assurance dommages-ouvrage ? Comparez des estimations Optimum selon le coût TTC du chantier et préparez votre demande de devis.",
+    h1: "Combien coûte une assurance dommages-ouvrage ?",
+    shortAnswer:
+      "Chez Optimum Assurance, l’estimation en ligne dépend du coût de construction déclaré et des options choisies. Il s’agit d’une prime unique, pas d’une cotisation annuelle. Le montant définitif est établi après étude du chantier.",
+    datePublished: "2026-12-21",
+    dateModified: "2026-12-21",
+    content: [
+      { type: "h2", text: "Exemples pour une maison ou des travaux de rénovation" },
+      { type: "doPriceExamples", constructionCosts: [80_000, 120_000, 200_000, 350_000, 600_000] },
+      { type: "h2", text: "Quel montant de travaux indiquer dans la demande ?" },
+      { type: "p", text: "Renseignez le coût TTC demandé pour l’opération, pas le prix du terrain ni le montant du prêt. Dans le formulaire, détaillez les travaux et les VRD, les matériaux fournis par le maître d’ouvrage ainsi que les coûts d’étude de sol, de contrôle technique et de maîtrise d’œuvre, selon votre projet." },
+      { type: "h2", text: "Pourquoi le devis final peut-il différer de l’estimation ?" },
+      { type: "p", text: "L’étude tient compte de la nature des travaux, de leur état d’avancement et des justificatifs techniques et d’assurance. Les options tous risques chantier (TRC) ou responsabilité civile du maître d’ouvrage (RCMO), lorsqu’elles sont proposées et retenues, s’ajoutent à l’estimation de base." },
+      { type: "h2", text: "Comment comparer deux devis dommages-ouvrage ?" },
+      { type: "ul", items: [
+        "Vérifiez que les deux devis portent sur le même coût de construction et les mêmes lots.",
+        "Comparez le montant total à régler, y compris les options et les frais indiqués dans chaque proposition.",
+        "Lisez les conditions de garantie et contrôlez que la date d’ouverture prévue est bien prise en compte.",
+      ] },
+      { type: "p", text: "Une estimation ne vaut ni acceptation ni attestation d’assurance. Pour obtenir une proposition adaptée, préparez l’adresse du chantier, les dates, le détail des coûts et les attestations des intervenants." },
+    ],
+  },
 ] as const
 
 export type GuideSlug = (typeof GUIDES_SEO)[number]["slug"]
