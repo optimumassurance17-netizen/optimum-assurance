@@ -87,6 +87,7 @@ for (const required of [
   "/assurance-decennale/opc",
   "/dommage-ouvrage",
   "/dommage-ouvrage/constructeur-promoteur",
+  "/guides/prix-assurance-dommages-ouvrage",
   "/devis",
   "/devis-dommage-ouvrage",
   "/devis-assurance-decennale-en-ligne",

@@ -14,7 +14,7 @@ const canonical = `${baseUrl}${path}`
 const pageName = "Devis d’assurance dommages-ouvrage en ligne"
 const title = absoluteBrandTitle(pageName)
 const description =
-  "Demandez votre devis dommages-ouvrage en ligne pour une maison, une extension ou une rénovation. Indiquez le coût TTC du chantier pour obtenir une estimation."
+  "Demandez votre devis dommages-ouvrage en ligne pour une maison, une extension ou une rénovation. Indiquez le coût du chantier pour obtenir une estimation."
 
 export const metadata = {
   title,
@@ -56,7 +56,7 @@ export default function DevisDommageOuvragePage() {
       <JsonLd id="jsonld-devis-do" data={doDevisJsonLd} />
       <Header />
 
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-10 sm:py-14 text-black">
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-14 text-black">
         <Breadcrumb items={[
           { label: "Accueil", href: "/" },
           { label: "Assurance dommages-ouvrage", href: "/dommage-ouvrage" },
@@ -71,8 +71,8 @@ export default function DevisDommageOuvragePage() {
             {pageName}
           </h1>
           <p className="leading-relaxed">
-            Vous faites construire, agrandir ou rénover ? Préparez l’adresse du chantier, les dates des travaux
-            et leur coût TTC. Le formulaire vous donne une estimation ; le tarif définitif est établi après étude.
+            Indiquez l’adresse du chantier, les dates des travaux et leur coût pour obtenir une estimation.
+            Le prix définitif est établi après étude.
           </p>
         </div>
 

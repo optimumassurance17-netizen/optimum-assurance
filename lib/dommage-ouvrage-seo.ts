@@ -50,7 +50,7 @@ export const DO_SEO: readonly DoSeoEntry[] = [
       },
       {
         q: "Que se passe-t-il en cas de revente de la maison avant 10 ans sans DO ?",
-        r: "En cas de vente dans les dix ans suivant l'achèvement, le notaire mentionne obligatoirement dans l'acte authentique l'absence d'assurance dommage ouvrage. L'acquéreur peut exiger une baisse substantielle du prix de vente ou se retourner directement contre vous sur votre patrimoine personnel en cas de désordre grave.",
+        r: "Si le bien est vendu avant la fin du délai de dix ans à compter de la réception, l’acte doit mentionner l’existence ou l’absence de l’assurance. En l’absence de DO, l’acquéreur ne bénéficie pas du préfinancement des réparations par cette assurance.",
       },
       {
         q: "Combien coûte une assurance dommage ouvrage en auto-construction ?",
@@ -112,14 +112,14 @@ export const DO_SEO: readonly DoSeoEntry[] = [
     avantages: [
       "Promoteurs immobiliers, marchands de biens et constructeurs",
       "Immeubles de logements collectifs, bureaux et opérations mixtes",
-      "Conformité VEFA et transmission immédiate des attestations notariales",
+      "Attestation à remettre au notaire après validation du dossier",
       "Possibilité d'intégrer les garanties complémentaires (CNR, CCRD, RCM)",
     ],
     dossierPreparation: {
       titre: "Cadre technique et juridique pour professionnels de la construction",
       paragraphes: [
-        "Pour un promoteur immobilier ou un marchand de biens vendant des immeubles à construire (VEFA) ou après achèvement, l'attestation dommage ouvrage est une condition de validité de l'acte notarié de vente.",
-        "Le dossier technique doit faire l'objet d'un contrôle technique obligatoire (contrôleur technique agréé avec missions L, S, Th) et d'une étude de sol complète pour valider la tarification auprès de notre compagnie partenaire.",
+        "Pour une vente en l’état futur d’achèvement (VEFA) ou une revente dans les dix ans suivant la réception, préparez les références de la police et l’attestation à transmettre au notaire.",
+        "Les pièces techniques dépendent de l’opération et des conditions de l’assureur. Préparez notamment les rapports d’étude de sol et de contrôle technique lorsque le chantier est concerné.",
       ],
       documentsRequis: [
         "Dossier de permis de construire complet et plans d'architecte",
@@ -139,11 +139,11 @@ export const DO_SEO: readonly DoSeoEntry[] = [
       },
       {
         q: "Quels types d'opérations immobilières sont éligibles ?",
-        r: "Nous couvrons les immeubles de logements collectifs neufs, les réhabilitations lourdes avec surélévation, les locaux commerciaux, bureaux et bâtiments tertiaires. Chaque étude s'ajuste au coût global HT des travaux.",
+        r: "Nous étudions les logements collectifs neufs, les réhabilitations lourdes avec surélévation, les locaux commerciaux et les bureaux. La proposition dépend des caractéristiques et du coût global de l’opération.",
       },
       {
         q: "Quel est le délai de délivrance de l'attestation pour les actes notariés ?",
-        r: "Dès l'acceptation du devis, la validation des pièces techniques principales et le règlement de la prime unique, l'attestation officielle de couverture est émise et mise à disposition dans l'espace gestion pour transmission immédiate au notaire.",
+        r: "L’attestation dépend de la validation des pièces, de la signature du contrat et de l’encaissement effectif de la prime. Signalez une date de signature prévue chez le notaire dès votre demande.",
       },
     ],
   },
@@ -155,7 +155,7 @@ export const DO_SEO: readonly DoSeoEntry[] = [
       "Assurance dommage ouvrage clos et couvert uniquement : garantie limitée aux lots structure. Réduction de prime pour auto-construction et petits chantiers.",
     avantages: [
       "Concentration de l'assurance sur l'ossature et l'enveloppe du bâtiment",
-      "Économie de prime substantielle par rapport à une DO complète",
+      "Prime établie selon le coût et le périmètre des lots à assurer",
       "Lots structurels protégés : terrassement, gros œuvre, charpente, toiture, menuiseries extérieures",
       "Idéal en auto-construction assistée ou rénovation structurelle",
     ],
@@ -163,7 +163,7 @@ export const DO_SEO: readonly DoSeoEntry[] = [
       titre: "Périmètre de la formule dommage ouvrage clos et couvert",
       paragraphes: [
         "La garantie clos et couvert est une formule sur mesure conçue pour protéger ce qui coûte le plus cher à réparer en cas de sinistre : la stabilité de l'immeuble et son étanchéité à l'eau et à l'air.",
-        "Tous les lots de second œuvre (cloisons, revêtements de sols, plomberie sanitaire, électricité, peintures) restent exclus du préfinancement DO, mais demeurent couverts par les polices d'assurance décennale individuelles des entreprises ayant réalisé ces travaux.",
+        "Le détail des lots inclus figure au contrat. Pour les lots exclus de la formule, vérifiez les attestations des entreprises et, si ces travaux sont eux aussi soumis à l’obligation d’assurance, l’étendue de la couverture dommages-ouvrage à souscrire.",
       ],
       documentsRequis: [
         "Permis de construire et descriptif précis des lots formant le clos et couvert",
@@ -187,7 +187,7 @@ export const DO_SEO: readonly DoSeoEntry[] = [
       },
       {
         q: "Que se passe-t-il si une fuite de plomberie survient avec une DO clos et couvert ?",
-        r: "La plomberie étant un lot exclu de la garantie clos et couvert, ce n'est pas l'assureur DO qui préfinance la réparation. Vous devez alors actionner directement l'assurance décennale du plombier via son attestation d'assurance.",
+        r: "Si la plomberie ne figure pas parmi les lots garantis, la formule ne préfinance pas ce sinistre au titre de ce lot. Un recours contre l’entreprise ou son assureur dépend de la nature du dommage et des garanties applicables.",
       },
     ],
   },

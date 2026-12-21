@@ -813,7 +813,7 @@ export const GUIDES_SEO = [
       { type: "h2", text: "Exemples pour une maison ou des travaux de rénovation" },
       { type: "doPriceExamples", constructionCosts: [80_000, 120_000, 200_000, 350_000, 600_000] },
       { type: "h2", text: "Quel montant de travaux indiquer dans la demande ?" },
-      { type: "p", text: "Renseignez le coût TTC demandé pour l’opération, pas le prix du terrain ni le montant du prêt. Dans le formulaire, détaillez les travaux et les VRD, les matériaux fournis par le maître d’ouvrage ainsi que les coûts d’étude de sol, de contrôle technique et de maîtrise d’œuvre, selon votre projet." },
+      { type: "p", text: "Renseignez le coût de l’opération, pas le prix du terrain ni le montant du prêt. Dans le formulaire, précisez si vos montants incluent la TVA et détaillez les travaux et les VRD, les matériaux fournis par le maître d’ouvrage ainsi que les coûts d’étude de sol, de contrôle technique et de maîtrise d’œuvre, selon votre projet." },
       { type: "h2", text: "Pourquoi le devis final peut-il différer de l’estimation ?" },
       { type: "p", text: "L’étude tient compte de la nature des travaux, de leur état d’avancement et des justificatifs techniques et d’assurance. Les options tous risques chantier (TRC) ou responsabilité civile du maître d’ouvrage (RCMO), lorsqu’elles sont proposées et retenues, s’ajoutent à l’estimation de base." },
       { type: "h2", text: "Comment comparer deux devis dommages-ouvrage ?" },
