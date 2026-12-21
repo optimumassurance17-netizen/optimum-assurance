@@ -1,7 +1,7 @@
 import { classifyDoQuoteChannel, readDoQuoteJourney, type DoQuoteJourney, type DoQuoteStep } from "./do-quote-funnel"
 
 export const COOKIE_PREFERENCES_KEY = "optimum-cookies-consent"
-export const COOKIE_PREFERENCES_OPEN = "optimum:cookies:open"
+export const COOKIE_PREFERENCES_HASH = "#choix-confidentialite"
 export const COOKIE_PREFERENCES_CHANGED = "optimum:cookies:changed"
 const SOURCE_KEY = "optimum-do-source"
 const JOURNEY_KEY = "optimum-do-journey"

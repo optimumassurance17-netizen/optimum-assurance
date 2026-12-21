@@ -7,7 +7,7 @@ import {
   clearDoQuoteMeasurement,
   COOKIE_PREFERENCES_CHANGED,
   COOKIE_PREFERENCES_KEY,
-  COOKIE_PREFERENCES_OPEN,
+  COOKIE_PREFERENCES_HASH,
   rememberDoQuoteChannel,
 } from "@/lib/do-quote-funnel-browser"
 
@@ -21,10 +21,17 @@ export function CookieBanner() {
   useEffect(() => {
     if (hidden || typeof window === "undefined") return
     const show = () => setVisible(true)
-    window.addEventListener(COOKIE_PREFERENCES_OPEN, show)
+    const showPreferences = () => {
+      if (window.location.hash === COOKIE_PREFERENCES_HASH) show()
+    }
+    window.addEventListener("hashchange", showPreferences)
     rememberDoQuoteChannel()
     // Delay banner rendering slightly to avoid impacting first paint/LCP.
     const timer = window.setTimeout(() => {
+      if (window.location.hash === COOKIE_PREFERENCES_HASH) {
+        show()
+        return
+      }
       try {
         const raw = localStorage.getItem(COOKIE_PREFERENCES_KEY)
         const old = JSON.parse(raw ?? "null")
@@ -32,9 +39,9 @@ export function CookieBanner() {
       } catch {
         // Le formulaire reste utilisable sans stockage.
       }
-    }, 1200)
+    }, window.location.hash === COOKIE_PREFERENCES_HASH ? 0 : 1200)
     return () => {
-      window.removeEventListener(COOKIE_PREFERENCES_OPEN, show)
+      window.removeEventListener("hashchange", showPreferences)
       window.clearTimeout(timer)
     }
   }, [hidden, pathname])
@@ -48,6 +55,9 @@ export function CookieBanner() {
     }
     if (!accepted) clearDoQuoteMeasurement()
     window.dispatchEvent(new Event(COOKIE_PREFERENCES_CHANGED))
+    if (window.location.hash === COOKIE_PREFERENCES_HASH) {
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`)
+    }
     setVisible(false)
   }
 

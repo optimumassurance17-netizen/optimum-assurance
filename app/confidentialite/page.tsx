@@ -1,6 +1,5 @@
 import Link from "next/link"
 import { Header } from "@/components/Header"
-import { CookiePreferencesButton } from "@/components/CookiePreferencesButton"
 
 export default function ConfidentialitePage() {
   return (
@@ -50,7 +49,11 @@ export default function ConfidentialitePage() {
               conserve les étapes, cette référence et la catégorie de trafic, sans vos réponses, votre identité
               ou vos identifiants publicitaires. Rien n’est envoyé à Google Ads. Refuser ne change pas l’accès au devis.
             </p>
-            <p className="mt-4"><CookiePreferencesButton /></p>
+            <p className="mt-4">
+              <a id="choix-confidentialite" href="#choix-confidentialite" className="font-medium text-[#2563eb] underline">
+                Modifier mes choix de confidentialité
+              </a>
+            </p>
           </section>
         </div>
         <p className="mt-8">

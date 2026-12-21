@@ -46,7 +46,7 @@ test("les étapes suivent l’accord, gardent la source du premier clic et réut
   expect(measurements[2]).toEqual({ ...first, step: 2 })
 
   await page.goto("/confidentialite")
-  await page.getByRole("button", { name: "Modifier mes choix de confidentialité" }).click()
+  await page.getByRole("link", { name: "Modifier mes choix de confidentialité" }).click()
   await page.getByRole("button", { name: "Refuser", exact: true }).click()
   await page.goto(formPath)
   await expect(page.getByText("Étape 2 sur 5", { exact: true })).toBeVisible()
