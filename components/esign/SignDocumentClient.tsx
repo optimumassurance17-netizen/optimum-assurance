@@ -1,12 +1,13 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useId, useRef, useState } from "react"
 import Link from "next/link"
 import SignatureCanvas from "react-signature-canvas"
 import type { SignatureCanvas as SignatureCanvasHandle } from "react-signature-canvas"
 import { IncidentNotice } from "@/components/IncidentNotice"
 import { reportClientIncident, type ClientIncident } from "@/lib/client-incident"
 import { decennaleCompanyAction } from "@/lib/decennale-company-rules"
+import { SignatureCommitmentNotice } from "@/components/esign/SignatureCommitmentNotice"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -33,6 +34,7 @@ type Props = {
 
 export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRedirect, signedPdfRequiresAccount, notice }: Props) {
   const sigRef = useRef<SignatureCanvasHandle>(null)
+  const commitmentId = useId()
   const [email, setEmail] = useState("")
   const [agreed, setAgreed] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -139,6 +141,7 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <h2 className="text-lg font-bold text-slate-900">Signature</h2>
+        <div className="mt-4"><SignatureCommitmentNotice id={commitmentId} /></div>
         <p className="mt-1 text-sm text-slate-600">Signez dans le cadre ci-dessous.</p>
 
         <div className="mt-4 rounded-xl border-2 border-slate-300 bg-slate-50 p-2">
@@ -185,9 +188,10 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
             checked={agreed}
             onChange={(e) => setAgreed(e.target.checked)}
             disabled={loading}
+            aria-describedby={commitmentId}
             className="mt-1 h-4 w-4 rounded border-slate-400"
           />
-          <span>J’accepte de signer ce document électroniquement.</span>
+          <span>Je confirme avoir pris connaissance du document et j’accepte de le signer électroniquement.</span>
         </label>
 
         {error ? (
@@ -205,10 +209,10 @@ export function SignDocumentClient({ documentId, documentSignedUrl, afterSignRed
         <button
           type="button"
           onClick={() => void submit()}
-          disabled={loading}
+          disabled={loading || !agreed}
           className="mt-6 w-full rounded-xl bg-blue-600 py-4 text-center text-base font-bold text-white shadow-md shadow-blue-600/20 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400"
         >
-          {loading ? "Signature en cours…" : "Signer le document"}
+          {loading ? "Signature en cours…" : "Confirmer et signer le document"}
         </button>
       </div>
     </div>

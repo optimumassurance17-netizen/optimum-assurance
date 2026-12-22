@@ -150,7 +150,10 @@ test.describe("Tunnel signature et paiement", () => {
 
     await expect(page.getByRole("heading", { name: "Signature numérique" })).toBeVisible()
 
-    const signButton = page.getByRole("button", { name: "Signer le contrat (contrat type)" })
+    await expect(page.getByRole("complementary", { name: "Avant de signer" }))
+      .toContainText("vaut acceptation des conditions du document signé")
+    await expect(page.getByText(/Ce bouton ouvre la page de signature sans signer le contrat/)).toBeVisible()
+    const signButton = page.getByRole("button", { name: "Ouvrir la page de signature" })
     await expect(signButton).toBeDisabled()
 
     await page.locator("#devoir-conseil-signature").check()
