@@ -17,6 +17,7 @@ import type { InsuranceContractSnapshot } from "@/lib/insurance-contract-types"
 import { readResponseJson } from "@/lib/read-response-json"
 import { trackConversion } from "@/lib/conversion-tracking"
 import { safeRepriseHref } from "@/lib/decennale-reprise"
+import { SignatureCommitmentNotice } from "@/components/esign/SignatureCommitmentNotice"
 
 export default function SignaturePage() {
   const router = useRouter()
@@ -296,20 +297,23 @@ export default function SignaturePage() {
         ) : null}
 
         {souscription.insuranceProduct !== "do" ? (
-          <DevoirConseil
-            produit="decennale"
-            checkboxId="devoir-conseil-signature"
-            checked={devoirConseilAccepte}
-            onCheckedChange={setDevoirConseilAccepte}
-            labelCheckbox="Je confirme avoir pris connaissance du récapitulatif, des garanties et exclusions avant de signer."
-          />
+          <>
+            <div className="mb-6"><SignatureCommitmentNotice /></div>
+            <DevoirConseil
+              produit="decennale"
+              checkboxId="devoir-conseil-signature"
+              checked={devoirConseilAccepte}
+              onCheckedChange={setDevoirConseilAccepte}
+              labelCheckbox="Je confirme avoir pris connaissance du récapitulatif, des garanties et exclusions avant de signer."
+            />
+          </>
         ) : null}
 
         <div className="bg-[#ebe6e0] border border-[#d4d4d4] rounded-2xl p-6 mb-8 mt-6">
           <p className="text-sm text-[#171717] mb-4">
             {souscription.insuranceProduct === "do"
               ? "Ouvrez l'espace client pour signer le devis. Le virement unique s'y fait après cette signature, une fois le dossier accepté."
-              : "Vous serez redirigé vers la page de signature pour apposer votre signature sur le PDF. Poursuivez ensuite vers le mandat SEPA et le paiement."}
+              : "Ce bouton ouvre la page de signature sans signer le contrat. Vous pourrez y consulter le PDF et confirmer votre signature avant de poursuivre vers le mandat SEPA et le paiement."}
           </p>
           <button
             type="button"
@@ -321,7 +325,7 @@ export default function SignaturePage() {
               ? "Préparation en cours..."
               : souscription.insuranceProduct === "do"
                 ? "Accéder à mon espace client"
-                : "Signer le contrat (contrat type)"}
+                : "Ouvrir la page de signature"}
           </button>
         </div>
 

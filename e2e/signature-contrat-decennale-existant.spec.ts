@@ -12,7 +12,7 @@ async function login(request: APIRequestContext, email: string, password: string
   expect((await (await request.get("/api/auth/session")).json()).user?.email).toBe(email)
 }
 
-test("Gestion envoie et relance la signature d’un contrat existant et le titulaire récupère son PDF", async ({ page, request, playwright, browser, baseURL }) => {
+test("Gestion envoie et relance la signature d’un contrat existant et le titulaire récupère son PDF", async ({ page, playwright, browser, baseURL }) => {
   test.setTimeout(90_000)
   const db = new PrismaClient()
   const ref = randomUUID()
@@ -75,11 +75,47 @@ test("Gestion envoie et relance la signature d’un contrat existant et le titul
     expect(newRequestId).not.toBe(requestId)
     expect(await db.pendingSignature.count({ where: { userId: user.id } })).toBe(1)
     expect((await client.get(`/api/sign/local-pdf/${requestId}`)).status()).toBe(404)
-    const completed = await request.post("/api/sign", { data: { ...signing, documentId: newRequestId } })
+    const receipt = await recovery.newPage()
+    await receipt.addInitScript(() => localStorage.setItem("optimum-cookies-consent", "1"))
+    const completedPath = `/sign/${newRequestId}`
+    await receipt.goto(completedPath)
+    const notice = receipt.getByRole("complementary", { name: "Avant de signer" })
+    await expect(notice).toContainText("une fois son enregistrement confirmé")
+    await expect(notice).toContainText("ni la prise d’effet des garanties")
+    const sign = receipt.getByRole("button", { name: "Confirmer et signer le document" })
+    const agreement = receipt.getByRole("checkbox", { name: /Je confirme avoir pris connaissance du document/ })
+    await expect(sign).toBeDisabled()
+    await expect(agreement).toHaveAccessibleDescription(/vaut acceptation des conditions du document signé/)
+    expect(await db.pendingSignature.count({ where: { userId: user.id } })).toBe(1)
+    expect((await recovery.request.post("/api/sign", { data: { ...signing, documentId: newRequestId, agreed: false } })).status()).toBe(400)
+    await receipt.getByRole("textbox", { name: /E-mail/ }).fill(user.email)
+    await agreement.check()
+    await sign.click()
+    await expect(receipt.getByRole("alert").filter({ hasText: "Veuillez apposer votre signature." })).toBeVisible()
+
+    const canvas = receipt.locator("canvas")
+    await canvas.scrollIntoViewIfNeeded()
+    const bounds = await canvas.boundingBox()
+    if (!bounds) throw new Error("Le cadre de signature n’est pas visible.")
+    await receipt.mouse.move(bounds.x + 20, bounds.y + 60)
+    await receipt.mouse.down()
+    await receipt.mouse.move(bounds.x + 90, bounds.y + 35, { steps: 10 })
+    await receipt.mouse.move(bounds.x + 130, bounds.y + 70, { steps: 10 })
+    await receipt.mouse.up()
+    await agreement.uncheck()
+    await expect(sign).toBeDisabled()
+    expect(await db.pendingSignature.count({ where: { userId: user.id } })).toBe(1)
+    await agreement.check()
+    const completion = receipt.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/sign" && response.request().method() === "POST")
+    await sign.click()
+    const completed = await completion
     expect(completed.status(), await completed.text()).toBe(200)
+    await expect(receipt.getByRole("heading", { name: "Document signé" })).toBeVisible()
+    await expect(notice).toHaveCount(0)
     const signed = await completed.json()
     expect(signed.signedDocumentUrl).toContain(`/api/contracts/${contract.id}/pdf/quote`)
-    const guestDownload = await request.get(signed.signedDocumentUrl, { maxRedirects: 0 })
+    const guestDownload = await recovery.request.get(signed.signedDocumentUrl, { maxRedirects: 0 })
     const loginUrl = new URL(guestDownload.headers().location, baseURL)
     expect(guestDownload.status()).toBe(307)
     expect(guestDownload.headers().location).toMatch(/^\/connexion\?/)
@@ -87,8 +123,6 @@ test("Gestion envoie et relance la signature d’un contrat existant et le titul
     expect(loginUrl.searchParams.get("from")).toBe("contrat-signe")
     expect(loginUrl.searchParams.get("callbackUrl")).toBe(signed.signedDocumentUrl)
 
-    const receipt = await recovery.newPage()
-    const completedPath = `/sign/${newRequestId}`
     expect((await receipt.goto(`/sign/${requestId}`))?.status()).toBe(404)
     expect((await receipt.goto(completedPath))?.status()).toBe(200)
     await expect(receipt.getByRole("heading", { name: "Contrat déjà signé" })).toBeVisible()
