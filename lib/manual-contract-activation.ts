@@ -64,26 +64,29 @@ function periodEnd(contract: InsuranceContract, start: Date): Date {
 
 function replay(previous: InsuranceContractManualActivation, input: ManualContractActivationInput) {
   if (calendarDateInParis(previous.effectiveDate) !== input.effectiveDate || previous.paymentMode !== input.paymentMode ||
-    previous.reason !== input.reason || previous.insurerApprovalReference !== input.insurerApprovalReference) {
+    previous.reason !== input.reason || previous.insurerApprovalReference !== input.insurerApprovalReference ||
+    previous.retroactiveApprovalDate?.toISOString().slice(0, 10) !== input.retroactiveApprovalDate) {
     throw new ManualContractActivationError(409, "Une activation est déjà enregistrée. Aucun changement n’a été effectué.")
   }
   return { activation: previous, alreadyActivated: true }
 }
 
 async function audit(tx: Prisma.TransactionClient, userId: string, activation: InsuranceContractManualActivation, previousStatus: string) {
+  const action = activation.retroactiveApprovalDate ? "retroactive_decennale_activation" : "manual_activation_without_sepa"
   const details = JSON.stringify({
     activationId: activation.id, clientId: userId, previousStatus,
     effectiveDate: calendarDateInParis(activation.effectiveDate), coverageUntil: calendarDateInParis(activation.coverageUntil),
     paymentMode: activation.paymentMode, reason: activation.reason, insurerApprovalReference: activation.insurerApprovalReference,
+    ...(activation.retroactiveApprovalDate && { insurerApprovalDate: activation.retroactiveApprovalDate.toISOString().slice(0, 10) }),
   })
   if (activation.contractId) {
     await tx.contractActionLog.create({ data: {
-      contractId: activation.contractId, action: "manual_activation_without_sepa", details, actorEmail: activation.actorEmail,
+      contractId: activation.contractId, action, details, actorEmail: activation.actorEmail,
     } })
   }
   await tx.adminActivityLog.create({ data: {
     targetType: activation.contractId ? "insurance_contract" : "document",
-    targetId: activation.contractId ?? activation.documentId, action: "manual_activation_without_sepa",
+    targetId: activation.contractId ?? activation.documentId, action,
     adminEmail: activation.actorEmail, details,
   } })
 }
@@ -100,13 +103,21 @@ async function activatePlatform(tx: Prisma.TransactionClient, userId: string, co
   if (contract.manualActivation) return replay(contract.manualActivation, input)
   if (!isInsurancePlatformProductType(contract.productType) || !contract.insurerValidatedAt ||
     ![CONTRACT_STATUS.approved, CONTRACT_STATUS.paid].some((status) => status === contract.status)) throw currentState()
+  const today = calendarDateInParis(now)
+  const retroactive = input.retroactiveApprovalDate
+  if (retroactive && (contract.productType !== "decennale" || input.effectiveDate >= today || retroactive > today)) {
+    throw new ManualContractActivationError(409, "La régularisation est réservée à un contrat décennal avec une date d’effet passée et un accord assureur déjà obtenu.")
+  }
   if ((contract.validFrom && calendarDateInParis(contract.validFrom) !== input.effectiveDate) ||
-    input.effectiveDate < calendarDateInParis(now)) {
+    (!retroactive && input.effectiveDate < today)) {
     throw new ManualContractActivationError(409, "La date d’effet ne peut ni précéder aujourd’hui ni modifier une date contractuelle déjà enregistrée.")
   }
   await assertPlatformSignature(tx, contract, userId)
   const coverageUntil = periodEnd(contract, start)
   if (+coverageUntil <= +start) throw currentState()
+  if (retroactive && +coverageUntil < +now) {
+    throw new ManualContractActivationError(409, "La période de garantie est terminée. Cette action ne peut pas réactiver le contrat.")
+  }
   if (contract.productType === "decennale") {
     await assertDecennaleCompanyCoverage(tx, {
       siren: companySiren(contract.siret) || companySiren(contract.user?.siret),
@@ -124,6 +135,7 @@ async function activatePlatform(tx: Prisma.TransactionClient, userId: string, co
   const { paymentMode, reason, insurerApprovalReference } = input
   const activation = await tx.insuranceContractManualActivation.create({ data: {
     contractId, effectiveDate: start, coverageUntil, paymentMode, reason, insurerApprovalReference, actorEmail,
+    ...(retroactive && { retroactiveApprovalDate: new Date(`${retroactive}T00:00:00.000Z`) }),
   } })
   await tx.insuranceContract.update({ where: { id: contractId }, data: {
     status: CONTRACT_STATUS.active, validFrom: start, validUntil: coverageUntil,
@@ -201,6 +213,9 @@ async function activateDocument(tx: Prisma.TransactionClient, userId: string, do
 
 export async function activateContractWithoutSepa(userId: string, id: string, actorEmail: string,
   input: ManualContractActivationInput, now = new Date()) {
+  if (input.source === "document" && input.retroactiveApprovalDate) {
+    throw new ManualContractActivationError(409, "La régularisation est réservée aux contrats décennaux de la plateforme.")
+  }
   const start = manualActivationStart(input.effectiveDate)
   if (!start) throw new ManualContractActivationError(400, "Date de prise d’effet invalide.")
   return prisma.$transaction((tx) => input.source === "document"

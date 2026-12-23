@@ -38,6 +38,7 @@ const ACTION_LABELS: Record<string, string> = {
   manual_payment_copied: "Lien de règlement récupéré pour copie",
   manual_payment_verify: "Demande de règlement vérifiée chez Mollie",
   manual_activation_without_sepa: "Contrat activé manuellement sans mandat SEPA",
+  retroactive_decennale_activation: "Prise d’effet rétroactive du contrat décennal enregistrée",
   manual_activation_sepa_reminder: "Relance du mandat SEPA indépendant envoyée",
   manual_activation_standalone_sepa_mandate: "Mandat SEPA indépendant signé",
   status_change: "Statut de document modifié",

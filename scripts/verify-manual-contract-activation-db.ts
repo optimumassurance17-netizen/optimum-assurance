@@ -108,6 +108,52 @@ test("sans signature, sur un autre compte, avec une date passée ou sur un simpl
   await assert.rejects(activateContractWithoutSepa(unsupported.user.id, unsupported.contract.id, actor, input, now), /statut/)
 })
 
+test("l’accord rétroactif est limité à la décennale signée et journalisé sans toucher au paiement", async () => {
+  const { user, contract } = await platform("decennale")
+  const retro = { ...input, effectiveDate: "2026-03-13", retroactiveApprovalDate: "2026-03-29" }
+  const activate = (patch: Partial<Parameters<typeof activateContractWithoutSepa>[3]>) =>
+    activateContractWithoutSepa(user.id, contract.id, actor, { ...retro, ...patch }, now)
+  await assert.rejects(activate({ retroactiveApprovalDate: undefined }), /précéder/)
+  await assert.rejects(activate({ retroactiveApprovalDate: "2026-03-30" }), /accord assureur/)
+  await assert.rejects(activate({ effectiveDate: input.effectiveDate }), /date d’effet passée/)
+  await assert.rejects(activate({ source: "document" }), /plateforme/)
+  for (const [product, signed, status, message] of [
+    ["decennale", false, "approved", /signature/],
+    ["decennale", true, "rejected", /statut/],
+    ["do", true, "approved", /réservée/],
+  ] as const) {
+    const other = await platform(product, signed, status)
+    await assert.rejects(activateContractWithoutSepa(other.user.id, other.contract.id, actor, retro, now), message)
+  }
+  await prisma.insuranceContract.update({ where: { id: contract.id }, data: { validFrom: manualActivationStart("2026-03-14") } })
+  await assert.rejects(activate({}), /date contractuelle/)
+  await prisma.insuranceContract.update({ where: { id: contract.id }, data: {
+    validFrom: manualActivationStart(retro.effectiveDate), validUntil: manualActivationStart("2026-03-27"),
+  } })
+  await assert.rejects(activate({}), /période de garantie est terminée/)
+  await prisma.insuranceContract.update({ where: { id: contract.id }, data: { validUntil: null } })
+  const results = await Promise.all([activate({}), activate({})])
+  assert.equal(results[0].activation.id, results[1].activation.id)
+  assert.equal(results.filter(({ alreadyActivated }) => alreadyActivated).length, 1)
+  assert.equal(results[0].activation.retroactiveApprovalDate?.toISOString(), "2026-03-29T00:00:00.000Z")
+  await assert.rejects(activate({ retroactiveApprovalDate: "2026-03-28" }), /déjà enregistrée/)
+  const saved = await prisma.insuranceContract.findUniqueOrThrow({
+    where: { id: contract.id }, include: { lifecyclePayments: true, actionLogs: true },
+  })
+  assert.equal(saved.status, "active")
+  assert.equal(saved.validFrom?.toISOString(), "2026-03-12T23:00:00.000Z")
+  assert.equal(saved.paidAt, null)
+  assert.equal(saved.lifecyclePayments.length, 0)
+  assert.ok(saved.signedQuoteStorageKey)
+  const logs = saved.actionLogs.filter(({ action }) => action === "retroactive_decennale_activation")
+  assert.equal(logs.length, 1)
+  const details = JSON.parse(logs[0].details!)
+  assert.equal(details.insurerApprovalDate, "2026-03-29")
+  assert.equal(details.effectiveDate, "2026-03-13")
+  assert.equal(details.insurerApprovalReference, retro.insurerApprovalReference)
+  assert.equal(await prisma.sepaSubscription.count({ where: { userId: user.id } }), 0)
+})
+
 test("un vrai règlement reçu après activation est dédupliqué et ne réécrit pas la période ni la garantie", async () => {
   const { user, contract } = await platform("do")
   const { activation } = await activateContractWithoutSepa(user.id, contract.id, actor, input, now)

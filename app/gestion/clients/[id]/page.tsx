@@ -2343,6 +2343,7 @@ export default function ClientDetailPage() {
                           validFrom={contract.validFrom}
                           activation={contract.manualActivation}
                           availability={contract.manualActivationAvailability}
+                          allowRetroactive={contract.productType === "decennale"}
                           sepa={contract.productType === "decennale" ? data.sepa : undefined}
                           onActivated={(activation) => void rememberManualActivation(contract.id, activation)}
                         />

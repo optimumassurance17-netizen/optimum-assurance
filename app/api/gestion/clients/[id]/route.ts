@@ -130,6 +130,7 @@ async function fetchClientInsuranceContracts(userId: string) {
             effectiveDate: true,
             coverageUntil: true,
             paymentMode: true,
+            retroactiveApprovalDate: true,
             reason: true,
             createdAt: true,
             insurerApprovalReference: true,
@@ -524,7 +525,11 @@ export async function GET(
       { targetType: "pending_signature", action: "pending_signature_cancelled", details: { contains: `"userId":${JSON.stringify(id)}` } },
     ]
     if (insuranceContractIds.length > 0) {
-      activityWhere.push({ action: "manual_activation_without_sepa", targetType: "insurance_contract", targetId: { in: insuranceContractIds } })
+      activityWhere.push({
+        action: { in: ["manual_activation_without_sepa", "retroactive_decennale_activation"] },
+        targetType: "insurance_contract",
+        targetId: { in: insuranceContractIds },
+      })
     }
     if (manualSepaIds.length > 0) {
       activityWhere.push({ action: STANDALONE_SEPA_MANDATE_ACTION, targetType: "insurance_contract_manual_activation", targetId: { in: manualSepaIds } })
@@ -656,6 +661,7 @@ export async function GET(
             reason: manualActivation.reason,
             createdAt: manualActivation.createdAt.toISOString(),
             insurerApprovalReference: manualActivation.insurerApprovalReference,
+            retroactiveApprovalDate: manualActivation.retroactiveApprovalDate?.toISOString() ?? null,
             standaloneMandateRecordedAt: standaloneMandateByActivation.get(manualActivation.id)?.toISOString() ?? null,
           } : manualActivation,
         }

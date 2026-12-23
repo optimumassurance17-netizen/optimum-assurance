@@ -96,6 +96,7 @@ model InsuranceContractManualActivation {
   paymentMode              String
   reason                   String
   insurerApprovalReference String
+  retroactiveApprovalDate  DateTime?          @db.Date
   actorEmail               String
   createdAt                DateTime           @default(now())
 }

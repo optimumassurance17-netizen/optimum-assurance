@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto"
 import { expect, test, type APIRequestContext } from "@playwright/test"
 import bcrypt from "bcryptjs"
 import { PDFDocument } from "pdf-lib"
+import { calendarDateInParis } from "../lib/decennale-reprise-passe"
+import { addCalendarDays } from "../lib/echeance-reminder"
 import { PrismaClient } from "../lib/prisma-client"
 
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -18,7 +20,8 @@ test("Gestion envoie et relance la signature d’un contrat existant et le titul
   const ref = randomUUID()
   const password = randomUUID()
   const user = await db.user.create({
-    data: { email: `${ref}@example.test`, passwordHash: await bcrypt.hash(password, 10), raisonSociale: "Entreprise de recette" },
+    data: { email: `${ref}@example.test`, passwordHash: await bcrypt.hash(password, 10), raisonSociale: "Entreprise de recette",
+      siret: `${Math.floor(100_000_000 + Math.random() * 900_000_000)}00014` },
   })
   const thirdParty = await db.user.create({
     data: { email: `autre-${ref}@example.test`, passwordHash: user.passwordHash },
@@ -27,12 +30,14 @@ test("Gestion envoie et relance la signature d’un contrat existant et le titul
   const recovery = await browser.newContext({ baseURL })
   const fiche = `/gestion/clients/${user.id}`
   const gestion = `/api/gestion/clients/${user.id}`
+  let contractId: string | undefined
   try {
     const contract = await db.insuranceContract.create({ data: {
       userId: user.id, contractNumber: `CTR-${ref}`, clientName: user.raisonSociale!, address: "15 rue de la Recette, 75001 Paris",
       productType: "decennale", status: "approved", insurerValidatedAt: new Date(), premium: 1250,
-      activitiesJson: JSON.stringify(["Maçonnerie"]),
+      activitiesJson: JSON.stringify(["Maçonnerie"]), siret: user.siret,
     } })
+    contractId = contract.id
     const open = `${gestion}/contrats/${contract.id}/signature`
     await login(client, user.email, password)
     expect((await client.post(open, { data: { confirmed: true } })).status()).toBe(403)
@@ -167,10 +172,54 @@ test("Gestion envoie et relance la signature d’un contrat existant et le titul
       signature: { signed: true },
       insuranceContracts: [expect.objectContaining({ id: contract.id, manualActivationAvailability: "eligible" })],
     })
+
+    // Régularisation d’un contrat signé après la date de garantie confirmée.
+    const approvalDate = calendarDateInParis()
+    const effectiveDate = addCalendarDays(approvalDate, -16)
+    const endpoint = `${gestion}/contrats/${contract.id}/activation-manuelle`
+    const input = {
+      effectiveDate, paymentMode: "pending", reason: "Régularisation confirmée par l’assureur",
+      insurerApprovalReference: "RECETTE-RETRO-01", confirmed: true,
+    }
+    expect((await client.post(endpoint, { data: { ...input, retroactiveApprovalDate: approvalDate } })).status()).toBe(403)
+    expect((await page.request.post(endpoint, { data: input })).status()).toBe(409)
+    await page.goto(`${fiche}#assurances-client`)
+    const row = page.getByRole("row").filter({ hasText: contract.contractNumber })
+    const retroactiveButton = row.getByRole("button", { name: "Enregistrer une prise d’effet rétroactive" })
+    await retroactiveButton.click()
+    const dialog = page.getByRole("dialog", { name: /Prise d’effet rétroactive/ })
+    await dialog.getByLabel("Date de prise d’effet").fill(effectiveDate)
+    await dialog.getByRole("combobox", { name: /Mode de règlement/ }).selectOption("pending")
+    await dialog.getByLabel("Motif de l’activation").fill(input.reason)
+    await dialog.getByLabel(/Référence de l’accord assureur/).fill(input.insurerApprovalReference)
+    await dialog.getByRole("checkbox").check()
+    const confirm = dialog.getByRole("button", { name: "Confirmer la régularisation" })
+    await expect(confirm).toBeDisabled()
+    await dialog.getByLabel("Date de l’accord écrit de l’assureur").fill(approvalDate)
+    await expect(confirm).toBeDisabled()
+    await dialog.getByRole("checkbox").check()
+    const saved = page.waitForResponse(response => response.url().endsWith(endpoint) && response.request().method() === "POST")
+    await confirm.click()
+    const regularization = await saved
+    expect(regularization.status(), await regularization.text()).toBe(200)
+    await page.reload()
+    await expect(row.getByText("Aucun encaissement confirmé sur ce contrat")).toBeVisible()
+    await expect(row.getByText(/Accord assureur pour la rétroactivité/)).toBeVisible()
+    await expect(retroactiveButton).toHaveCount(0)
+    const updated = await db.insuranceContract.findUniqueOrThrow({ where: { id: contract.id }, include: { manualActivation: true } })
+    expect(updated).toMatchObject({ status: "active", paidAt: null, manualActivation: { retroactiveApprovalDate: new Date(`${approvalDate}T00:00:00Z`) } })
+    expect(calendarDateInParis(updated.validFrom!)).toBe(effectiveDate)
+    expect(await db.sepaSubscription.findUnique({ where: { userId: user.id } })).toBeNull()
+    expect(await db.contractLifecyclePayment.count({ where: { contractId: contract.id } })).toBe(0)
+    expect((await (await client.get(plainPdfUrl)).body()).equals(await pdf.body())).toBe(true)
+    const certificate = await client.get(`/api/contracts/${contract.id}/pdf/certificate`)
+    expect(certificate.status()).toBe(200)
+    expect((await PDFDocument.load(await certificate.body())).getPageCount()).toBeGreaterThan(0)
   } finally {
     await recovery.close()
     await client.dispose()
     await db.adminActivityLog.deleteMany({ where: { targetType: "user", targetId: { in: [user.id, thirdParty.id] } } })
+    if (contractId) await db.adminActivityLog.deleteMany({ where: { targetType: "insurance_contract", targetId: contractId } })
     await db.pendingSignature.deleteMany({ where: { userId: user.id } })
     await db.insuranceContract.deleteMany({ where: { userId: user.id } })
     await db.user.deleteMany({ where: { id: { in: [user.id, thirdParty.id] } } })
